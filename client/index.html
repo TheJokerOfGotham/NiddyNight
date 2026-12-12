@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>NiddyNight</title>
+    <link rel="stylesheet" href="/src/ui/styles.css" />
+  </head>
+  <body>
+    <div id="app"></div>
+
+    <!-- Lobby: create or join a private room -->
+    <section id="lobby" class="overlay">
+      <div class="panel">
+        <h1>NiddyNight</h1>
+        <p class="subtitle">Milestone 1 &middot; multiplayer test field</p>
+
+        <label class="field">
+          <span>Your name</span>
+          <input id="name-input" maxlength="16" autocomplete="off" placeholder="Player" />
+        </label>
+
+        <button id="create-btn" class="primary">Create private room</button>
+
+        <div class="divider"><span>or join a friend</span></div>
+
+        <div class="row">
+          <input id="code-input" maxlength="5" autocomplete="off" placeholder="ROOM CODE" spellcheck="false" />
+          <button id="join-btn">Join</button>
+        </div>
+
+        <p id="lobby-error" class="error" role="alert"></p>
+        <p id="lobby-status" class="status"></p>
+      </div>
+    </section>
+
+    <!-- In-game HUD -->
+    <section id="hud" hidden>
+      <div class="hud-card room-card">
+        <div class="room-code-row">
+          <span class="muted">Room</span>
+          <strong id="room-code">-----</strong>
+          <button id="copy-code-btn" class="small" title="Copy room code">Copy</button>
+        </div>
+        <div class="muted"><span id="player-count">0</span>/6 players</div>
+        <ul id="player-list"></ul>
+      </div>
+      <div class="hud-card net-card"><span id="ping">-- ms</span></div>
+      <div id="crosshair"></div>
+      <div id="debug-overlay" hidden></div>
+    </section>
+
+    <!-- Shown while the pointer is not locked -->
+    <section id="pause" class="overlay" hidden>
+      <div class="panel">
+        <h2>Click to play</h2>
+        <table class="controls">
+          <tr><td>W A S D</td><td>Move</td></tr>
+          <tr><td>Mouse</td><td>Look</td></tr>
+          <tr><td>Space</td><td>Jump</td></tr>
+          <tr><td>Shift</td><td>Sprint</td></tr>
+          <tr><td>Esc</td><td>Release mouse</td></tr>
+          <tr><td>F3</td><td>Network stats</td></tr>
+        </table>
+        <button id="resume-btn" class="primary">Play</button>
+        <button id="leave-btn" class="danger">Leave room</button>
+      </div>
+    </section>
+
+    <div id="banner" hidden></div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

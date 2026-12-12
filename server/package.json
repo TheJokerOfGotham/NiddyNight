@@ -1,0 +1,26 @@
+{
+  "name": "@niddynight/server",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "predev": "npm run build -w @niddynight/shared",
+    "dev": "tsx watch --clear-screen=false --conditions=source --env-file-if-exists=.env src/index.ts",
+    "pretypecheck": "npm run build -w @niddynight/shared",
+    "typecheck": "tsc --noEmit -p .",
+    "prebuild": "npm run build -w @niddynight/shared",
+    "build": "tsc -p .",
+    "start": "node --env-file-if-exists=.env dist/index.js"
+  },
+  "dependencies": {
+    "@colyseus/core": "0.18.30",
+    "@colyseus/schema": "5.0.53",
+    "@colyseus/ws-transport": "0.18.5",
+    "@dimforge/rapier3d-compat": "0.21.0",
+    "@niddynight/shared": "*"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "tsx": "4.23.15"
+  }
+}

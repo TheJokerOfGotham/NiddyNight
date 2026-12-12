@@ -1,0 +1,91 @@
+import { normalizeRoomCode } from "@niddynight/shared";
+import { el } from "./dom.js";
+
+const NAME_KEY = "niddynight.name";
+
+export interface LobbyActions {
+  create(name: string): Promise<void>;
+  join(code: string, name: string): Promise<void>;
+}
+
+/** Create/join screen. Owns no networking itself; it calls the provided actions. */
+export class Lobby {
+  private readonly root = el("lobby");
+  private readonly nameInput = el<HTMLInputElement>("name-input");
+  private readonly codeInput = el<HTMLInputElement>("code-input");
+  private readonly createBtn = el<HTMLButtonElement>("create-btn");
+  private readonly joinBtn = el<HTMLButtonElement>("join-btn");
+  private readonly errorText = el("lobby-error");
+  private readonly statusText = el("lobby-status");
+
+  constructor(private readonly actions: LobbyActions) {
+    this.nameInput.value = safeStorageGet(NAME_KEY) ?? "";
+    // Support invite links: ?room=CODE prefills the code field.
+    const invited = new URLSearchParams(window.location.search).get("room");
+    if (invited) this.codeInput.value = normalizeRoomCode(invited);
+
+    this.codeInput.addEventListener("input", () => {
+      this.codeInput.value = normalizeRoomCode(this.codeInput.value);
+    });
+    this.createBtn.addEventListener("click", () => void this.run(() => this.actions.create(this.name()), "Creating room…"));
+    this.joinBtn.addEventListener("click", () => this.submitJoin());
+    this.codeInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") this.submitJoin();
+    });
+  }
+
+  show(error = ""): void {
+    this.root.hidden = false;
+    this.setBusy(false);
+    this.errorText.textContent = error;
+    this.statusText.textContent = "";
+  }
+
+  hide(): void {
+    this.root.hidden = true;
+  }
+
+  private submitJoin(): void {
+    void this.run(() => this.actions.join(this.codeInput.value, this.name()), "Joining…");
+  }
+
+  private name(): string {
+    const name = this.nameInput.value.trim();
+    safeStorageSet(NAME_KEY, name);
+    return name;
+  }
+
+  private async run(action: () => Promise<void>, status: string): Promise<void> {
+    this.setBusy(true);
+    this.errorText.textContent = "";
+    this.statusText.textContent = status;
+    try {
+      await action();
+    } catch (err) {
+      this.errorText.textContent = err instanceof Error ? err.message : String(err);
+      this.statusText.textContent = "";
+      this.setBusy(false);
+    }
+  }
+
+  private setBusy(busy: boolean): void {
+    this.createBtn.disabled = busy;
+    this.joinBtn.disabled = busy;
+  }
+}
+
+function safeStorageGet(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function safeStorageSet(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // Storage unavailable (private mode etc.): name just won't be remembered.
+  }
+}

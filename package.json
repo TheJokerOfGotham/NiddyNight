@@ -1,0 +1,30 @@
+{
+  "name": "niddynight",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "workspaces": [
+    "shared",
+    "server",
+    "client"
+  ],
+  "scripts": {
+    "dev:server": "npm run dev -w @niddynight/server",
+    "dev:client": "npm run dev -w @niddynight/client",
+    "typecheck": "npm run typecheck -w @niddynight/shared && npm run typecheck -w @niddynight/server && npm run typecheck -w @niddynight/client",
+    "build": "npm run build -w @niddynight/shared && npm run build -w @niddynight/server && npm run build -w @niddynight/client",
+    "start:server": "npm run start -w @niddynight/server",
+    "test:net": "tsx --conditions=source tests/net-integration.ts",
+    "test:browser": "tsx --conditions=source tests/browser-multiplayer.ts",
+    "test:physics": "tsx --conditions=source tests/physics-sanity.ts"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3",
+    "playwright": "1.64.0",
+    "@colyseus/sdk": "0.18.10",
+    "tsx": "4.23.15"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

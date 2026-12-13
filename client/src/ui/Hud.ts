@@ -41,14 +41,18 @@ export class Hud {
   private readonly abilities = el("abilities");
   private readonly scan = el("scan");
   private readonly scanText = el("scan-text");
-  private readonly camp = el("camp");
-  private readonly campFill = el("camp-fill");
-  private readonly campText = el("camp-text");
+  private readonly skill = el("skillcheck");
+  private readonly skillWin = el("sc-win");
+  private readonly skillNeedle = el("sc-needle");
+  private readonly skillText = el("sc-text");
   private readonly volume = el("volume") as HTMLInputElement;
   private readonly muteBtn = el("mute-btn");
   private lastAlert = "";
   private lastAbilities = "";
-  private lastCamp = "";
+  private lastSkill = "";
+  private readonly stun = el("stun");
+  private readonly stunText = el("stun-text");
+  private lastStun = "";
   private scanTimer = 0;
   private lastRoundKey = "";
   private lastGuideKey = "";
@@ -116,7 +120,8 @@ export class Hud {
     this.setResults(null);
     this.setAlert(null);
     this.setAbilities(null);
-    this.setCamp(null, 0);
+    this.setSkillCheck(null, null);
+    this.setStun(null, false);
     this.setLobbyPanel(null);
     this.showReconnect(false);
     this.scan.hidden = true;
@@ -248,16 +253,39 @@ export class Hud {
     this.scanTimer = window.setTimeout(() => { this.scan.hidden = true; }, seconds * 1000);
   }
 
-  /** The hunter's own camping meter (null hides it). */
-  setCamp(text: string | null, level: number): void {
-    const key = `${text}|${Math.round(level * 50)}`;
-    if (key === this.lastCamp) return;
-    this.lastCamp = key;
-    this.camp.hidden = !text;
-    this.campFill.style.width = `${Math.round(level * 100)}%`;
-    this.campText.textContent = text ?? "";
-    this.camp.classList.toggle("full", level >= 1);
+  /**
+   * The skill-check arc: `pos` is the needle (0..1 along the arc), `start`/`size`
+   * the highlighted window; `waiting` while the needle hasn't started. `result`
+   * flashes the outcome briefly after a check (null hides everything).
+   */
+  /** Head-jump stun: the hunter's own countdown (`self`), or a notice for everyone else. */
+  setStun(secondsLeft: number | null, self: boolean): void {
+    const key = secondsLeft === null ? "" : `${self}|${secondsLeft.toFixed(1)}`;
+    if (key === this.lastStun) return;
+    this.lastStun = key;
+    this.stun.hidden = secondsLeft === null;
+    if (secondsLeft === null) return;
+    this.stun.classList.toggle("other", !self);
+    this.stunText.textContent = self ? `STUNNED — ${secondsLeft.toFixed(1)} s` : `The hunter is stunned — ${Math.ceil(secondsLeft)} s`;
   }
+
+  setSkillCheck(c: { pos: number; start: number; size: number; waiting: boolean } | null, result: "ok" | "miss" | null): void {
+    const key = c ? `${c.pos.toFixed(3)}|${c.start}|${c.size}|${c.waiting}` : `r${result}`;
+    if (key === this.lastSkill) return;
+    this.lastSkill = key;
+    this.skill.hidden = !c && !result;
+    this.skill.classList.toggle("ok", result === "ok");
+    this.skill.classList.toggle("miss", result === "miss");
+    if (c) {
+      this.skillWin.setAttribute("stroke-dasharray", `${c.size} 2`);
+      this.skillWin.setAttribute("stroke-dashoffset", String(-c.start));
+      this.skillNeedle.setAttribute("transform", `rotate(${(c.pos * 180 - 90).toFixed(1)} 60 60)`);
+      this.skillText.textContent = c.waiting ? "Skill check — let go of E…" : "Press E in the zone!";
+    } else {
+      this.skillText.textContent = result === "ok" ? "Good!" : result === "miss" ? "Missed!" : "";
+    }
+  }
+
 
   showPause(visible: boolean): void {
     this.pause.hidden = !visible;

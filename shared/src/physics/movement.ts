@@ -29,6 +29,12 @@ export function stepMovement(
   let b = input.buttons;
   const vx0 = state.vx, vz0 = state.vz, grounded0 = state.grounded;
 
+  // --- Head-jump stun (Milestone 8): frozen in place, no jumping, no skill. ---
+  if (state.stun > 0) {
+    state.stun--;
+    b &= ~(Button.Forward | Button.Back | Button.Left | Button.Right | Button.Jump | Button.Sprint | Button.Ability2);
+  }
+
   // --- Movement skill (F): burst for props, slam for the hunter. ---
   const skill = params.skill;
   if (state.skillCd > 0) state.skillCd--;

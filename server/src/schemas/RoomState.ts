@@ -37,6 +37,8 @@ export const BodyState = schema(
     /** Movement skill (F): cooldown and remaining ticks (part of the predicted move state). */
     skillCd: t.uint16().default(0),
     skillTicks: t.uint16().default(0),
+    /** Milestone 8: head-jump stun ticks left (predicted like the skill). */
+    stun: t.uint16().default(0),
     /** Hunter: tick of the latest Prop Scan (drives the pulse others see). */
     scanTick: t.uint32().default(0),
   },
@@ -129,6 +131,10 @@ export const ObjectiveState = schema(
 );
 export type ObjectiveState = SchemaType<typeof ObjectiveState>;
 
+/** A prison: how many captives it holds (public; the cages are in plain sight). */
+export const PrisonState = schema({ count: t.uint8().default(0) }, "PrisonState");
+export type PrisonState = SchemaType<typeof PrisonState>;
+
 export const DoorState = schema({ open: t.boolean().default(true) }, "DoorState");
 export type DoorState = SchemaType<typeof DoorState>;
 
@@ -153,6 +159,8 @@ export const NiddyRoomState = schema(
     objectivesDone: t.uint8().default(0),
     roundSeconds: t.uint16().default(0),
     escapeOpen: t.boolean().default(false),
+    /** Milestone 8: seed of the current prop layout (0 = the authored layout). */
+    layoutSeed: t.uint32().default(0),
     objectives: t.array(ObjectiveState),
     players: t.map(PlayerState),
     /**
@@ -168,8 +176,7 @@ export const NiddyRoomState = schema(
     doors: t.array(DoorState),
     lights: t.array(LightState),
     devices: t.array(DeviceState),
-    cageGuarded: t.boolean().default(false),
-    gateGuarded: t.boolean().default(false),
+    prisons: t.array(PrisonState),
   },
   "NiddyRoomState",
 );

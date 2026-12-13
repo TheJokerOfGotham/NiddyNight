@@ -8,11 +8,13 @@ import { HOUSE } from "./layout.js";
  * distraction devices. Plain data, shared by the server (colliders, rules) and
  * the client (meshes, prompts, sounds).
  *
- *   doors      farmhouse front, farmhouse west, bedroom 1, barn east, barn north
+ *   doors      farmhouse front, farmhouse west, bedroom 1, barn east, barn north,
+ *              stable side door (Milestone 8)
  *              (the farmhouse east door and the barn's big west doors stay open
  *              archways, so no building can ever be sealed)
  *   switches   farmhouse breaker (porch), barn light (inside the big doors),
- *              silo floodlight (on its pole)
+ *              silo floodlight (on its pole), pasture lights (inside the
+ *              stable's west doors), orchard lantern (on a press-shed post)
  *   devices    farm bell (yard), the barn tractor, a crate stack (silo yard)
  */
 const F = HOUSE.floorY;
@@ -58,12 +60,15 @@ export const FARM_INTERACTIVES: Interactives = {
     door("bedroom1", "Bedroom door", "x", 12.4, -23.1, -21.9, F, 2.3, "to", 1),
     door("barn_east", "Barn side door", "z", 26, -2, 0, 0, 2.6, "from", -1),
     door("barn_north", "Barn back door", "x", -16, 8.2, 10.8, 0, 3.0, "to", -1),
+    door("stable_south", "Stable side door", "x", 8, 59.4, 61.0, 0, 2.4, "from", 1),
   ],
-  lightGroups: ["house", "barn", "silo"],
+  lightGroups: ["house", "barn", "silo", "stable", "orchard"],
   switches: [
     { id: "breaker", name: "Farmhouse breaker", group: "house", stand: [-16.5, F, 3.1], point: [-16.5, F + 1.3, 3.8] },
     { id: "barn_switch", name: "Barn lights", group: "barn", stand: [6.9, 0, -9.4], point: [6.3, 1.3, -9.4] },
     { id: "silo_switch", name: "Silo floodlight", group: "silo", stand: [26, 0, -27.0], point: [26, 1.3, -27.72] },
+    { id: "stable_switch", name: "Pasture lights", group: "stable", stand: [52.9, 0, 3.2], point: [52.28, 1.3, 3.2] },
+    { id: "orchard_switch", name: "Orchard lantern", group: "orchard", stand: [6.5, 0, -59.6], point: [6.5, 1.3, -60.24] },
   ],
   devices: DEVICES,
 };
@@ -75,6 +80,8 @@ export function buildInteractiveShapes(): MapShape[] {
   out.push(box(-16.5, F + 1.3, 4 - 0.125 - 0.06, 0.4, 0.5, 0.12, C.metal), box(-16.5, F + 1.3, 4 - 0.125 - 0.125, 0.06, 0.16, 0.02, C.dark, { collide: false }));
   out.push(box(6.21, 1.3, -9.4, 0.12, 0.36, 0.26, C.metal), box(6.28, 1.3, -9.4, 0.02, 0.12, 0.05, C.dark, { collide: false }));
   out.push(box(26, 1.3, -27.82, 0.28, 0.36, 0.12, C.metal), box(26, 1.3, -27.75, 0.05, 0.12, 0.02, C.dark, { collide: false }));
+  out.push(box(52.21, 1.3, 3.2, 0.12, 0.36, 0.26, C.metal), box(52.28, 1.3, 3.2, 0.02, 0.12, 0.05, C.dark, { collide: false }));
+  out.push(box(6.5, 1.3, -60.3, 0.28, 0.36, 0.12, C.metal), box(6.5, 1.3, -60.23, 0.05, 0.12, 0.02, C.dark, { collide: false }));
   // Farm bell: a post with an arm (the bell itself is drawn and swung by the client).
   out.push(cylinder(-9.0, 1.3, 0.6, 0.08, 2.6, C.plankDark, { segments: 6 }));
   out.push(block(-9.0, 2.48, 0.55, -8.55, 2.58, 0.65, C.plankDark, { collide: false }));

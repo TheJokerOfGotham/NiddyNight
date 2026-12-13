@@ -21,7 +21,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import {
   BALANCE, Button, ClientMessage, FARM_MAP, FAST_TEST_TIMING, NO_PROP, ROOM_NAME, SLAM_SKILL, doorCenter, initPhysics, type NetRoomState, type Vec3,
 } from "@niddynight/shared";
-import { NetBot, sleep } from "./support/netBot.js";
+import { NetBot, prisonAt, sleep } from "./support/netBot.js";
 
 const PORT = Number(process.env.CHAOS_PORT ?? 2575);
 const T = FAST_TEST_TIMING;
@@ -229,22 +229,20 @@ try {
   const fired = await waitFor(() => all.every((b) => (b.room.state.devices.at(bi)?.firedTick ?? 0) > 0), (ENV.distraction.armDelayTicks / 60) * 1000 + 2000);
   check("distraction: rigging the bell tells only the rigger; it goes off for everyone a moment later", rigged && notYet && fired && all.filter((b) => b !== S5).every((b) => !b.events.some((x) => x.kind === "rigged")));
 
-  // ---- Capture and cage camping
+  // ---- Capture, then a rescue with the hunter waiting at the prison (no anti-camping since Milestone 8)
   await down(H, S1);
   const caught = await capture(H, S1);
-  check("capture still works with the new systems (S1 caged)", caught);
-  const cage = FARM_MAP.round.holding.area;
-  await tp(H, [(cage.minX + cage.maxX) / 2 + 2.5, 0, cage.maxZ + 2.2]);
-  const guarded = await waitFor(() => all.every((b) => b.room.state.cageGuarded), (BALANCE.camping.cage.fillTicks / 60) * 1000 + 4000);
-  check("camping: lingering at the cage marks it guarded for everyone", guarded);
-  check("camping: survivors are alerted; the hunter is not sent the alert", survivors.filter((s) => s !== S1).every((s) => s.events.some((x) => x.kind === "cage_guarded")) && !H.events.some((x) => x.kind === "cage_guarded"));
-  const meterFull = await waitFor(() => H.camps.some((c) => c.cage >= 1), 1500); // meter updates are throttled (4/s)
-  check("camping: the hunter (only) sees their own meter fill", meterFull && survivors.every((s) => s.camps.length === 0), `${H.camps.length} meter updates`);
-  await tp(S5, FARM_MAP.round.holding.lock.stand);
+  const held = prisonAt(S1.server.x, S1.server.z);
+  check("capture still works with the new systems (S1 in a prison)", caught && !!held, held?.site.id ?? "no prison");
+  const lockAt = (held ?? { site: FARM_MAP.round.prisons[0]! }).site.lock.stand;
+  await tp(H, [lockAt[0] + 2.5, 0, lockAt[2] + 1.5]);
+  await sleep(1500);
+  check("no camping state or alert: the room has no guarded flags; nobody is told", !("cageGuarded" in (H.room.state as object)) && !all.some((b) => b.events.some((x) => (x.kind as string).endsWith("_guarded"))));
+  await tp(S5, lockAt);
   const t0 = Date.now();
-  await S5.hold(Math.round(((T.rescueTicks * BALANCE.camping.cage.rescueScale) / 60) * 30) + 12);
+  await S5.hold(Math.round((T.rescueTicks / 60) * 30) + 12);
   const rescued = await waitFor(() => S1.server.status === "active", 2000);
-  check("camping: a guarded cage is rescued faster (and still possible)", rescued, `${((Date.now() - t0) / 1000).toFixed(1)} s holding (normal ${T.rescueTicks / 60} s)`);
+  check("a rescue with the hunter waiting nearby takes the normal time", rescued, `${((Date.now() - t0) / 1000).toFixed(1)} s holding (normal ${T.rescueTicks / 60} s)`);
 
   // ---- Reconnects during abilities
   await tp(S2, YARD, 0, 2);
@@ -290,7 +288,7 @@ try {
   await waitFor(() => H.room.state.doors.at(fi)?.open === false, 2000);
   await H.room.leave(true); // the hunter leaves: the round ends
   const ended = await waitFor(() => S4.room.state.phase === "ended", 3000);
-  check("round end: decoys vanish with the round", ended && (S4.room.state.entities?.size ?? 0) === 0 && !S4.room.state.cageGuarded);
+  check("round end: decoys vanish with the round", ended && (S4.room.state.entities?.size ?? 0) === 0);
   const lobby = await waitFor(() => S4.room.state.phase === "lobby", (T.endedHoldTicks / 60) * 1000 + 3000);
   let reset = true;
   S4.room.state.doors.forEach((x) => { if (!x.open) reset = false; });

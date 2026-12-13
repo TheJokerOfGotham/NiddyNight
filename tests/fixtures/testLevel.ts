@@ -89,10 +89,13 @@ export const TEST_LEVEL: MapDefinition = {
   roleSpawns: { hunter: [[0, 0, -5]], survivor: [[0, 0, 3]] },
   round: {
     objectives: [],
-    holding: { area: { minX: 30, maxX: 32, minZ: 30, maxZ: 32 }, lock: { stand: [29, 0, 31], point: [30, 1, 31] }, slots: [[31, 0, 31]], release: [28, 0, 31], lamp: [30, 1.4, 31] },
-    escape: { zone: { minX: -32, maxX: -30, minZ: 30, maxZ: 32 }, hinges: [], leafLength: 1, lamp: [-31, 2, 31] },
+    prisons: [{ id: "cage", name: "cage", area: { minX: 30, maxX: 32, minZ: 30, maxZ: 32 }, lock: { stand: [29, 0, 31], point: [30, 1, 31] }, slots: [[31, 0, 31]], release: [28, 0, 31], lamp: [30, 1.4, 31] }],
+    escapes: [{ id: "gate", name: "gate", zone: { minX: -32, maxX: -30, minZ: 30, maxZ: 32 }, hinges: [], axis: "z", leafLength: 1, openSide: 1, lamp: [-31, 2, 31] }],
   },
   interactives: { doors: [], lightGroups: [], switches: [], devices: [] },
   areas: [],
   killY: -20,
+  propSlots: [],
+  placementKeepOut: [],
+  navLanes: [],
 };

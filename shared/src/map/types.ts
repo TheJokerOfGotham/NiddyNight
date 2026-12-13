@@ -166,10 +166,42 @@ export interface Interactives {
   devices: DeviceDef[];
 }
 
+/** A prison (cage) captured survivors are held in; rescued at its lock. */
+export interface PrisonSite {
+  id: string;
+  name: string;
+  /** Inside of the cage. */
+  area: Rect;
+  lock: { stand: Vec3; point: Vec3 };
+  /** Where captured survivors are held (feet positions); the prison's capacity. */
+  slots: Vec3[];
+  /** Released survivors appear near here (the free-spot search picks a clear place). */
+  release: Vec3;
+  lamp: Vec3;
+}
+
+/** An escape door (a double gate in the perimeter fence). */
+export interface EscapeSite {
+  id: string;
+  name: string;
+  /** Stand here, with the doors open, to escape. */
+  zone: Rect;
+  /** Gate leaves (client-animated): hinge points; closed, each leaf runs along `axis` toward the other. */
+  hinges: Vec3[];
+  axis: "x" | "z";
+  leafLength: number;
+  /** The leaves swing open toward this side of the fence (+1 or -1 along the other axis). */
+  openSide: 1 | -1;
+  lamp: Vec3;
+}
+
 export interface RoundSites {
+  /** Machines survivors repair (Milestone 8: seven, five required). */
   objectives: ObjectiveSite[];
-  holding: { area: Rect; lock: { stand: Vec3; point: Vec3 }; slots: Vec3[]; release: Vec3; lamp: Vec3 };
-  escape: { zone: Rect; hinges: Vec3[]; leafLength: number; lamp: Vec3 };
+  /** Milestone 8: four prisons around the map. */
+  prisons: PrisonSite[];
+  /** Milestone 8: two escape doors; both open together. */
+  escapes: EscapeSite[];
 }
 
 export interface MapArea {
@@ -193,7 +225,7 @@ export interface MapDefinition {
   spawnPoints: Vec3[];
   /** Match start: the hunter's spawn(s) and the survivors' spawns spread over the map (feet positions). */
   roleSpawns: { hunter: Vec3[]; survivor: Vec3[] };
-  /** Objective stations, holding cage and escape gate (see farm/objectives.ts). */
+  /** Machines, prisons and escape doors (see farm/objectives.ts). */
   round: RoundSites;
   /** Doors, light switches and distraction devices (Milestone 6). */
   interactives: Interactives;
@@ -201,4 +233,27 @@ export interface MapDefinition {
   areas: MapArea[];
   /** Below this height a player is considered out of the world and respawned. */
   killY: number;
+  /**
+   * Milestone 8 seeded prop placement: one slot per prop instance (same order
+   * as `props`), saying where that prop may stand in a given match.
+   */
+  propSlots: PropSlot[];
+  /** Extra places props must keep clear of (stairs, stairwells, doorways…), each at a floor level. */
+  placementKeepOut: Array<{ rect: Rect; y: number }>;
+  /** Main walking lanes (polylines at a floor level): a moved prop never blocks them. */
+  navLanes: Array<{ points: Array<[number, number]>; y: number; halfWidth: number }>;
+}
+
+/**
+ * Where one prop may stand this match: one of its anchors (the first is the
+ * authored pose, always valid), moved by up to `jitter` metres and turned by
+ * up to `spin` radians; or (if `zone` is set) anywhere in that rectangle at
+ * height `zone.y`. Every candidate is validated; if none fits, the prop
+ * stands at its authored pose.
+ */
+export interface PropSlot {
+  anchors: Array<{ pos: Vec3; yaw: number }>;
+  jitter: number;
+  spin: number;
+  zone?: { rect: Rect; y: number };
 }

@@ -220,10 +220,12 @@ export class AbilitySystem {
     const D = S.decoy;
     const round = this.map.round;
     for (const o of round.objectives) if (Math.hypot(x - o.stand[0], z - o.stand[2]) < D.keepOutObjective + r && Math.abs(y - o.stand[1]) < 1.5) return false;
-    const lock = round.holding.lock.stand;
-    if (Math.hypot(x - lock[0], z - lock[2]) < D.keepOutObjective + r) return false;
-    if (insideRect(grow(round.holding.area, r + 0.3), x, z)) return false;
-    if (insideRect(grow(round.escape.zone, D.keepOutEscape + r), x, z)) return false;
+    for (const pr of round.prisons) {
+      const lock = pr.lock.stand;
+      if (Math.hypot(x - lock[0], z - lock[2]) < D.keepOutObjective + r) return false;
+      if (insideRect(grow(pr.area, r + 0.3), x, z)) return false;
+    }
+    for (const e of round.escapes) if (insideRect(grow(e.zone, D.keepOutEscape + r), x, z)) return false;
     for (const door of this.map.interactives.doors) {
       // The whole quarter circle a door leaf sweeps, plus a margin.
       if (Math.hypot(x - door.hinge[0], z - door.hinge[2]) < door.width + D.keepOutDoor * 0.5 + r && Math.abs(y - door.hinge[1]) < 1.5) return false;

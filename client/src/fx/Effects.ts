@@ -332,6 +332,54 @@ export class Effects {
     this.playNoise(v * 0.2, 400, 200, 1.2);
   }
 
+  /** Milestone 8: a skill check starts (only the survivor doing it hears this): a sharp double tick. */
+  skillCheckStart(): void {
+    this.nextPan = 0;
+    this.playTone(0.22, 1400, 1400, 0.05, "square");
+    this.nextPan = 0;
+    this.playTone(0.22, 1800, 1800, 0.05, "square", 0.09);
+  }
+
+  /** Skill check result for the survivor doing it: a bright click, or a dull buzz. */
+  skillCheckResult(ok: boolean): void {
+    this.nextPan = 0;
+    if (ok) this.playTone(0.2, 880, 1320, 0.12, "triangle");
+    else this.playTone(0.25, 180, 120, 0.3, "sawtooth");
+  }
+
+  /** A machine bangs after a failed skill check: a loud backfire and a metal clatter, heard far (it's meant to be). */
+  machineBang(x: number, y: number, z: number): void {
+    this.emit("dust", x, y + 0.6, z, 1.6, 2.2, 0.9, 4, 0.09);
+    this.emit("spark", x, y + 0.5, z, 2.4, 2.8, 0.6, 8);
+    const v = this.at(x, y, z, 0.025);
+    this.playNoise(v * 0.9, 900, 120, 0.45);
+    this.at(x, y, z, 0.025);
+    this.playTone(v * 0.35, 220, 70, 0.4, "square");
+    this.at(x, y, z, 0.025);
+    this.playNoise(v * 0.35, 4200, 2500, 0.25, 0.12);
+  }
+
+  /** A prop landing on the hunter's head: a hollow bonk, then a ringing (the stun). */
+  headBonk(x: number, y: number, z: number, stun = true): void {
+    this.emit("dust", x, y, z, 1.2, 1.4, 0.6, stun ? 3 : 1, 0.07);
+    const v = this.at(x, y, z, 0.05);
+    this.playTone(v * 0.6, 420, 160, 0.22, "triangle");
+    this.at(x, y, z, 0.05);
+    this.playNoise(v * 0.5, 700, 250, 0.15);
+    if (!stun) return;
+    // Stunned: a ring of "seeing stars" chimes.
+    for (let k = 0; k < 3; k++) {
+      this.at(x, y, z, 0.05);
+      this.playTone(v * 0.12, 2600 + k * 300, 2500 + k * 300, 0.5, "sine", 0.2 + k * 0.18);
+    }
+  }
+
+  /** Someone escaped through a door: a whoosh past the gate. */
+  escapeWhoosh(x: number, y: number, z: number): void {
+    const v = this.at(x, y, z, 0.04);
+    this.playNoise(v * 0.35, 500, 2200, 0.5);
+  }
+
   /** Sounds playing right now (tests). */
   get voiceCount(): number {
     return this.voices;
@@ -405,6 +453,11 @@ export class Effects {
   }
 
   /** A decoy crumbles (the hunter found it). */
+  /** A few sparks circling a stunned hunter's head. */
+  stars(x: number, y: number, z: number): void {
+    this.emit("spark", x, y, z, 0.9, 0.3, 0.45, 0, 0.06);
+  }
+
   decoyCrumble(x: number, y: number, z: number): void {
     this.emit("dust", x, y + 0.3, z, 1.2, 1.4, 0.6, 5, 0.09);
   }

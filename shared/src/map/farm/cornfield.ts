@@ -4,17 +4,37 @@ import type { MapShape, Rect } from "../types.js";
 import { CORNFIELD } from "./layout.js";
 
 /**
- * Cornfield, x -46..-6, z -48..-16, authored as a grid of 2 m cells:
+ * Cornfield, x -46..-6, z -80..-16 (Milestone 8 doubled it to the north),
+ * authored as a grid of 2 m cells:
  *   '#' corn (blocks movement and sight), '.' path, 'o' clearing,
- *   'S' scarecrow and 'K' broken cart (props occupying a clearing cell).
- * Row 0 is the north edge. Openings: east edge rows 5 and 11 (to the yard),
+ *   'S' scarecrow, 'K' broken cart, 'W' the irrigation pump (machine) — each
+ *   occupying a clearing cell.
+ * Row 0 is the north edge. Rows 0-15 are the north field, rows 16-31 the
+ * original one (its old north edge, row 16, now has four gaps).
+ * Openings: east edge rows 5, 11 (to the orchard), 21 and 27 (to the yard);
  * south edge cols 2, 7 (cellar stairwell B) and 16.
  *
  * Collision: each horizontal run of corn cells becomes one invisible box,
- * 2.4 m tall (too tall to jump). Visuals: stalks instanced inside the same cells.
+ * 2.4 m tall (too tall to jump, even for a prop). Visuals: stalks instanced inside the same cells.
  */
 export const CORN_GRID = [
   "####################",
+  "#......#.....#.....#",
+  "#.####.#.###.#.###.#",
+  "#.#....#...#...#...#",
+  "#.#.######.#####.#.#",
+  "#...#........#...#..",
+  "###.#.##ooo#.#.###.#",
+  "#...#.##oWo..#.....#",
+  "#.###.##ooo#.###.#.#",
+  "#.....##.#.....#.#.#",
+  "####.###.#.###.#.#.#",
+  "#....#...#.#.....#..",
+  "#.##.#.###.#.###.#.#",
+  "#.##...###...###...#",
+  "#.#######.#######.##",
+  "#..................#",
+  "#.######.####.####.#",
   "#........#.........#",
   "#.###.##.#.###.###.#",
   "#.###.##...###.###.#",

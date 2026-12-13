@@ -2,6 +2,7 @@ import { block, box, cylinder, place } from "../builders.js";
 import { C, crate, fenceSegment } from "../furniture.js";
 import type { MapShape } from "../types.js";
 import { BOUNDS } from "./layout.js";
+import { escapeFenceGaps } from "./objectives.js";
 
 /** Yard props, backyard, and the decorative perimeter fence. */
 export function buildYard(): MapShape[] {
@@ -38,17 +39,30 @@ export function buildYard(): MapShape[] {
   out.push(...place(fenceSegment(14), 16, 0, 9.5));
   out.push(...place(fenceSegment(5), 9, 0, 7, Math.PI / 2));
 
-  // Decorative perimeter fence (collision comes from the invisible boundary walls).
+  // Decorative perimeter fence (collision comes from the invisible boundary walls), with gaps for the escape doors.
   const b = BOUNDS;
+  const gaps = escapeFenceGaps();
   const fence = (pieces: MapShape[]) => pieces.map((p) => ({ ...p, collide: false }));
-  for (let x0 = b.minX; x0 < b.maxX - 0.5; x0 += 10) {
-    const len = Math.min(10, b.maxX - x0);
-    out.push(...fence(place(fenceSegment(len), x0 + len / 2, 0, b.minZ + 0.3)), ...fence(place(fenceSegment(len), x0 + len / 2, 0, b.maxZ - 0.3)));
-  }
-  for (let z0 = b.minZ; z0 < b.maxZ - 0.5; z0 += 10) {
-    const len = Math.min(10, b.maxZ - z0);
-    out.push(...fence(place(fenceSegment(len), b.minX + 0.3, 0, z0 + len / 2, Math.PI / 2)));
-    out.push(...fence(place(fenceSegment(len), b.maxX - 0.3, 0, z0 + len / 2, Math.PI / 2)));
-  }
+  /** Fence runs along one side, from..to, skipping the gate gaps on that line. */
+  const run = (axis: "x" | "z", at: number, line: number, from: number, to: number) => {
+    const cuts = gaps.filter((g) => g.axis === axis && Math.abs(g.at - line) < 1).sort((a, c) => a.from - c.from);
+    let s0 = from;
+    const spans: Array<[number, number]> = [];
+    for (const g of cuts) {
+      if (g.from > s0) spans.push([s0, g.from]);
+      s0 = Math.max(s0, g.to);
+    }
+    if (to > s0) spans.push([s0, to]);
+    for (const [a0, a1] of spans) {
+      for (let u = a0; u < a1 - 0.5; u += 10) {
+        const len = Math.min(10, a1 - u);
+        out.push(...fence(axis === "x" ? place(fenceSegment(len), u + len / 2, 0, at) : place(fenceSegment(len), at, 0, u + len / 2, Math.PI / 2)));
+      }
+    }
+  };
+  run("x", b.minZ + 0.3, b.minZ, b.minX, b.maxX);
+  run("x", b.maxZ - 0.3, b.maxZ, b.minX, b.maxX);
+  run("z", b.minX + 0.3, b.minX, b.minZ, b.maxZ);
+  run("z", b.maxX - 0.3, b.maxX, b.minZ, b.maxZ);
   return out;
 }

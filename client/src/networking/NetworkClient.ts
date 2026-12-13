@@ -13,7 +13,7 @@ import {
   type HurtMessage,
   type RoundEventMessage,
   type ScanResultMessage,
-  type CampMessage,
+  type SkillCheckMessage,
 } from "@niddynight/shared";
 
 export type GameRoom = Room<any, NetRoomState>;
@@ -31,8 +31,8 @@ export interface ConnectionEvents {
   onEvent(msg: RoundEventMessage): void;
   /** Hunter only: Prop Scan result. */
   onScan(msg: ScanResultMessage): void;
-  /** Hunter only: own anti-camping meters. */
-  onCamp(msg: CampMessage): void;
+  /** A skill check starts (only the survivor doing it receives this). */
+  onSkillCheck(msg: SkillCheckMessage): void;
   /** Left for good: `consented` is false when kicked or reconnection failed. */
   onLeave(consented: boolean, code: number): void;
 }
@@ -85,7 +85,7 @@ export class NetworkClient {
     room.onMessage(ServerMessage.Hurt, (msg: HurtMessage) => events.onHurt(msg));
     room.onMessage(ServerMessage.Event, (msg: RoundEventMessage) => events.onEvent(msg));
     room.onMessage(ServerMessage.Scan, (msg: ScanResultMessage) => events.onScan(msg));
-    room.onMessage(ServerMessage.Camp, (msg: CampMessage) => events.onCamp(msg));
+    room.onMessage(ServerMessage.SkillCheck, (msg: SkillCheckMessage) => events.onSkillCheck(msg));
     room.onDrop(() => events.onDrop());
     room.onReconnect(() => events.onReconnect());
     room.onLeave((code: number) => {

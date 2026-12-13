@@ -10,7 +10,7 @@ export const Button = {
   Revert: 1 << 6,
   /** Hunter melee swing (left click). The server judges the swing from this frame's position and view. */
   Attack: 1 << 7,
-  /** Hold to interact (E): work on an objective, rescue from the cage, or (hunter) capture a downed survivor. */
+  /** Hold to interact (E): repair a machine, rescue at a prison lock, or (hunter) capture a downed survivor. A fresh press stops a skill check's needle. */
   Interact: 1 << 8,
   /** Q: hunter Prop Scan / survivor Decoy (server-resolved). */
   Ability1: 1 << 9,
@@ -24,8 +24,8 @@ export const ALL_BUTTONS_MASK =
 
 /**
  * A survivor's state in the round ("none" outside a round and for the hunter).
- * active → downed (0 health) → captured (in the barn cage) → active (rescued)
- *                         └→ active (got up)     └→ eliminated (second capture / cage timeout)
+ * active → downed (0 health) → captured (in a prison) → active (rescued)
+ *                         └→ active (got up)     └→ eliminated (second capture / prison timeout)
  * active → escaped (through the open gate).
  */
 export type SurvivorStatus = "none" | "active" | "downed" | "captured" | "escaped" | "eliminated";
@@ -71,6 +71,12 @@ export interface MoveState {
    */
   skillCd: number;
   skillTicks: number;
+  /**
+   * Milestone 8: ticks left of a head-jump stun (the hunter can't move, jump or
+   * use skills). Set by the server; counted down in the shared step so the
+   * stunned player's prediction matches.
+   */
+  stun: number;
 }
 
 /** Coarse public status of a player (never "downed": that could tell a decoy from a survivor). */
@@ -203,8 +209,12 @@ export interface NetRoomState {
   capturedCount: number;
   objectivesDone: number;
   roundSeconds: number;
-  /** The escape gate is open (enough objectives done). */
+  /** Both escape doors are open (enough machines repaired). */
   escapeOpen: boolean;
+  /** Milestone 8: seed of this match's prop layout (the poses themselves are in `props`). */
+  layoutSeed: number;
+  /** Milestone 8: how many captives each prison holds (public: the cages are in plain sight). */
+  prisons: { at(i: number): NetPrison | undefined; forEach(cb: (p: NetPrison, i: number) => void): void; readonly length: number };
   objectives: {
     at(index: number): NetObjective | undefined;
     forEach(cb: (o: NetObjective, index: number) => void): void;
@@ -222,13 +232,14 @@ export interface NetRoomState {
   doors: { at(i: number): NetDoor | undefined; forEach(cb: (d: NetDoor, i: number) => void): void; readonly length: number };
   lights: { at(i: number): NetLightGroup | undefined; forEach(cb: (l: NetLightGroup, i: number) => void): void; readonly length: number };
   devices: { at(i: number): NetDevice | undefined; forEach(cb: (d: NetDevice, i: number) => void): void; readonly length: number };
-  /** Anti-camping: the hunter has lingered at the cage / the open gate (survivors are told). */
-  cageGuarded: boolean;
-  gateGuarded: boolean;
+}
+
+export interface NetPrison {
+  count: number;
 }
 
 export function createMoveState(x = 0, y = 0, z = 0): MoveState {
-  return { x, y, z, vx: 0, vy: 0, vz: 0, grounded: false, heading: 0, tiltX: 0, tiltZ: 0, tiltVX: 0, tiltVZ: 0, skillCd: 0, skillTicks: 0 };
+  return { x, y, z, vx: 0, vy: 0, vz: 0, grounded: false, heading: 0, tiltX: 0, tiltZ: 0, tiltVX: 0, tiltVZ: 0, skillCd: 0, skillTicks: 0, stun: 0 };
 }
 
 export function copyMoveState(from: MoveState, to: MoveState): MoveState {
@@ -246,5 +257,6 @@ export function copyMoveState(from: MoveState, to: MoveState): MoveState {
   to.tiltVZ = from.tiltVZ;
   to.skillCd = from.skillCd;
   to.skillTicks = from.skillTicks;
+  to.stun = from.stun;
   return to;
 }

@@ -45,6 +45,7 @@ export class PlayerRecord implements MoveState {
   tiltVZ = 0;
   skillCd = 0;
   skillTicks = 0;
+  stun = 0;
   scanTick = 0;
 
   /** Coarse public status. Never "downed": a downed decoy must look like anything else to the hunter. */

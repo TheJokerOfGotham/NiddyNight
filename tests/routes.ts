@@ -6,7 +6,7 @@
  * A waypoint is [x, z] or [x, z, floorY]; with a floor height the walker must
  * be standing on that floor when it arrives (proves stairs/levels work).
  */
-import { BARN, CELLAR, CORN_GRID, FARM_MAP, HOUSE, cornCellCenter, cornCellRect, propType } from "@niddynight/shared";
+import { BARN, CELLAR, CORN_GRID, FARM_MAP, HOUSE, STABLE, cornCellCenter, cornCellRect, propType } from "@niddynight/shared";
 
 export type Waypoint = [number, number] | [number, number, number];
 export interface Route {
@@ -19,16 +19,17 @@ const F = HOUSE.floorY, ATTIC = HOUSE.atticFloor, CF = CELLAR.floorY;
 const spawn = FARM_MAP.spawnPoints[0]!;
 
 /** Cornfield: BFS over the grid, cell centre to cell centre, visiting both clearings and every exit. */
-export function cornfieldRoute(): Waypoint[] {
+export function cornfieldRoute(positions: ReadonlyArray<readonly [number, number, number]> = FARM_MAP.props.map((p) => p.pos)): Waypoint[] {
   const H = CORN_GRID.length, W = CORN_GRID[0]!.length;
   // Walkable: paths and clearings. '#' is corn, 'S'/'K' are scenery standing in a clearing,
   // and cells a transformable prop stands in (or next to) are walked around.
   const nearProp = (c: number, r: number) => {
     const cell = cornCellRect(c, r);
-    return FARM_MAP.props.some((p) => {
+    return FARM_MAP.props.some((p, i) => {
+      const pos = positions[i]!;
       const reach = propType(p.type).collision.radius + 0.5;
-      return p.pos[0] > cell.minX - reach && p.pos[0] < cell.maxX + reach && p.pos[2] > cell.minZ - reach && p.pos[2] < cell.maxZ + reach &&
-        Math.hypot(p.pos[0] - (cell.minX + cell.maxX) / 2, p.pos[2] - (cell.minZ + cell.maxZ) / 2) < reach + 0.6;
+      return pos[0] > cell.minX - reach && pos[0] < cell.maxX + reach && pos[2] > cell.minZ - reach && pos[2] < cell.maxZ + reach &&
+        Math.hypot(pos[0] - (cell.minX + cell.maxX) / 2, pos[2] - (cell.minZ + cell.maxZ) / 2) < reach + 0.6;
     });
   };
   const open = (c: number, r: number) => r >= 0 && r < H && c >= 0 && c < W && ".o".includes(CORN_GRID[r]![c]!) && !nearProp(c, r);
@@ -53,15 +54,17 @@ export function cornfieldRoute(): Waypoint[] {
     return out;
   };
   const points: Waypoint[] = [];
-  let cur: [number, number] = [7, 15];
-  for (const target of [[11, 6], [19, 5], [2, 12], [19, 11], [2, 15], [16, 15], [19, 11]] as Array<[number, number]>) {
+  // Rows 16-31 are the original field (both clearings, its four exits); rows 0-15 the Milestone 8 north field
+  // (the irrigation-pump clearing, both corners, both exits to the orchard).
+  let cur: [number, number] = [7, 31];
+  for (const target of [[11, 22], [19, 21], [2, 28], [19, 27], [2, 31], [16, 31], [8, 16], [11, 7], [19, 5], [1, 1], [18, 1], [19, 11]] as Array<[number, number]>) {
     for (const [c, r] of path(cur, target)) {
       const p = cornCellCenter(c, r);
       points.push([p.x, p.z]);
     }
     cur = target;
   }
-  const exit = cornCellCenter(19, 11);
+  const exit = cornCellCenter(19, 11); // out to the orchard
   points.push([-3, exit.z, 0]);
   return points;
 }
@@ -100,7 +103,7 @@ export const ROUTES: Route[] = [
     points: [[-31.3, -8.4, CF], [-31.3, -16.4, 0], [-31.0, -17.2, 0]],
   },
   {
-    name: "Cornfield: both clearings and all four exits (BFS through the corn paths)",
+    name: "Cornfield (south and north fields): all three clearings and the exits (BFS through the corn paths)",
     start: { x: -31.0, z: -17.2, floor: 0 },
     points: cornfieldRoute(),
   },
@@ -120,4 +123,27 @@ export const ROUTES: Route[] = [
       [30.5, -23], [12, -19], [4, -18], [3, -12], [spawn[0], spawn[2], 0],
     ],
   },
+  {
+    name: "Orchard (Milestone 8): press shed, the lane to the north gate, pickers' hut, the pen, back to the silo yard",
+    start: { x: -3, z: cornCellCenter(19, 11).z, floor: 0 },
+    points: [
+      [4, -56], [10.5, -62.8], [20, -64], [20, -81.5, 0], [26, -76], [33, -76], [33, -79.5, 0], [33, -76], [35.8, -73],
+      [30, -60], [22, -48], [27, -47], [28, -41.6, 0],
+    ],
+  },
+  {
+    name: "Pasture (Milestone 8): stable (west doors, loft stairs, east doors), water tower, east gate, machine shed, stable side door",
+    start: { x: 28, z: 2, floor: 0 },
+    points: [
+      [40, -1.5], [50, 0], [53, 0, 0], [58.5, -3], [59, -7.3], [64.6, -7.3, STABLE.loftY], [66, -3, STABLE.loftY],
+      [64.6, -7.3, STABLE.loftY], [59, -7.3, 0], [62, -2], [68, 4.8], [72, 4.8, 0], [79, -4], [82, -16], [80, -24],
+      [86.5, -30, 0], [86, -40], [72, -41], [66.5, -47, 0], [60, -40], [58, -25], [58, -12], [50, -6], [50, 10],
+      [60.2, 10], [60.2, 6.5, 0],
+    ],
+  },
 ];
+
+/** The routes with the props at other positions (a seeded layout): only the cornfield route depends on them. */
+export function routesFor(positions: ReadonlyArray<readonly [number, number, number]>): Route[] {
+  return ROUTES.map((r) => (r.name.startsWith("Cornfield") ? { ...r, points: cornfieldRoute(positions) } : r));
+}

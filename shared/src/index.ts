@@ -18,3 +18,4 @@ export * from "./props/types.js";
 export * from "./props/bounds.js";
 export * from "./props/catalog.js";
 export * from "./props/physics.js";
+export * from "./props/placement.js";

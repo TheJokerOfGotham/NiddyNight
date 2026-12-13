@@ -17,7 +17,7 @@ export type Me = NetPlayer & NetTeam & { scanTick: number; prop: number };
 export function copyBody(b: NetBody): NetBody {
   return {
     x: b.x, y: b.y, z: b.z, vx: b.vx, vy: b.vy, vz: b.vz, grounded: b.grounded, heading: b.heading,
-    tiltX: b.tiltX, tiltZ: b.tiltZ, tiltVX: b.tiltVX, tiltVZ: b.tiltVZ, skillCd: b.skillCd, skillTicks: b.skillTicks,
+    tiltX: b.tiltX, tiltZ: b.tiltZ, tiltVX: b.tiltVX, tiltVZ: b.tiltVZ, skillCd: b.skillCd, skillTicks: b.skillTicks, stun: b.stun,
     yaw: b.yaw, pitch: b.pitch, sprinting: b.sprinting, ack: b.ack, prop: b.prop, scanTick: b.scanTick,
   };
 }
@@ -49,6 +49,6 @@ export function entityAsPlayer(e: NetEntity, prop: number): SeenPlayer {
   return {
     name: "", colorIndex: 0, connected: true, role: "survivor", alive: true, ready: false, spawnSeq: 0, publicStatus: "in_play", hunts: 0,
     x: e.x, y: e.y, z: e.z, vx: 0, vy: 0, vz: 0, grounded: true, heading: e.heading, tiltX: e.tiltX, tiltZ: e.tiltZ, tiltVX: 0, tiltVZ: 0,
-    skillCd: 0, skillTicks: 0, yaw: e.heading, pitch: 0, sprinting: false, ack: 0, prop, scanTick: 0, status: "active",
+    skillCd: 0, skillTicks: 0, stun: 0, yaw: e.heading, pitch: 0, sprinting: false, ack: 0, prop, scanTick: 0, status: "active",
   };
 }

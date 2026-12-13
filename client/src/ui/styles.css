@@ -203,13 +203,27 @@ button.small { padding: 3px 8px; font-size: 12px; }
   position: absolute; left: 50%; bottom: -24px; transform: translateX(-50%); white-space: nowrap;
   font-size: 12px; font-weight: 600; color: #cfe8ff; text-shadow: 0 1px 2px #000;
 }
-#camp {
-  position: absolute; top: 128px; left: 50%; transform: translateX(-50%); width: 260px; height: 18px;
-  border-radius: 9px; background: rgba(10, 14, 30, 0.7); overflow: hidden;
+#stun {
+  position: absolute; left: 50%; top: 30%; transform: translateX(-50%); text-align: center; pointer-events: none;
+  font: 700 20px/1.3 system-ui, sans-serif; color: #ffe27a; text-shadow: 0 2px 6px #000;
 }
-#camp-fill { height: 100%; background: #e0a040; width: 0; }
-#camp.full #camp-fill { background: #ff5a4a; }
-#camp-text { position: absolute; inset: 0; text-align: center; font-size: 11px; line-height: 18px; font-weight: 600; }
+#stun .stars { display: block; font-size: 26px; letter-spacing: 6px; animation: stun-spin 1.2s linear infinite; }
+#stun.other { top: 22%; font-size: 15px; color: #f3ead8; }
+#stun.other .stars { font-size: 16px; }
+@keyframes stun-spin { 0% { transform: rotate(-8deg); } 50% { transform: rotate(8deg); } 100% { transform: rotate(-8deg); } }
+#skillcheck {
+  position: absolute; left: 50%; top: 58%; transform: translateX(-50%);
+  width: 200px; text-align: center; pointer-events: none;
+}
+#skillcheck svg { width: 200px; height: 114px; overflow: visible; }
+#sc-arc { fill: none; stroke: rgba(255, 255, 255, 0.22); stroke-width: 9; }
+#sc-win { fill: none; stroke: #ffd24a; stroke-width: 11; }
+#sc-needle { stroke: #ff4b3a; stroke-width: 3.5; stroke-linecap: round; }
+#skillcheck circle { fill: #ff4b3a; }
+#sc-text { display: block; margin-top: -4px; font: 600 14px/1.2 system-ui, sans-serif; color: #f3ead8; text-shadow: 0 1px 3px #000; }
+#skillcheck.ok #sc-text { color: #7dff8f; }
+#skillcheck.miss #sc-text { color: #ff6a5a; }
+#skillcheck.ok svg, #skillcheck.miss svg { opacity: 0.35; }
 .volume-row { display: flex; align-items: center; gap: 8px; margin: 8px 0 12px; }
 .volume-row input { flex: 1; }
 

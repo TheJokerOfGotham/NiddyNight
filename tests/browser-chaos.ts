@@ -16,7 +16,7 @@ import { Client, type Room } from "@colyseus/sdk";
 import { mkdirSync } from "node:fs";
 import { BALANCE, Button, ClientMessage, FAST_TEST_TIMING, FARM_MAP, doorCenter, initPhysics, type NetRoomState, type Vec3 } from "@niddynight/shared";
 import { BROWSER_ARGS } from "./browserArgs.js";
-import { NetBot } from "./support/netBot.js";
+import { NetBot, prisonAt } from "./support/netBot.js";
 
 const CLIENT_URL = process.env.CLIENT_URL ?? "http://localhost:5173";
 const SERVER_URL = process.env.SERVER_URL ?? "ws://localhost:2567";
@@ -266,20 +266,22 @@ await hunter.page.keyboard.down("KeyE");
 const caged = await waitFor(async () => B3.server.status === "captured", (T.captureTicks / 60) * 1000 + 3000);
 await hunter.page.keyboard.up("KeyE");
 check("the hunter downs and captures a disguised bot", t.ok && caged);
-const cage = FARM_MAP.round.holding.area;
+// No anti-camping since Milestone 8: the hunter waiting at a prison gets no meter, survivors no alert.
+const held = prisonAt(B3.server.x, B3.server.z) ?? { index: 0, site: FARM_MAP.round.prisons[0]! };
+const cage = held.site.area;
 await teleport(hunter.page, (cage.minX + cage.maxX) / 2 + 2.5, 0, cage.maxZ + 2.2);
 await sleep(800);
 await lookAt(hunter.page, { x: (cage.minX + cage.maxX) / 2, y: 1, z: (cage.minZ + cage.maxZ) / 2 });
-await teleport(surv.page, 9, 0, -2.7);
+await teleport(surv.page, held.site.lock.stand[0] - 4, 0, held.site.lock.stand[2]);
 await sleep(600);
-await lookAt(surv.page, { x: 14.5, y: 1.2, z: -2.7 });
-const meter = await waitFor(async () => /Lingering at the cage/.test(await text(hunter.page, "#camp-text")), 4000);
-const guarded = await waitFor(async () => /Guarding the cage/.test(await text(hunter.page, "#camp-text")), (BALANCE.camping.cage.fillTicks / 60) * 1000 + 4000);
-await hunter.page.screenshot({ path: `${OUT}/11-hunter-camping-meter.png` });
+await lookAt(surv.page, { x: held.site.lock.stand[0], y: 1.2, z: held.site.lock.stand[2] });
+await sleep(4000);
+await hunter.page.screenshot({ path: `${OUT}/11-hunter-waiting-at-prison.png` });
 const alert = await text(surv.page, "#alert");
-await surv.page.screenshot({ path: `${OUT}/12-survivor-cage-guarded-alert.png` });
-check("camping: the hunter sees a meter filling while lingering at the cage", meter && guarded);
-check("camping: survivors are alerted that the cage is guarded (and rescue is faster)", /guarding the cage/.test(alert), alert);
+await surv.page.screenshot({ path: `${OUT}/12-survivor-at-prison.png` });
+const campUi = await hunter.page.evaluate(() => !!document.getElementById("camp"));
+check("no anti-camping: no meter for the hunter waiting at a prison, no alert for survivors", !campUi && !/guard/i.test(alert), alert || "no alert");
+check("the captured bot is held in a prison", !!prisonAt(B3.server.x, B3.server.z), held.site.id);
 
 // ---------------- audio settings: master, ambience, effects, mute; remembered across a reload
 await surv.page.evaluate(() => { document.getElementById("pause")!.hidden = false; });

@@ -89,7 +89,8 @@ const label = (f: FormSpec) => `${f.type!.size} ${f.type!.id}`;
   });
   check("props of every size climb the ramp", rows.every((r) => Math.abs(r.base - 2) < 0.05), rows.map((r) => `${label(r.f)} on the platform (base y ${r.base.toFixed(2)}) after ${r.s.toFixed(1)} s`).join(", "));
 }
-// 8. Props jump about as high as a human (1.06 m); bigger props a little less.
+// 8. Milestone 8: props jump high enough to land on the hunter's head (1.8 m); bigger props a little less.
+//    (Supersedes the M3 "about as high as a human" expectation: the spec asks for higher prop jumps.)
 {
   const rows = forms.map((f) => {
     const st = createMoveState(0, 0 - f.centerToBase, 3);
@@ -101,7 +102,7 @@ const label = (f: FormSpec) => `${f.type!.size} ${f.type!.id}`;
     return { f, hop: top - base0, landed: st.grounded };
   });
   const ordered = rows[0]!.hop > rows[1]!.hop && rows[1]!.hop > rows[2]!.hop;
-  check("props jump about as high as humans (~1 m); bigger props a little less", ordered && rows.every((r) => r.landed && r.hop > 0.85 && r.hop < 1.3), rows.map((r) => `${label(r.f)} ${r.hop.toFixed(2)} m`).join(", ") + " (human ~1.0 m)");
+  check("props jump over a 1.8 m hunter's head (bigger props a little less) and land again", ordered && rows.every((r) => r.landed && r.hop > 1.85 && r.hop < 2.4), rows.map((r) => `${label(r.f)} ${r.hop.toFixed(2)} m`).join(", ") + " (human ~1.0 m, hunter 1.8 m tall)");
 }
 // 9. Rotation: a prop turns toward the view at its size's rate, a human instantly.
 {

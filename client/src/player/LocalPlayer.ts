@@ -165,6 +165,7 @@ export class LocalPlayer {
     this.state.tiltVZ = server.tiltVZ;
     this.state.skillCd = server.skillCd;
     this.state.skillTicks = server.skillTicks;
+    this.state.stun = server.stun ?? 0;
     const original = this.original();
     for (const p of this.pending) stepMovement(this.phys, this.collider, this.state, p.input, FIXED_DT, this._form.params, original);
 

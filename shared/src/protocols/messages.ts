@@ -23,8 +23,8 @@ export const ServerMessage = {
   Event: "event",
   /** The hunter's Prop Scan result (ScanResultMessage), sent to the hunter only. */
   Scan: "scan",
-  /** The hunter's own anti-camping meters (CampMessage), sent to the hunter only. */
-  Camp: "camp",
+  /** A skill check starts (SkillCheckMessage), sent only to the survivor doing it. */
+  SkillCheck: "skill_check",
 } as const;
 
 export interface RoundEventMessage {
@@ -35,8 +35,13 @@ export interface RoundEventMessage {
     | "decoy_found" // to the hunter and the decoy's owner: a capture revealed a decoy
     | "decoy_gone" // to the owner: their decoy expired
     | "rigged" // to the survivor who rigged a distraction (it goes off in a moment)
-    | "cage_guarded" | "cage_unguarded" | "gate_guarded" | "gate_unguarded" // to survivors (anti-camping)
-    | "thunder"; // to everyone, at the same moment
+    | "thunder" // to everyone, at the same moment
+    // Milestone 8
+    | "skill_ok" | "skill_miss" // to the survivor who did the check
+    | "machine_fail" // to everyone: a machine banged (failed skill check); `objective` says which, never who
+    | "stunned" // to everyone: the hunter was jumped on; `who` = the hunter, `until` = server tick the stun ends
+    | "jump_rescue" // to everyone: a head-jump freed `who` (from `prison`)
+    | "head_bonk"; // to everyone: something landed on the hunter's head without a rescue (nobody captured / immune)
   /** Player concerned (session id), if any. */
   who?: string;
   /** Objective station index, for objective_done. */
@@ -47,6 +52,29 @@ export interface RoundEventMessage {
   detected?: boolean;
   /** thunder: drives the flash pattern and rumble so every client plays the same one. */
   seed?: number;
+  /** Prison index, for captured / rescued. */
+  prison?: number;
+  /** skill_ok / skill_miss: which check (SkillCheckMessage.id). */
+  check?: number;
+  /** stunned: the server tick the stun ends. */
+  until?: number;
+  /** stunned / head_bonk: where (the hunter's head), for positional sound. Never who jumped. */
+  at?: [number, number, number];
+}
+
+/**
+ * A skill check (sent only to the survivor doing it). The needle's position for
+ * input frame `seq` is `(seq - startSeq - leadFrames) / travelFrames` along the
+ * arc (0..1); the server judges the frame that carries a fresh press of E.
+ */
+export interface SkillCheckMessage {
+  id: number;
+  objective: number;
+  startSeq: number;
+  leadFrames: number;
+  travelFrames: number;
+  windowStart: number;
+  windowSize: number;
 }
 
 /**
@@ -57,12 +85,6 @@ export interface RoundEventMessage {
 export interface ScanResultMessage {
   count: number;
   quadrants: number;
-}
-
-/** The hunter's anti-camping meters, 0..1 (sent only to the hunter, when they change). */
-export interface CampMessage {
-  cage: number;
-  gate: number;
 }
 
 export interface AttackMessage {
@@ -109,6 +131,8 @@ export interface JoinOptions {
   roundSeconds?: number;
   /** Test hook (TEST_HOOKS=1, with fastRound): distant thunder every this many seconds. */
   thunderSeconds?: number;
+  /** Test hook (TEST_HOOKS=1, room creator only): use this prop-layout seed for every round (Milestone 8). */
+  layoutSeed?: number;
 }
 
 /**

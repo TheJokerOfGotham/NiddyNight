@@ -216,7 +216,8 @@ try {
   await press(S4, Button.Interact);
   await waitFor(() => S1.room.state.doors.at(fi)?.open === false && S1.room.state.lights.at(ix.lightGroups.indexOf("barn"))?.on === false, 2000);
   const back3 = await reconnect(S3, S1);
-  check("reconnect after environmental changes: the door is closed and the barn lights off for the returning client too", back3 && S3.room.state.doors.at(fi)?.open === false && S3.room.state.lights.at(ix.lightGroups.indexOf("barn"))?.on === false);
+  check("reconnect after environmental changes: the door is closed and the barn lights off for the returning client too", back3 && S3.room.state.doors.at(fi)?.open === false && S3.room.state.lights.at(ix.lightGroups.indexOf("barn"))?.on === false,
+    `back ${back3}, door open ${S3.room.state.doors.at(fi)?.open} (S1 ${S1.room.state.doors.at(fi)?.open}), barn lights ${S3.room.state.lights.at(ix.lightGroups.indexOf("barn"))?.on} (S1 ${S1.room.state.lights.at(ix.lightGroups.indexOf("barn"))?.on})`);
   // While captured.
   const back4 = await reconnect(S2, S1);
   check("reconnect while captured: still captured, sees their team in full", back4 && S2.server.status === "captured" && S2.seen(S1.id)!.hasTeam && S2.seen(S1.id)!.hasBody);

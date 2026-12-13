@@ -19,7 +19,7 @@ export type ActionResult = { ok: true; changed: boolean } | { ok: false; code: N
 
 /** Authoritative record of one original prop. */
 export interface PropRecord {
-  /** Resting pose. Originals never move. */
+  /** Resting pose. Originals never move during a match (Milestone 8: each match lays them out anew). */
   pose: PropPose;
   /** Session id of the player who is currently a copy of this prop, or null. */
   owner: string | null;
@@ -61,6 +61,22 @@ export class PropSystem {
     // Align the colliders with the float32 poses every client receives.
     this.records.forEach((r, id) => bodies.props.setRest(id, r.pose));
     bodies.props.refresh();
+  }
+
+  /**
+   * Milestone 8: a new layout for a new match. Only while nobody is a copy
+   * (the room releases every copy first: players respawn as humans).
+   */
+  applyLayout(poses: readonly PropPose[]): void {
+    poses.forEach((p, id) => {
+      const rec = this.records[id];
+      if (!rec || rec.owner !== null) return;
+      if (rec.pose.x === p.x && rec.pose.y === p.y && rec.pose.z === p.z && rec.pose.yaw === p.yaw) return;
+      rec.pose = { x: p.x, y: p.y, z: p.z, yaw: p.yaw };
+      this.bodies.props.setRest(id, rec.pose);
+      this.dirty.add(id);
+    });
+    this.bodies.props.refresh();
   }
 
   propOf(playerId: string): number {
@@ -139,8 +155,6 @@ export class PropSystem {
   checkInvariants(): string | null {
     const seen = new Set<string>();
     for (const [id, rec] of this.records.entries()) {
-      const p = this.bodies.map.props[id]!;
-      if (rec.pose.x !== f(p.pos[0]) || rec.pose.z !== f(p.pos[2])) return `original prop ${id} moved`;
       const c = this.bodies.props.collider(id)?.translation();
       if (!c || Math.abs(c.x - rec.pose.x) > 1e-6 || Math.abs(c.z - rec.pose.z) > 1e-6) return `original prop ${id} has no collider at its pose`;
       if (rec.owner === null) continue;

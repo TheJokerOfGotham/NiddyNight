@@ -17,9 +17,9 @@
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
 import { Client, type Room } from "@colyseus/sdk";
 import { mkdirSync } from "node:fs";
-import { BALANCE, ClientMessage, FAST_TEST_TIMING, FARM_MAP, NO_PROP, initPhysics, type NetRoomState, type Vec3 } from "@niddynight/shared";
+import { BALANCE, Button, ClientMessage, FAST_TEST_TIMING, FARM_MAP, NO_PROP, initPhysics, type NetRoomState, type Vec3 } from "@niddynight/shared";
 import { BROWSER_ARGS } from "./browserArgs.js";
-import { NetBot } from "./support/netBot.js";
+import { NetBot, prisonAt } from "./support/netBot.js";
 
 const CLIENT_URL = process.env.CLIENT_URL ?? "http://localhost:5173";
 const SERVER_URL = process.env.SERVER_URL ?? "ws://localhost:2567";
@@ -51,6 +51,9 @@ type Snap = {
   objectives: Array<{ progress: number; done: boolean; busy: boolean }>;
   escapeOpen: boolean;
   gate: number;
+  skillCheck: { id: number; windowStart: number; windowSize: number; needle: number } | null;
+  skillResult: boolean | null;
+  bangMark: number;
   results: { winner: string; escaped: number; captured: number; objectives: number; seconds: number } | null;
   camera: { x: number; y: number; z: number };
   crosshair: { state: string };
@@ -139,13 +142,13 @@ const started = await waitFor(async () => (await snap(hunter.page)).phase === "a
 await sleep(300);
 check("the hunter is released: blindfold gone, round timer running", started && (await hunter.page.isHidden("#blind")) && /^\d+:\d\d$/.test(await text(hunter.page, "#round-timer")));
 const hInfo = await text(hunter.page, "#round-status");
-check("hunter HUD: objectives and survivor counts, no guidance", /Objectives 0\/3/.test(hInfo) && /survivors 5 in play/.test(hInfo) && (await hunter.page.isHidden("#guide")), hInfo);
+check("hunter HUD: objectives and survivor counts, no guidance", /Machines 0\/5/.test(hInfo) && /survivors 5 in play/.test(hInfo) && (await hunter.page.isHidden("#guide")), hInfo);
 check("survivor HUD: own health shown", (await text(victim.page, "#health-text")) === `${BALANCE.survivor.maxHealth} / ${BALANCE.survivor.maxHealth}` && (await hunter.page.isHidden("#health")));
 check("the hunter has a first-person club; the survivor sees the hunter's model", hs.viewModelVisible && !vs.viewModelVisible && vs.remotes[hs.sessionId]!.role === "hunter");
 await hunter.page.screenshot({ path: `${OUT}/03-hunter-released.png` });
 
 // ---------------- objectives: the browser survivor holds E at the fuse box ----------------
-const [fuse, gen, auger] = sites.objectives as [typeof sites.objectives[0], typeof sites.objectives[0], typeof sites.objectives[0]];
+const fuse = sites.objectives[0]!;
 await teleport(victim.page, fuse.stand[0] + 2.5, fuse.stand[1], fuse.stand[2]);
 await sleep(700);
 const guideText = await text(victim.page, "#guide-text");
@@ -154,24 +157,67 @@ await teleport(victim.page, fuse.stand[0], fuse.stand[1], fuse.stand[2]);
 await sleep(700);
 await lookAt(victim.page, { x: fuse.point[0], y: fuse.point[1], z: fuse.point[2] });
 await victim.page.keyboard.down("KeyE");
-await sleep(1500);
+await sleep(600);
 const working = await snap(victim.page);
 const actionText = await text(victim.page, "#action-text");
 const hunterSeesBusy = (await snap(hunter.page)).objectives[0]!.busy;
 await victim.page.screenshot({ path: `${OUT}/04-survivor-working-objective.png` });
-check("holding E at the fuse box works it: progress bar on screen", working.me!.action === "objective" && /Working/.test(actionText) && working.objectives[0]!.progress > 0.2, `${actionText} ${(working.objectives[0]!.progress * 100).toFixed(0)}%`);
-check("the hunter's client sees the station is busy (flashing lamp)", hunterSeesBusy);
-const fuseDone = await waitFor(async () => (await snap(victim.page)).objectives[0]!.done, (T.objectiveWorkTicks / 60) * 1000 + 3000);
+check("holding E at the fuse box works it: progress bar on screen", working.me!.action === "objective" && /Working/.test(actionText) && working.objectives[0]!.progress > 0.05, `${actionText} ${(working.objectives[0]!.progress * 100).toFixed(0)}%`);
+check("the hunter's client sees the machine is busy (flashing lamp)", hunterSeesBusy);
+// Skill checks: the arc appears; release E and press it when the needle is in the window.
+let checksShown = 0, hits = 0, shot = false, arcVisible = false;
+const fuseEnd = Date.now() + (T.objectiveWorkTicks / 60) * 1000 * 4 + 4000;
+let lastId = -1;
+while (Date.now() < fuseEnd) {
+  const sn = await snap(victim.page);
+  if (sn.objectives[0]!.done) break;
+  const c = sn.skillCheck;
+  if (c && c.id !== lastId) {
+    lastId = c.id;
+    checksShown++;
+    await victim.page.keyboard.up("KeyE");
+    arcVisible = !(await victim.page.isHidden("#skillcheck"));
+    // Wait for the needle to reach the middle of the window, then press E.
+    const mid = c.windowStart + c.windowSize / 2;
+    for (let k = 0; k < 400; k++) {
+      const n = (await snap(victim.page)).skillCheck;
+      if (!n || n.id !== c.id) break;
+      if (!shot && n.needle > c.windowStart - 0.1) {
+        shot = true;
+        await victim.page.screenshot({ path: `${OUT}/04b-survivor-skill-check.png` });
+      }
+      if (n.needle >= mid - 0.02) {
+        await victim.page.keyboard.press("KeyE");
+        break;
+      }
+    }
+    const res = await waitFor(async () => (await snap(victim.page)).skillResult !== null, 1500);
+    if (res && (await snap(victim.page)).skillResult === true) hits++;
+    await victim.page.keyboard.down("KeyE");
+  }
+  await sleep(10);
+}
+const fuseDone = await waitFor(async () => (await snap(victim.page)).objectives[0]!.done, 3000);
 await victim.page.keyboard.up("KeyE");
-check("the objective completes for everyone", fuseDone && (await snap(hunter.page)).objectives[0]!.done && /Objectives 1\/3/.test(await text(victim.page, "#round-status")));
+check("skill checks appear on the arc while repairing, and real key presses hit them", checksShown > 0 && arcVisible && hits > 0, `${hits}/${checksShown} hit`);
+check("the machine completes for everyone", fuseDone && (await snap(hunter.page)).objectives[0]!.done && /Machines 1\/5/.test(await text(victim.page, "#round-status")));
 
-// Two bots finish the generator and the auger: the gate opens.
+// Bots finish four more machines: both doors open.
 const [B1, B2, B3, B4] = bots as [NetBot, NetBot, NetBot, NetBot];
-await Promise.all([botTo(B1, gen.stand), botTo(B2, auger.stand)]);
-await Promise.all([B1.hold((T.objectiveWorkTicks / 60) * 30 + 20), B2.hold((T.objectiveWorkTicks / 60) * 30 + 20)]);
+const botWork = async (pairs: Array<[NetBot, number]>) => {
+  await Promise.all(pairs.map(([b, k]) => botTo(b, sites.objectives[k]!.stand)));
+  const end = Date.now() + (T.objectiveWorkTicks / 60) * 1000 * 5 + 4000;
+  while (Date.now() < end && pairs.some(([, k]) => !B1.room.state.objectives.at(k)!.done)) {
+    await Promise.all(pairs.map(([b, k]) => b.tick(B1.room.state.objectives.at(k)!.done ? 0 : Button.Interact, 0, 0)));
+  }
+  await Promise.all(pairs.map(([b]) => b.tick(0, 0)));
+};
+await botWork([[B1, 1], [B2, 2]]);
+const shut = !(await snap(hunter.page)).escapeOpen;
+await botWork([[B1, 3], [B2, 4]]);
 const open = await waitFor(async () => (await snap(victim.page)).escapeOpen && (await snap(hunter.page)).escapeOpen, 4000);
-check("three objectives done: the gate opens on both screens", open && /gate OPEN/.test(await text(hunter.page, "#round-status")));
-const zone = sites.escape.zone;
+check("three machines: the doors stay shut; five of seven: both doors open on both screens", shut && open && /doors OPEN/.test(await text(hunter.page, "#round-status")));
+const zone = sites.escapes[0]!.zone;
 const zoneMid = { x: (zone.minX + zone.maxX) / 2, y: 0.8, z: (zone.minZ + zone.maxZ) / 2 };
 await teleport(victim.page, zoneMid.x - 7, 0, zoneMid.z + 2);
 await sleep(700);
@@ -283,15 +329,15 @@ await hunter.page.keyboard.up("KeyE");
 check("the hunter's capture bar fills while holding E", /Capturing/.test(capText), capText);
 await sleep(800);
 const vc = await snap(victim.page);
-const area = sites.holding.area;
+const area = (prisonAt(vc.local!.x, vc.local!.z) ?? { site: sites.prisons[0]! }).site.area;
 const capBanner = await text(victim.page, "#match-banner");
-check("captured: sent to the barn cage as a person, the copy removed", caught && vc.local!.prop === NO_PROP && vc.local!.x > area.minX && vc.local!.x < area.maxX && vc.local!.z > area.minZ && vc.local!.z < area.maxZ && /captured/.test(capBanner), capBanner);
+check("captured: sent to a prison as a person, the copy removed", caught && vc.local!.prop === NO_PROP && vc.local!.x > area.minX && vc.local!.x < area.maxX && vc.local!.z > area.minZ && vc.local!.z < area.maxZ && /captured/.test(capBanner), capBanner);
 await victim.page.screenshot({ path: `${OUT}/11-survivor-in-cage.png` });
 const hInfo2 = await text(hunter.page, "#round-status");
 check("hunter HUD counts the capture (no positions shown)", /1 captured/.test(hInfo2), hInfo2);
 
 // ---------------- rescue by a bot ----------------
-await botTo(B3, sites.holding.lock.stand);
+await botTo(B3, (prisonAt(vc.local!.x, vc.local!.z) ?? { site: sites.prisons[0]! }).site.lock.stand);
 await B3.hold((T.rescueTicks / 60) * 30 + 20);
 const freed = await waitFor(async () => (await snap(victim.page)).me!.status === "active", 3000);
 await sleep(500);
@@ -318,7 +364,7 @@ const vr = await snap(victim.page);
 const vTitle = await text(victim.page, "#results-title"), hTitle = await text(hunter.page, "#results-title");
 const table = await text(victim.page, "#results-table");
 check("results screen on both: survivors win", ended && vTitle === "Survivors win!" && hTitle === "Survivors win!" && vr.results!.winner === "survivors", `${vTitle} / ${hTitle}`);
-check("results list escapes, captures, objectives and round time", vr.results!.escaped === 5 && vr.results!.captured === 0 && vr.results!.objectives === 3 && /Escaped\s*5/.test(table) && /Objectives\s*3 of 4/.test(table) && /Round time\s*\d+:\d\d/.test(table), table.replace(/\s+/g, " "));
+check("results list escapes, captures, objectives and round time", vr.results!.escaped === 5 && vr.results!.captured === 0 && vr.results!.objectives === 5 && /Escaped\s*5/.test(table) && /Objectives\s*5 of 7/.test(table) && /Round time\s*\d+:\d\d/.test(table), table.replace(/\s+/g, " "));
 await victim.page.screenshot({ path: `${OUT}/14-results-survivor.png` });
 await hunter.page.screenshot({ path: `${OUT}/15-results-hunter.png` });
 const lobbyAgain = await waitFor(async () => (await snap(victim.page)).phase === "lobby" && (await snap(hunter.page)).phase === "lobby", (T.endedHoldTicks / 60) * 1000 + 4000);

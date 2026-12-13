@@ -1,0 +1,146 @@
+import { BALANCE, HUNTER_FORM, NO_PROP } from "@niddynight/shared";
+import type { PlayerBodies } from "../physics/PlayerBodies.js";
+
+/** What the head-jump rules need to know about a player (or a decoy). */
+export interface HeadJumpPlayer {
+  role: string;
+  status: string;
+  alive: boolean;
+  connected: boolean;
+  decoy?: boolean;
+}
+
+export type HeadJumpOutcome =
+  /** Landed on the head with a captive to free: the caller frees one and the hunter is stunned. */
+  | { kind: "stun"; jumper: string; hunter: string }
+  /** Landed on the head, but nothing happens (nobody captured, hunter stunned/immune, jumper cooling down). */
+  | { kind: "bonk"; jumper: string; hunter: string; reason: "nobody_captured" | "stunned" | "immune" | "cooldown" };
+
+interface JumperState {
+  /** Base height at the end of the previous tick. */
+  prevBase: number;
+  /** Set by a trigger; cleared once the jumper stands on the ground again (one landing triggers once). */
+  spent: boolean;
+  /** Tick from which this survivor may stun again. */
+  readyAt: number;
+}
+
+/**
+ * Milestone 8 head-jump rescue, fully server-side. Each tick (after every body
+ * has moved) it looks for a disguised survivor whose base passed down through
+ * the hunter's crown while overlapping the hunter horizontally. Player
+ * colliders are sensors (they pass through each other), so this is a crossing
+ * test, not a contact: it fires once per descent, and a jumper must touch the
+ * ground again before another landing counts. Stun state lives in the hunter's
+ * MoveState (`stun`), counted down by the shared movement step.
+ */
+export class HeadJumpSystem {
+  private readonly jumpers = new Map<string, JumperState>();
+  /** Per hunter: tick until which a new stun is refused (stun + immunity). */
+  private readonly immuneUntil = new Map<string, number>();
+
+  constructor(private readonly bodies: PlayerBodies) {}
+
+  /** A hunter's stun ticks left (0 = free). */
+  stunOf(id: string): number {
+    return this.bodies.get(id)?.state.stun ?? 0;
+  }
+
+  /** Tick until which this hunter can't be stunned again (0 if never stunned). */
+  immunityOf(id: string): number {
+    return this.immuneUntil.get(id) ?? 0;
+  }
+
+  /** Tick from which this survivor may stun again. */
+  readyAt(id: string): number {
+    return this.jumpers.get(id)?.readyAt ?? 0;
+  }
+
+  /** Round reset / player left. */
+  forget(id: string): void {
+    this.jumpers.delete(id);
+    this.immuneUntil.delete(id);
+  }
+
+  reset(): void {
+    this.jumpers.clear();
+    this.immuneUntil.clear();
+  }
+
+  /**
+   * One tick. `anyCaptive` says whether a head-jump has anyone to free.
+   * Returns what happened; the caller applies a "stun" (frees a captive,
+   * stuns the hunter via `stun()`), and sends feedback.
+   */
+  update(tick: number, players: ReadonlyMap<string, HeadJumpPlayer>, active: boolean, anyCaptive: () => boolean): HeadJumpOutcome[] {
+    const H = BALANCE.headJump;
+    const out: HeadJumpOutcome[] = [];
+    const hunters: Array<[string, { x: number; y: number; z: number }]> = [];
+    for (const [id, p] of players) {
+      if (p.role !== "hunter" || !p.alive || !p.connected) continue;
+      const b = this.bodies.get(id);
+      if (b) hunters.push([id, b.state]);
+    }
+    for (const [id, p] of players) {
+      if (p.role !== "survivor" || p.decoy) continue;
+      const body = this.bodies.get(id);
+      if (!body || body.form.prop === NO_PROP || !p.alive || !p.connected || p.status !== "active") {
+        this.jumpers.delete(id);
+        continue;
+      }
+      const s = body.state;
+      const base = s.y + body.form.centerToBase;
+      let j = this.jumpers.get(id);
+      if (!j) {
+        j = { prevBase: base, spent: false, readyAt: 0 };
+        this.jumpers.set(id, j);
+        continue;
+      }
+      const prevBase = j.prevBase;
+      j.prevBase = base;
+      if (j.spent) {
+        // Re-armed only by standing on real ground (not still bouncing about on the head).
+        if (s.grounded) j.spent = false;
+        continue;
+      }
+      if (!active || hunters.length === 0 || s.vy > -H.minFallSpeed) continue;
+      const radius = body.form.shape.radius;
+      for (const [hid, hs] of hunters) {
+        const crown = hs.y + HUNTER_FORM.shape.halfHeight + HUNTER_FORM.shape.radius - H.crownDrop;
+        if (!(prevBase > crown && base <= crown)) continue;
+        if (Math.hypot(s.x - hs.x, s.z - hs.z) > HUNTER_FORM.shape.radius + H.overlap * radius) continue;
+        j.spent = true;
+        // Bounce off the head (the client reconciles to this like any server-side push).
+        s.vy = Math.fround(H.bounceSpeed);
+        s.y = Math.fround(s.y + (crown - base));
+        s.grounded = false;
+        const hunterBody = this.bodies.get(hid)!;
+        let reason: (HeadJumpOutcome & { kind: "bonk" })["reason"] | null = null;
+        if (hunterBody.state.stun > 0) reason = "stunned";
+        else if (tick < (this.immuneUntil.get(hid) ?? 0)) reason = "immune";
+        else if (tick < j.readyAt) reason = "cooldown";
+        else if (!anyCaptive()) reason = "nobody_captured";
+        if (reason) {
+          out.push({ kind: "bonk", jumper: id, hunter: hid, reason });
+        } else {
+          this.stun(hid, tick);
+          j.readyAt = tick + H.cooldownTicks;
+          out.push({ kind: "stun", jumper: id, hunter: hid });
+        }
+        break;
+      }
+    }
+    for (const id of [...this.jumpers.keys()]) if (!players.has(id)) this.jumpers.delete(id);
+    return out;
+  }
+
+  /** Stuns a hunter for exactly `stunTicks` (cancelling a slam in progress); immunity starts when it ends. */
+  private stun(hid: string, tick: number): void {
+    const H = BALANCE.headJump;
+    const st = this.bodies.get(hid)!.state;
+    st.stun = H.stunTicks;
+    st.skillTicks = 0;
+    st.vx = st.vz = 0;
+    this.immuneUntil.set(hid, tick + H.stunTicks + H.immunityTicks);
+  }
+}

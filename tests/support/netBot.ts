@@ -10,12 +10,17 @@ import type { Room } from "@colyseus/sdk";
 import type RAPIER from "@dimforge/rapier3d-compat";
 import {
   Button, ClientMessage, FARM_MAP, FIXED_DT, HUMAN_FORM, NO_PROP, PLAYER_CENTER_HEIGHT, PropColliders, DoorColliders, ServerMessage,
-  allowedButtons, createFormCollider, createMoveState, createPhysicsWorld, findTransformTarget, formFor, propType, setColliderForm, stepMovement, viewOrigin,
+  allowedButtons, insideRect, createFormCollider, createMoveState, createPhysicsWorld, findTransformTarget, formFor, propType, setColliderForm, stepMovement, viewOrigin,
   type AttackMessage, type FormSpec, type HurtMessage, type InputFrame, type MoveState, type NetRoomState, type NoticeMessage, type PhysicsWorld,
-  type Role, type RoundEventMessage, type SurvivorStatus, type ScanResultMessage, type CampMessage,
+  type Role, type RoundEventMessage, type SurvivorStatus, type ScanResultMessage, type SkillCheckMessage,
 } from "@niddynight/shared";
 
 export type Waypoint = [number, number] | [number, number, number];
+/** The prison (index and site) whose bars contain (x, z), if any. */
+export function prisonAt(x: number, z: number): { index: number; site: (typeof FARM_MAP.round.prisons)[number] } | null {
+  const index = FARM_MAP.round.prisons.findIndex((p) => insideRect(p.area, x, z));
+  return index < 0 ? null : { index, site: FARM_MAP.round.prisons[index]! };
+}
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Everything a client knows about a player: public facts, plus body / team details when it receives them. */
@@ -23,10 +28,10 @@ export type Seen = {
   name: string; colorIndex: number; connected: boolean; role: Role; alive: boolean; ready: boolean; spawnSeq: number; publicStatus: string; hunts: number;
   hasBody: boolean; hasTeam: boolean;
   x: number; y: number; z: number; vx: number; vy: number; vz: number; grounded: boolean; heading: number; tiltX: number; tiltZ: number; tiltVX: number; tiltVZ: number;
-  skillCd: number; skillTicks: number; yaw: number; pitch: number; sprinting: boolean; ack: number; prop: number; scanTick: number;
+  skillCd: number; skillTicks: number; stun: number; yaw: number; pitch: number; sprinting: boolean; ack: number; prop: number; scanTick: number;
   health: number; status: string; captures: number; action: string; actionProgress: number; protectedUntil: number; abilityReadyTick: number; decoysLeft: number;
 };
-const BODY_KEYS = ["x", "y", "z", "vx", "vy", "vz", "grounded", "heading", "tiltX", "tiltZ", "tiltVX", "tiltVZ", "skillCd", "skillTicks", "yaw", "pitch", "sprinting", "ack", "prop", "scanTick"] as const;
+const BODY_KEYS = ["x", "y", "z", "vx", "vy", "vz", "grounded", "heading", "tiltX", "tiltZ", "tiltVX", "tiltVZ", "skillCd", "skillTicks", "stun", "yaw", "pitch", "sprinting", "ack", "prop", "scanTick"] as const;
 const TEAM_KEYS = ["health", "status", "captures", "action", "actionProgress", "protectedUntil", "abilityReadyTick", "decoysLeft"] as const;
 const PUBLIC_KEYS = ["name", "colorIndex", "connected", "role", "alive", "ready", "spawnSeq", "publicStatus", "hunts"] as const;
 
@@ -57,7 +62,15 @@ export class NetBot {
   /** Every message this client received, by type (leak checks). */
   readonly received: Array<{ type: string; msg: unknown }> = [];
   readonly scans: ScanResultMessage[] = [];
-  readonly camps: CampMessage[] = [];
+  /** Skill checks this bot received (only ever its own). */
+  readonly skillChecks: SkillCheckMessage[] = [];
+  /**
+   * How the bot answers skill checks while holding E: "auto" lets go and presses
+   * with the needle in the middle of the window (a good player); "early" presses
+   * as soon as the needle moves (a miss); "hold" never lets go (runs out: a miss).
+   */
+  skillMode: "auto" | "early" | "hold" = "auto";
+  private answered = -1;
   collider!: RAPIER.Collider;
   state: MoveState = createMoveState();
   form: FormSpec = HUMAN_FORM;
@@ -84,7 +97,7 @@ export class NetBot {
     room.onMessage(ServerMessage.Hurt, (m: HurtMessage) => this.hurts.push(m));
     room.onMessage(ServerMessage.Event, (m: RoundEventMessage) => this.events.push(m));
     room.onMessage(ServerMessage.Scan, (m: ScanResultMessage) => this.scans.push(m));
-    room.onMessage(ServerMessage.Camp, (m: CampMessage) => this.camps.push(m));
+    room.onMessage(ServerMessage.SkillCheck, (m: SkillCheckMessage) => this.skillChecks.push(m));
     room.onMessage("*", (type: string | number, msg: unknown) => this.received.push({ type: String(type), msg }));
   }
 
@@ -146,7 +159,7 @@ export class NetBot {
       setColliderForm(this.collider, this.form);
     }
     const before = { x: this.state.x, y: this.state.y, z: this.state.z, tiltX: this.state.tiltX, tiltZ: this.state.tiltZ };
-    Object.assign(this.state, { x: s.x, y: s.y, z: s.z, vx: s.vx, vy: s.vy, vz: s.vz, grounded: s.grounded, heading: s.heading, tiltX: s.tiltX, tiltZ: s.tiltZ, tiltVX: s.tiltVX, tiltVZ: s.tiltVZ, skillCd: s.skillCd, skillTicks: s.skillTicks });
+    Object.assign(this.state, { x: s.x, y: s.y, z: s.z, vx: s.vx, vy: s.vy, vz: s.vz, grounded: s.grounded, heading: s.heading, tiltX: s.tiltX, tiltZ: s.tiltZ, tiltVX: s.tiltVX, tiltVZ: s.tiltVZ, skillCd: s.skillCd, skillTicks: s.skillTicks, stun: s.stun ?? 0 });
     for (const p of this.pending) stepMovement(this.phys, this.collider, this.state, { buttons: p.buttons, yaw: p.yaw, pitch: p.pitch }, FIXED_DT, this.form.params, this.original());
     if (formChanged) return; // moving into/out of a prop (or a server teleport) is not a misprediction
     this.maxTiltError = Math.max(this.maxTiltError, Math.abs(before.tiltX - this.state.tiltX), Math.abs(before.tiltZ - this.state.tiltZ));
@@ -177,7 +190,8 @@ export class NetBot {
     buttons &= allowedButtons(s.role as Role, s.status as SurvivorStatus, this.room.state.phase);
     const frames: unknown[] = [];
     for (let k = 0; k < 2; k++) {
-      const b = k === 0 ? buttons : buttons & ~Button.Attack; // a swing is one frame
+      let b = k === 0 ? buttons : buttons & ~Button.Attack; // a swing is one frame
+      b = this.answerSkillCheck(b, this.seq + 1);
       stepMovement(this.phys, this.collider, this.state, { buttons: b, yaw, pitch }, FIXED_DT, this.form.params, this.original());
       const seq = ++this.seq;
       const frame: InputFrame = k === 0 && target !== undefined ? [seq, b, yaw, pitch, target] : [seq, b, yaw, pitch];
@@ -186,6 +200,22 @@ export class NetBot {
     }
     this.room.send(ClientMessage.Input, frames);
     await sleep(1000 / 30);
+  }
+
+  /** While holding E through a running skill check, release and press at the right frame (per `skillMode`). */
+  private answerSkillCheck(b: number, seq: number): number {
+    const c = this.skillChecks[this.skillChecks.length - 1];
+    if (!c || c.id === this.answered || (b & Button.Interact) === 0 || this.skillMode === "hold") return b;
+    // Like the real client: a check ends with the repair (interrupted, moved away, reconnected).
+    if (this.server.action !== "objective") return b;
+    const resolved = this.events.some((e) => (e.kind === "skill_ok" || e.kind === "skill_miss") && e.check === c.id);
+    if (resolved) return b;
+    const pos = (seq - c.startSeq - c.leadFrames) / c.travelFrames;
+    if (pos > 1.3) return b; // long gone (resolved as a miss)
+    const target = this.skillMode === "early" ? 0.02 : c.windowStart + c.windowSize / 2;
+    if (pos < target) return b & ~Button.Interact; // let go and wait for the needle
+    this.answered = c.id; // this frame presses (E was released the frame before)
+    return b;
   }
 
   /** The original prop our copy may pass through. */

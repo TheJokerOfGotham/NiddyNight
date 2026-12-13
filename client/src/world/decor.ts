@@ -261,7 +261,7 @@ function buildBushes(map: MapDefinition, rng: () => number, ground: GroundInfo):
     const z = edge === 2 ? b.minZ + d : edge === 3 ? b.maxZ - d : lerp(b.minZ + 1, b.maxZ - 1, t);
     if (!ground.groundTops.some((g) => insideRect(g, x, z, -0.6))) continue;
     if (map.decor.corn.some((c) => insideRect(c, x, z, 0.8)) || ground.blockers.some((r) => insideRect(r, x, z, 0.9))) continue;
-    if (map.round.escape.zone && insideRect(map.round.escape.zone, x, z, 3)) continue;
+    if (map.round.escapes.some((e) => insideRect(e.zone, x, z, 3))) continue;
     const k = 0.7 + rng() * 0.6;
     q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, rng() * Math.PI * 2);
     mesh.setMatrixAt(placed++, m.compose(p.set(x, 0, z), q, sc.set(k, k * (0.8 + rng() * 0.4), k)));

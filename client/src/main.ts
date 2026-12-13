@@ -62,7 +62,7 @@ async function main(): Promise<void> {
       onHurt: (msg) => s.onHurt(msg),
       onEvent: (msg) => s.onEvent(msg),
       onScan: (msg) => s.onScan(msg),
-      onCamp: (msg) => s.onCamp(msg),
+      onSkillCheck: (msg) => s.onSkillCheck(msg),
       onLeave: (consented, code) => {
         s.dispose();
         if (session === s) session = null;

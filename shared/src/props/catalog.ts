@@ -2,7 +2,8 @@ import { TIPPING, propMovement, type PropSize } from "../constants/props.js";
 import { burstSkill } from "../constants/movement.js";
 import type { MoveParams, TipProfile } from "../constants/movement.js";
 import {
-  barrel, bucket, chair, crate, flowerPot, metalDrum, sack, smallHayBale, stool, table, tableLamp, tire,
+  anvil, appleBasket, barrel, bench, bucket, chair, crate, feedTrough, flowerPot, gasCan, keg, logStump, metalDrum, milkCan, oilLantern,
+  paintCan, propaneTank, pumpkin, rockingChair, sack, sawHorse, smallHayBale, stool, table, tableLamp, tire, toolbox,
   wateringCan, wheelbarrow, woodenBox,
 } from "../map/furniture.js";
 import type { MapShape } from "../map/types.js";
@@ -104,6 +105,22 @@ export const PROP_TYPES: readonly PropType[] = [
   definePropType({ id: "wheelbarrow", name: "Wheelbarrow", home: "outdoor", kit: wheelbarrow, size: "large" }),
   definePropType({ id: "sack", name: "Sack", home: "outdoor", kit: sack, size: "small" }),
   definePropType({ id: "wooden_box", name: "Wooden box", home: "outdoor", kit: woodenBox, size: "small" }),
+  // Milestone 8: fifteen more, for the stable, machine shed, orchard and pasture (and a few for the old areas).
+  definePropType({ id: "rocking_chair", name: "Rocking chair", home: "farmhouse", kit: rockingChair, size: "medium" }),
+  definePropType({ id: "oil_lantern", name: "Oil lantern", home: "farmhouse", kit: oilLantern, size: "small" }),
+  definePropType({ id: "paint_can", name: "Paint can", home: "farmhouse", kit: paintCan, size: "small" }),
+  definePropType({ id: "milk_can", name: "Milk churn", home: "barn", kit: milkCan, size: "small" }),
+  definePropType({ id: "toolbox", name: "Toolbox", home: "barn", kit: toolbox, size: "small" }),
+  definePropType({ id: "anvil", name: "Anvil", home: "barn", kit: anvil, size: "medium" }),
+  definePropType({ id: "saw_horse", name: "Saw horse", home: "barn", kit: sawHorse, size: "medium" }),
+  definePropType({ id: "keg", name: "Keg", home: "barn", kit: keg, size: "medium" }),
+  definePropType({ id: "pumpkin", name: "Pumpkin", home: "outdoor", kit: pumpkin, size: "small" }),
+  definePropType({ id: "apple_basket", name: "Apple basket", home: "outdoor", kit: appleBasket, size: "small" }),
+  definePropType({ id: "gas_can", name: "Jerry can", home: "outdoor", kit: gasCan, size: "small" }),
+  definePropType({ id: "log_stump", name: "Log stump", home: "outdoor", kit: logStump, size: "medium" }),
+  definePropType({ id: "propane_tank", name: "Gas cylinder", home: "outdoor", kit: propaneTank, size: "medium" }),
+  definePropType({ id: "bench", name: "Wooden bench", home: "outdoor", kit: bench, size: "large" }),
+  definePropType({ id: "feed_trough", name: "Feed trough", home: "outdoor", kit: feedTrough, size: "large" }),
 ];
 
 const BY_ID = new Map(PROP_TYPES.map((t, i) => [t.id, { type: t, index: i }]));

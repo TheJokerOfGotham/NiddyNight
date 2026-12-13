@@ -1,8 +1,11 @@
 import { Room, type Client, CloseCode } from "@colyseus/core";
 import { StateView } from "@colyseus/schema";
+import type RAPIER from "@dimforge/rapier3d-compat";
 import { randomBytes } from "node:crypto";
 import {
   BALANCE,
+  PLAYER_CENTER_HEIGHT,
+  generatePropLayout,
   Button,
   DEFAULT_TIMING,
   FAST_TEST_TIMING,
@@ -31,20 +34,19 @@ import {
   type Role,
   type RoundEventMessage,
   type SurvivorStatus,
-  type CampMessage,
   type ScanResultMessage,
   SLAM_SKILL,
 } from "@niddynight/shared";
 import { AbilitySystem, type DecoyRecord } from "../systems/AbilitySystem.js";
 import { InteractionSystem } from "../systems/InteractionSystem.js";
-import { CampingSystem } from "../systems/CampingSystem.js";
 import type { Combatant } from "../systems/CombatSystem.js";
-import { RoundSystem, type RoundEffects, type RoundPlayer } from "../systems/RoundSystem.js";
+import { HeadJumpSystem } from "../systems/HeadJumpSystem.js";
+import { RoundSystem, type RoundEffects, type RoundInput, type RoundPlayer } from "../systems/RoundSystem.js";
 import { config } from "../config.js";
 import { CombatSystem } from "../systems/CombatSystem.js";
 import { MatchSystem, type MatchPlayer } from "../systems/MatchSystem.js";
 import { PlayerBodies } from "../physics/PlayerBodies.js";
-import { BodyState, DeviceState, DoorState, EntityState, LightState, NiddyRoomState, ObjectiveState, PlayerState, PropState, TeamState } from "../schemas/RoomState.js";
+import { BodyState, DeviceState, DoorState, EntityState, LightState, NiddyRoomState, ObjectiveState, PlayerState, PrisonState, PropState, TeamState } from "../schemas/RoomState.js";
 import { PlayerRecord } from "./PlayerRecord.js";
 import { VisibilitySystem, type EntitySource } from "../systems/VisibilitySystem.js";
 import { InputQueue } from "../systems/InputQueue.js";
@@ -72,7 +74,7 @@ const STARVATION_TICKS = 15;
 /** Swings are heard (and so broadcast) this far from the hunter even when out of sight. */
 const ATTACK_HEARING_RADIUS = 25;
 
-const BODY_FIELDS = ["x", "y", "z", "vx", "vy", "vz", "yaw", "pitch", "grounded", "sprinting", "ack", "prop", "heading", "tiltX", "tiltZ", "tiltVX", "tiltVZ", "skillCd", "skillTicks", "scanTick"] as const;
+const BODY_FIELDS = ["x", "y", "z", "vx", "vy", "vz", "yaw", "pitch", "grounded", "sprinting", "ack", "prop", "heading", "tiltX", "tiltZ", "tiltVX", "tiltVZ", "skillCd", "skillTicks", "stun", "scanTick"] as const;
 
 /** Assigns only when the value changed (keeps patches small). */
 function set<T extends object, K extends keyof T>(o: T, k: K, v: T[K]): void {
@@ -100,8 +102,8 @@ interface PlayerRuntime {
   preferHunter: boolean;
   /** E was pressed (rising edge) in a frame simulated this tick: a door / switch / device, unless a channel took it. */
   pressedInteract: boolean;
-  /** Last anti-camping meters sent to this (hunter) client. */
-  campSent: { cage: number; gate: number };
+  /** Sequence number of the first frame simulated this tick that freshly pressed E (skill checks), else null. */
+  pressedSeq: number | null;
 }
 
 export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
@@ -110,12 +112,14 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
   private combat!: CombatSystem;
   private match!: MatchSystem;
   private roundSys!: RoundSystem;
+  private headJump!: HeadJumpSystem;
   private abilities!: AbilitySystem;
   private interactions!: InteractionSystem;
-  private camping!: CampingSystem;
   private nextThunderTick = 0;
   /** Test hook: fixed thunder interval (ticks), 0 = random per BALANCE.atmosphere. */
   private thunderEvery = 0;
+  /** Test hook: the same prop-layout seed every round (else a random one per round). */
+  private fixedLayoutSeed: number | null = null;
   private fx!: RoundEffects;
   private readonly runtime = new Map<string, PlayerRuntime>();
   /** Authoritative player records (game rules work on these; the schema mirrors them, filtered per client). */
@@ -139,6 +143,8 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
       timing = { ...timing, roundTicks: Math.round(secs * 60) };
     }
     this.match = new MatchSystem(Math.random, timing);
+    const ls = options?.layoutSeed;
+    if (config.testHooks && typeof ls === "number" && Number.isInteger(ls) && ls >= 0 && ls <= 0xffffffff) this.fixedLayoutSeed = ls;
     const th = options?.thunderSeconds;
     if (timing !== DEFAULT_TIMING && typeof th === "number" && Number.isFinite(th) && th >= 2 && th <= 600) this.thunderEvery = Math.round(th * 60);
     // The room code IS the room id, so joining by code is just joinById().
@@ -154,11 +160,12 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     this.propSystem = new PropSystem(this.bodies);
     this.combat = new CombatSystem(this.bodies);
     this.roundSys = new RoundSystem(this.bodies, this.bodies.map.round, timing);
+    this.headJump = new HeadJumpSystem(this.bodies);
     for (let i = 0; i < this.bodies.map.round.objectives.length; i++) this.state.objectives.push(new ObjectiveState());
     this.abilities = new AbilitySystem(this.bodies, this.bodies.map);
     this.visibility = new VisibilitySystem(this.bodies);
     this.interactions = new InteractionSystem(this.bodies, this.bodies.map.interactives);
-    this.camping = new CampingSystem(this.bodies.map.round);
+    for (let i = 0; i < this.bodies.map.round.prisons.length; i++) this.state.prisons.push(new PrisonState());
     const ix = this.bodies.map.interactives;
     for (let i = 0; i < ix.doors.length; i++) this.state.doors.push(new DoorState());
     for (let i = 0; i < ix.lightGroups.length; i++) this.state.lights.push(new LightState());
@@ -226,7 +233,7 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
       prevButtons: 0,
       preferHunter: config.testHooks && options?.preferHunter === true,
       pressedInteract: false,
-      campSent: { cage: -1, gate: -1 },
+      pressedSeq: null,
     });
 
     this.flushPlayers();
@@ -266,6 +273,8 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     this.flushProps();
     this.match.forget(client.sessionId);
     this.roundSys.forget(client.sessionId);
+    this.roundSys.dropCaptive(client.sessionId);
+    this.headJump.forget(client.sessionId);
     this.abilities.removeOwner(client.sessionId);
     this.interactions.forget(client.sessionId);
     this.flushEntities();
@@ -369,14 +378,10 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     for (const d of this.abilities.update(tick)) this.sendTo([d.owner], { kind: "decoy_gone" });
     this.flushEntities();
 
-    // Anti-camping consequences feed the round rules.
-    this.roundSys.modifiers = {
-      rescueScale: this.camping.cageGuarded ? BALANCE.camping.cage.rescueScale : 1,
-      escapeScale: this.camping.gateGuarded ? BALANCE.camping.gate.escapeScale : 1,
-      cagePaused: this.camping.cageGuarded,
-    };
     const actors = this.actorMap();
-    this.roundSys.update(tick, actors, (pid) => this.holdingInteract(pid), this.match.active, this.fx);
+    this.updateHeadJumps(tick, actors);
+    this.roundSys.update(tick, actors, (pid) => this.roundInput(pid), this.match.active, this.fx);
+    for (const rt of this.runtime.values()) rt.pressedSeq = null;
 
     // Press-E interactions (doors, switches, devices), unless E started a channel.
     for (const [id, rt] of this.runtime) {
@@ -393,7 +398,6 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     this.interactions.update(tick);
     this.flushInteractions();
 
-    if (this.match.active) this.updateCamping(tick);
     if (this.match.active && tick >= this.nextThunderTick) {
       this.nextThunderTick = tick + this.thunderGap();
       this.sendEvent({ kind: "thunder", seed: Math.floor(Math.random() * 1e9) });
@@ -495,34 +499,6 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     return a.thunderMinTicks + Math.floor(Math.random() * (a.thunderMaxTicks - a.thunderMinTicks));
   }
 
-  /** Watch meters around the cage and the open gate; alerts and the hunter's own meter. */
-  private updateCamping(tick: number): void {
-    let hunterId: string | null = null;
-    this.players.forEach((p, id) => { if (p.role === "hunter" && p.alive) hunterId = id; });
-    const hb = hunterId ? this.bodies.get(hunterId) : undefined;
-    let caged = false;
-    this.players.forEach((p) => { if (p.status === "captured") caged = true; });
-    const ev = this.camping.update(hb ? { x: hb.state.x, z: hb.state.z } : null, caged, this.roundSys.escapeOpen);
-    if (ev.cage) this.sendEvent({ kind: ev.cage === "guarded" ? "cage_guarded" : "cage_unguarded" }, true);
-    if (ev.gate) this.sendEvent({ kind: ev.gate === "guarded" ? "gate_guarded" : "gate_unguarded" }, true);
-    this.state.cageGuarded = this.camping.cageGuarded;
-    this.state.gateGuarded = this.camping.gateGuarded;
-    if (!hunterId) return;
-    const hunter = this.players.get(hunterId)!;
-    // Guarding the open gate: the scan doesn't recharge.
-    if (this.camping.gateGuarded && hunter.abilityReadyTick > tick) hunter.abilityReadyTick++;
-    const rt = this.runtime.get(hunterId);
-    if (rt && tick % 15 === 0) {
-      const cage = Math.round(this.camping.cage * 50) / 50, gate = Math.round(this.camping.gate * 50) / 50;
-      if (cage !== rt.campSent.cage || gate !== rt.campSent.gate) {
-        rt.campSent = { cage, gate };
-        const msg: CampMessage = { cage, gate };
-        rt.client.send(ServerMessage.Camp, msg);
-      }
-    }
-  }
-
-  /** Doors, light groups and devices into the synchronised state. */
   private flushInteractions(): void {
     this.state.doors.forEach((d, i) => {
       const open = this.interactions.doorOpen(i);
@@ -544,13 +520,50 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     for (const id of ids) this.runtime.get(id)?.client.send(ServerMessage.Event, e);
   }
 
-  /** Whether a player's latest simulated input holds Interact (after the role/state button rules). */
-  private holdingInteract(id: string): boolean {
+  /** A player's simulated input this tick for the round rules: Interact held (after the role/state button rules), a fresh press and its frame. */
+  private roundInput(id: string): RoundInput {
     const p = this.players.get(id);
-    const q = this.runtime.get(id)?.queue;
-    if (!p || !q) return false;
+    const rt = this.runtime.get(id);
+    const q = rt?.queue;
+    if (!p || !q || !rt) return { holding: false, pressedSeq: null, seq: 0 };
     const buttons = q.lastInput.buttons & allowedButtons(p.role as Role, p.status as SurvivorStatus, this.match.phase);
-    return (buttons & Button.Interact) !== 0;
+    const stunned = (this.bodies.get(id)?.state.stun ?? 0) > 0;
+    return { holding: !stunned && (buttons & Button.Interact) !== 0, pressedSeq: rt.pressedSeq, seq: q.lastProcessedSeq };
+  }
+
+  /** Milestone 8: lays the props out for a seed (validated against the static world) and syncs the poses. */
+  private layoutProps(seed: number): void {
+    const t0 = performance.now();
+    const b = this.bodies;
+    const isStatic = (c: RAPIER.Collider) => b.props.propOf(c) === undefined && !b.doors.isDoor(c);
+    const layout = generatePropLayout(b.map, seed, b.phys, isStatic);
+    this.propSystem.applyLayout(layout.poses);
+    this.state.layoutSeed = seed;
+    this.flushProps();
+    console.log(`[room ${this.code}] prop layout ${seed}: ${layout.moved} moved, ${layout.fallbacks} at their authored spot, ${(performance.now() - t0).toFixed(1)} ms`);
+  }
+
+  /** Milestone 8: disguised survivors landing on the hunter's head (after every body has moved this tick). */
+  private updateHeadJumps(tick: number, actors: Map<string, RoundPlayer & Combatant>): void {
+    const outcomes = this.headJump.update(tick, this.players, this.match.active, () => this.roundSys.prisonCounts().some((c) => c > 0));
+    for (const o of outcomes) {
+      const hb = this.bodies.get(o.hunter)!.state;
+      const at: [number, number, number] = [hb.x, hb.y + PLAYER_CENTER_HEIGHT, hb.z];
+      const jp = this.players.get(o.jumper);
+      const jb = this.bodies.get(o.jumper);
+      if (jp && jb) this.writeMove(jp, jb.state); // the bounce
+      if (o.kind === "bonk") {
+        this.sendEvent({ kind: "head_bonk", at });
+        continue;
+      }
+      const hp = this.players.get(o.hunter);
+      const hunter = actors.get(o.hunter);
+      if (hunter) this.roundSys.interrupt(o.hunter, hunter); // drops a capture in progress
+      if (hp) this.writeMove(hp, hb);
+      const freed = this.roundSys.releaseLongest(tick, actors, this.fx);
+      this.sendEvent({ kind: "stunned", who: o.hunter, until: tick + BALANCE.headJump.stunTicks, at });
+      if (freed) this.sendEvent({ kind: "jump_rescue", who: freed.id, prison: freed.prison });
+    }
   }
 
   /** Mirrors objective stations and the gate into the synchronised state. */
@@ -561,8 +574,12 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
       const progress = Math.min(1, o.work / this.roundSys.timing.objectiveWorkTicks);
       if (s.progress !== progress) s.progress = progress;
       if (s.done !== o.done) s.done = o.done;
-      const busy = o.busyBy !== null;
+      const busy = o.workers > 0;
       if (s.busy !== busy) s.busy = busy;
+    });
+    this.roundSys.prisonCounts().forEach((n, i) => {
+      const s = this.state.prisons.at(i);
+      if (s && s.count !== n) s.count = n;
     });
     this.state.objectivesDone = this.roundSys.objectivesDone;
     this.state.escapeOpen = this.roundSys.escapeOpen;
@@ -600,10 +617,13 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
           this.interactions.flicker(tick, L.flickerObjectiveTicks, this.interactions.groupsNear(map.lights, pt, 15));
         } else if (e.kind === "escape_open") {
           this.interactions.flicker(tick, L.flickerGateTicks);
-        } else if (e.kind === "captured") {
-          this.interactions.flicker(tick, L.flickerCaptureTicks, [map.interactives.lightGroups.indexOf("barn")]);
+        } else if (e.kind === "captured" && e.prison !== undefined) {
+          const lock = map.round.prisons[e.prison]!.lock.point;
+          this.interactions.flicker(tick, L.flickerCaptureTicks, this.interactions.groupsNear(map.lights, lock, 15));
         }
       },
+      private: (id, e) => this.sendTo([id], e),
+      skillCheck: (id, msg) => this.runtime.get(id)?.client.send(ServerMessage.SkillCheck, msg),
       decoyFound: (id) => {
         const d = this.abilities.decoys.get(id);
         if (!d) return;
@@ -632,6 +652,7 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
       if (ev.kind === "start") {
         this.combat.reset();
         this.roundSys.reset();
+        this.headJump.reset();
         this.resetChaos();
         this.nextThunderTick = tick + this.thunderGap();
         this.players.forEach((p) => {
@@ -643,15 +664,15 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
         const hunterSpawn = this.bodies.map.roleSpawns.hunter[0]!;
         ev.survivors.forEach((id, i) => this.respawnAs(id, "survivor", survivorSpawns[i % survivorSpawns.length]!));
         this.respawnAs(ev.hunter, "hunter", hunterSpawn);
+        // Milestone 8: a fresh prop layout for the match (everyone is human now, so nobody holds a copy).
+        this.layoutProps(this.fixedLayoutSeed ?? (Math.floor(Math.random() * 0xfffffffe) + 1));
         console.log(`[room ${this.code}] round ${this.match.round} started, hunter ${ev.hunter}`);
       } else if (ev.kind === "released") {
         this.sendEvent({ kind: "hunter_released" });
       } else if (ev.kind === "end") {
-        // Effects in flight end with the round: decoys vanish, meters reset.
+        // Effects in flight end with the round: decoys vanish.
         this.abilities.reset();
         this.flushEntities();
-        this.camping.reset();
-        this.state.cageGuarded = this.state.gateGuarded = false;
         this.state.winner = ev.winner;
         this.state.escapedCount = this.match.escapedCount;
         this.state.capturedCount = this.match.capturedCount;
@@ -660,6 +681,7 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
         console.log(`[room ${this.code}] round ${this.match.round} ended: ${ev.result}, ${ev.winner} win`);
       } else if (ev.kind === "reset") {
         this.roundSys.reset();
+        this.headJump.reset();
         this.resetChaos();
         this.flushRound();
         this.state.winner = "";
@@ -675,12 +697,10 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     this.state.result = this.match.result;
   }
 
-  /** Decoys, doors, lights, devices and camping back to a fresh round. */
+  /** Decoys, doors, lights and devices back to a fresh round. */
   private resetChaos(): void {
     this.abilities.reset();
     this.interactions.reset();
-    this.camping.reset();
-    this.state.cageGuarded = this.state.gateGuarded = false;
     this.flushEntities();
     this.flushInteractions();
   }
@@ -699,6 +719,7 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     this.bodies.setForm(id, role === "hunter" ? HUNTER_FORM : HUMAN_FORM, body.state, this.state.tick - 10_000);
     body.state.skillCd = 0;
     body.state.skillTicks = 0;
+    body.state.stun = 0;
     // Face the middle of the farm.
     this.bodies.placeAt(id, feet, Math.atan2(-(-4 - feet[0]), -(-6 - feet[2])));
     this.runtime.get(id)?.queue.discardPending();
@@ -718,11 +739,16 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     const phase = this.match.phase;
     // The role/state rules mask the input exactly like client prediction does (held hunter, downed survivor).
     const input = { ...frame.input, buttons: frame.input.buttons & allowedButtons(player.role as Role, player.status as SurvivorStatus, phase) };
+    // Stunned (head-jump): no swing, no abilities, no E. Movement is frozen by the shared step itself.
+    if ((this.bodies.get(id)?.state.stun ?? 0) > 0) input.buttons &= ~(Button.Attack | Button.Ability1 | Button.Ability2 | Button.Interact);
     // Active survivors (and everyone in the lobby, as warm-up) may transform; the hunter never.
     const mayTransform = player.alive && (this.match.inRound ? player.role === "survivor" && player.status === "active" : phase !== "ended" && player.role === "none");
     if ((input.buttons & Button.Attack) !== 0 && (rt.prevButtons & Button.Attack) === 0) this.swing(id, input, tick);
     if ((input.buttons & Button.Ability1) !== 0 && (rt.prevButtons & Button.Ability1) === 0) this.ability1(id, rt, frame.seq, input, tick);
-    if ((input.buttons & Button.Interact) !== 0 && (rt.prevButtons & Button.Interact) === 0) rt.pressedInteract = true;
+    if ((input.buttons & Button.Interact) !== 0 && (rt.prevButtons & Button.Interact) === 0) {
+      rt.pressedInteract = true;
+      if (rt.pressedSeq === null) rt.pressedSeq = frame.seq;
+    }
     if (frame.target !== undefined) {
       if (mayTransform) this.report(rt, frame.seq, this.propSystem.transform(id, frame.target, input, tick));
       else this.report(rt, frame.seq, { ok: false, code: "invalid" });
@@ -857,6 +883,7 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     player.tiltVZ = m.tiltVZ;
     player.skillCd = m.skillCd;
     player.skillTicks = m.skillTicks;
+    player.stun = m.stun;
   }
 
   private lowestFreeColorIndex(): number {

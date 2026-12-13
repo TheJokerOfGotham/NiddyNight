@@ -31,7 +31,7 @@ import {
   type RoundEventMessage,
   type SurvivorStatus,
   type ScanResultMessage,
-  type CampMessage,
+  type SkillCheckMessage,
   PLAYER_CENTER_HEIGHT,
   SLAM_SKILL,
   doorCenter,
@@ -80,7 +80,7 @@ const NOTICE_TEXT: Record<NoticeMessage["code"], string> = {
 };
 
 const RESULT_TEXT: Record<string, string> = {
-  escaped: "Survivors escaped through the gate",
+  escaped: "Survivors escaped through the doors",
   all_captured: "Every survivor was captured",
   time_up: "Time ran out",
   hunter_left: "The hunter left the match",
@@ -174,7 +174,15 @@ export class GameSession {
   private localSkillPrev = 0;
   private myScanSeen = -1;
   private myDecoysLeft = -1;
-  private camp: CampMessage = { cage: 0, gate: 0 };
+  /** The skill check on screen (only ever ours), and the last result. */
+  private skillCheck: SkillCheckMessage | null = null;
+  private skillResult: { ok: boolean; at: number } | null = null;
+  /** Hunter: the machine that last banged (failed skill check) and until when it is marked. */
+  private bangMark: { objective: number; until: number } | null = null;
+  /** Wall-clock end of the latest hunter stun (feedback only; the stun itself is in the predicted move state). */
+  private stunUntil = 0;
+  private stunned = "";
+  private nextStars = 0;
   private shakeT = Infinity;
   private shakeAmp = 0;
   private lastScan: ScanResultMessage | null = null;
@@ -382,9 +390,17 @@ export class GameSession {
     this.hud.showScan(msg.count, msg.quadrants, AB.scan.resultSeconds);
   }
 
-  /** Hunter only: own anti-camping meters. */
-  onCamp(msg: CampMessage): void {
-    this.camp = msg;
+  /** A skill check starts (only ours ever arrives). */
+  onSkillCheck(msg: SkillCheckMessage): void {
+    this.skillCheck = msg;
+    this.skillResult = null;
+    this.effects.skillCheckStart();
+  }
+
+  /** Needle position (0..1 along the arc) the server would judge for a press made now. */
+  private needleNow(c: SkillCheckMessage): number {
+    const seq = this.local?.upcomingSeq ?? 0;
+    return (seq - c.startSeq - c.leadFrames) / c.travelFrames;
   }
 
   setVolume(v: number): void {
@@ -435,30 +451,51 @@ export class GameSession {
     const name = e.who ? (e.who === this.selfId ? "You" : this.nameOf(e.who) || "Someone") : "";
     const objectiveName = e.objective !== undefined ? FARM_MAP.round.objectives[e.objective]?.name ?? "An objective" : "";
     const hunter = this.role === "hunter";
+    const R = FARM_MAP.round;
+    const prison = e.prison !== undefined ? R.prisons[e.prison] : undefined;
+    const prisonName = prison?.name ?? "a prison";
     const text: Record<Exclude<RoundEventMessage["kind"], "thunder">, string> = {
       scanned: e.detected ? "The hunter's scan picked you up!" : "The hunter used a scan",
       decoy_found: hunter ? "It was a decoy!" : "The hunter found your decoy",
       decoy_gone: "Your decoy faded away",
       rigged: `Rigged — it goes off in ${Math.round(ENV.distraction.armDelayTicks / 60)} s`,
-      cage_guarded: "The hunter is guarding the cage — the lock is loosening",
-      cage_unguarded: "The hunter left the cage",
-      gate_guarded: "The hunter is guarding the gate — slip through fast",
-      gate_unguarded: "The hunter left the gate",
+      skill_ok: "Good repair",
+      skill_miss: "The machine banged — the hunter heard that",
+      machine_fail: hunter ? `${objectiveName} banged — someone botched a repair` : `${objectiveName} banged`,
+      stunned: hunter ? "Something landed on your head — stunned!" : "The hunter is stunned!",
+      jump_rescue: `A head-jump freed ${name === "You" ? "you" : name || "someone"}!`,
+      head_bonk: hunter ? "Something bounced off your head" : "Bonk! Nothing to free — or the hunter shrugged it off",
       downed: `${name} ${name === "You" ? "are" : "is"} down!`,
       got_up: `${name} got back up`,
-      captured: `${name} ${name === "You" ? "were" : "was"} captured — rescue at the barn cage`,
+      captured: `${name} ${name === "You" ? "were" : "was"} captured — rescue at the ${prisonName}`,
       rescued: `${name} ${name === "You" ? "were" : "was"} rescued`,
       eliminated: `${name} ${name === "You" ? "are" : "is"} out of the round`,
       escaped: `${name} escaped!`,
-      objective_done: `${objectiveName} done (${e.count ?? this.room?.objectivesDone ?? 0}/${BALANCE.objectives.required})`,
-      escape_open: "The east gate is open — escape!",
+      objective_done: `${objectiveName} repaired (${e.count ?? this.room?.objectivesDone ?? 0}/${BALANCE.objectives.required})`,
+      escape_open: "Both escape doors are open — get out!",
       hunter_released: "The hunter is loose",
     };
+    if (e.kind === "skill_ok" || e.kind === "skill_miss") {
+      this.skillResult = { ok: e.kind === "skill_ok", at: performance.now() };
+      this.skillCheck = null;
+      this.effects.skillCheckResult(e.kind === "skill_ok");
+      if (e.kind === "skill_ok") return; // no feed line for routine success
+    }
     this.hud.feed(text[e.kind]);
-    const R = FARM_MAP.round;
-    if (e.kind === "captured") this.effects.captureClank(R.holding.lock.point[0], 1.2, R.holding.lock.point[2]);
-    else if (e.kind === "rescued") this.effects.rescueUnlock(R.holding.lock.point[0], 1.2, R.holding.lock.point[2]);
-    else if (e.kind === "escape_open") this.effects.gateCreak(R.escape.lamp[0], 1.5, R.escape.lamp[2]);
+    if (e.kind === "captured" && prison) this.effects.captureClank(prison.lock.point[0], 1.2, prison.lock.point[2]);
+    else if (e.kind === "rescued" && prison) this.effects.rescueUnlock(prison.lock.point[0], 1.2, prison.lock.point[2]);
+    else if (e.kind === "escape_open") for (const g of R.escapes) this.effects.gateCreak(g.lamp[0], 1.5, g.lamp[2]);
+    else if (e.kind === "machine_fail" && e.objective !== undefined) {
+      const pt = R.objectives[e.objective]!.point;
+      this.effects.machineBang(pt[0], pt[1], pt[2]);
+      if (hunter) this.bangMark = { objective: e.objective, until: performance.now() + BALANCE.skillCheck.failRevealSeconds * 1000 };
+    }
+    if ((e.kind === "stunned" || e.kind === "head_bonk") && e.at) this.effects.headBonk(e.at[0], e.at[1], e.at[2], e.kind === "stunned");
+    if (e.kind === "stunned") {
+      this.stunUntil = performance.now() + BALANCE.headJump.stunTicks * (1000 / 60);
+      this.stunned = e.who ?? "";
+    }
+    if (e.kind === "jump_rescue") this.effects.chime(true);
     if (e.kind === "scanned" && e.detected) this.effects.chime(false);
     if (e.kind === "decoy_found" && hunter) {
       const c = this.renderer.camera.position;
@@ -613,6 +650,8 @@ export class GameSession {
   private tick(local: LocalPlayer): void {
     // The same role/state rules the server applies (held hunter, downed survivor), so prediction agrees.
     let buttons = this.keyboard.sample() & allowedButtons(this.role as Role, this.status, this.room?.phase ?? "lobby");
+    // Stunned by a head-jump: the server ignores these too (movement is frozen by the shared step).
+    if (local.state.stun > 0) buttons &= ~(Button.Attack | Button.Ability1 | Button.Ability2 | Button.Interact);
     if (this.pendingSwing) {
       this.pendingSwing = false;
       buttons |= Button.Attack;
@@ -906,9 +945,9 @@ export class GameSession {
     if (!room) return;
     const objectives: Array<{ progress: number; done: boolean; busy: boolean } | undefined> = [];
     room.objectives.forEach((o, i) => { objectives[i] = o; });
-    let anyCaptured = false;
-    room.players.forEach((p) => { if (p.publicStatus === "captured") anyCaptured = true; });
-    this.roundView.update(objectives, anyCaptured, room.escapeOpen, now / 1000, dt);
+    const counts: number[] = [];
+    room.prisons.forEach((p, i) => { counts[i] = p.count; });
+    this.roundView.update(objectives, counts, room.escapeOpen, now / 1000, dt);
     if (now - this.workSparkAt > 450) {
       this.workSparkAt = now;
       objectives.forEach((o, i) => {
@@ -1068,7 +1107,7 @@ export class GameSession {
     // Timer strip: remaining round time, plus objectives and survivors.
     if (inRound) {
       const left = room.phase === "preparation" ? secondsTo(room.phaseEndsTick) : secondsTo(room.phaseEndsTick);
-      const obj = `Objectives ${room.objectivesDone}/${BALANCE.objectives.required}${room.escapeOpen ? " · gate OPEN" : ""}`;
+      const obj = `Machines ${room.objectivesDone}/${BALANCE.objectives.required}${room.escapeOpen ? " · doors OPEN" : ""}`;
       // The hunter sees "in play" (active + down together): a decoy going down must not show up as a change.
       const surv = role === "hunter" ? ` · survivors ${active + down} in play, ${caged} captured, ${escaped} escaped` : "";
       this.hud.setRoundInfo(room.phase === "preparation" ? `Head start ${fmtTime(left)}` : fmtTime(left), room.phase === "active" && left <= 60, obj + surv);
@@ -1076,34 +1115,28 @@ export class GameSession {
       this.hud.setRoundInfo(null, false, "");
     }
 
-    // Anti-camping: survivors are told when the hunter guards the cage / gate; the hunter sees their own meter.
-    if (role === "survivor" && room.phase === "active") {
-      const a = [room.cageGuarded ? "The hunter is guarding the cage — rescue is faster" : "", room.gateGuarded ? "The hunter is guarding the gate — escape is faster" : ""].filter(Boolean);
-      this.hud.setAlert(a.length ? a.join(" · ") : null);
-    } else {
-      this.hud.setAlert(null);
-    }
-    if (role === "hunter" && room.phase === "active" && (this.camp.cage > 0.02 || this.camp.gate > 0.02)) {
-      const cage = this.camp.cage >= this.camp.gate;
-      const level = cage ? this.camp.cage : this.camp.gate;
-      const where = cage ? "cage" : "gate";
-      this.hud.setCamp(level >= 1 ? `Guarding the ${where}: survivors know, and get an edge` : `Lingering at the ${where}`, level);
-    } else {
-      this.hud.setCamp(null, 0);
-    }
+    this.hud.setAlert(null);
+    this.updateSkillCheckHud(me.action);
     this.updateAbilityHud(tickNow);
+    this.updateStun(now);
 
     // Hunter's blindfold during the head start.
     this.hud.setBlind(role === "hunter" && room.phase === "preparation" ? `The survivors are hiding…\nYou are released in ${secondsTo(room.phaseEndsTick)} s` : null);
 
-    // Survivor guidance: the open gate, else the nearest unfinished objective; plus the cage if someone is in it.
-    if (role === "survivor" && status === "active" && room.phase === "active") {
+    // Survivor guidance: the nearest open door, else the nearest unfinished machine; plus how many are imprisoned.
+    // The hunter's arrow points at a machine that just banged (a failed skill check).
+    const bang = role === "hunter" && room.phase === "active" && this.bangMark && performance.now() < this.bangMark.until ? this.bangMark : null;
+    if (bang) {
+      const o = FARM_MAP.round.objectives[bang.objective]!;
+      const dx = o.stand[0] - this.renderPos.x, dz = o.stand[2] - this.renderPos.z;
+      this.hud.setGuide(`${o.name} banged · ${Math.hypot(dx, dz).toFixed(0)} m`, Math.atan2(-dx, -dz) - this.look.yaw);
+    } else if (role === "survivor" && status === "active" && room.phase === "active") {
       const guide = this.guideTarget();
       if (guide) {
         const dx = guide.x - this.renderPos.x, dz = guide.z - this.renderPos.z;
         const bearing = Math.atan2(-dx, -dz) - this.look.yaw;
         const dist = Math.hypot(dx, dz);
-        this.hud.setGuide(`${guide.text} · ${dist.toFixed(0)} m${caged > 0 && !guide.cage ? ` · ${caged} in the barn cage` : ""}`, bearing);
+        this.hud.setGuide(`${guide.text} · ${dist.toFixed(0)} m${caged > 0 ? ` · ${caged} imprisoned` : ""}`, bearing);
       } else {
         this.hud.setGuide(null);
       }
@@ -1157,13 +1190,30 @@ export class GameSession {
     const interact = this.inPlay && status !== "downed" && me.action === "" ? this.interactPrompt() : "";
     const prompt = !this.inPlay || status === "downed" ? ""
       : interact ? interact
-      : local.form.type ? `You are a ${local.form.type.name.toLowerCase()}  ·  R to return to normal${role === "survivor" && room.phase === "active" ? "  ·  hold E at an objective" : ""}`
+      : local.form.type ? `You are a ${local.form.type.name.toLowerCase()}  ·  R to return to normal${role === "survivor" && room.phase === "active" ? "  ·  hold E at a machine" : ""}`
       : role === "hunter" && room.phase === "active" ? "Left click to swing  ·  hold E next to a downed prop to capture"
-      : role === "survivor" && room.phase === "active" ? "Hold E at an objective or the cage lock"
+      : role === "survivor" && room.phase === "active" ? "Hold E at a machine or a prison lock"
       : "";
     if (prompt !== this.lastPrompt) {
       this.lastPrompt = prompt;
       this.hud.setPrompt(prompt);
+    }
+  }
+
+  /** Head-jump stun: the hunter's countdown (from the predicted move state), a notice and stars over the hunter for everyone else. */
+  private updateStun(now: number): void {
+    const local = this.local;
+    if (this.role === "hunter" && local && local.state.stun > 0) {
+      this.hud.setStun(local.state.stun / 60, true);
+    } else if (this.role !== "hunter" && now < this.stunUntil && this.room?.phase === "active") {
+      this.hud.setStun((this.stunUntil - now) / 1000, false);
+    } else {
+      this.hud.setStun(null, false);
+    }
+    if (now < this.stunUntil && now >= this.nextStars) {
+      this.nextStars = now + 220;
+      const r = this.stunned === this.selfId ? null : this.remotes.get(this.stunned);
+      if (r && r.root.visible) this.effects.stars(r.renderPos.x, r.renderPos.y + PLAYER_CENTER_HEIGHT + 0.25, r.renderPos.z);
     }
   }
 
@@ -1192,15 +1242,38 @@ export class GameSession {
     }
   }
 
-  /** Where survivor guidance points: the open gate, else the nearest unfinished objective. */
-  private guideTarget(): { x: number; z: number; text: string; cage: boolean } | null {
+  /** The skill-check arc: shown while our check runs (and we are still repairing). */
+  private updateSkillCheckHud(action: string): void {
+    const c = this.skillCheck;
+    if (c && action !== "objective") this.skillCheck = null;
+    if (!this.skillCheck) {
+      const r = this.skillResult;
+      this.hud.setSkillCheck(null, r && performance.now() - r.at < 600 ? (r.ok ? "ok" : "miss") : null);
+      return;
+    }
+    const pos = this.needleNow(this.skillCheck);
+    if (pos > 1.25) {
+      this.skillCheck = null; // the server resolves it as a miss; its event clears the result
+      return;
+    }
+    this.hud.setSkillCheck({ pos: Math.max(0, Math.min(1, pos)), start: this.skillCheck.windowStart, size: this.skillCheck.windowSize, waiting: pos < 0 }, null);
+  }
+
+  /** Where survivor guidance points: the nearest open escape door, else the nearest unfinished machine. */
+  private guideTarget(): { x: number; z: number; text: string } | null {
     const room = this.room!;
     const sites = FARM_MAP.round;
     if (room.escapeOpen) {
-      const z = sites.escape.zone;
-      return { x: (z.minX + z.maxX) / 2, z: (z.minZ + z.maxZ) / 2, text: "Escape through the east gate", cage: false };
+      let door: { x: number; z: number; text: string } | null = null;
+      let dd = Infinity;
+      for (const e of sites.escapes) {
+        const x = (e.zone.minX + e.zone.maxX) / 2, z = (e.zone.minZ + e.zone.maxZ) / 2;
+        const d = Math.hypot(x - this.renderPos.x, z - this.renderPos.z);
+        if (d < dd) { dd = d; door = { x, z, text: `Escape through the ${e.name}` }; }
+      }
+      return door;
     }
-    let best: { x: number; z: number; text: string; cage: boolean } | null = null;
+    let best: { x: number; z: number; text: string } | null = null;
     let bestD = Infinity;
     sites.objectives.forEach((o, i) => {
       if (room.objectives.at(i)?.done) return;
@@ -1208,7 +1281,7 @@ export class GameSession {
       if (d < bestD) {
         bestD = d;
         const pct = Math.round((room.objectives.at(i)?.progress ?? 0) * 100);
-        best = { x: o.stand[0], z: o.stand[2], text: `${o.task}${pct > 0 ? ` (${pct}%)` : ""}`, cage: false };
+        best = { x: o.stand[0], z: o.stand[2], text: `${o.task}${pct > 0 ? ` (${pct}%)` : ""}` };
       }
     });
     return best;
@@ -1235,7 +1308,7 @@ export class GameSession {
     if (this.role === "hunter") {
       if (this.room?.phase !== "active") return;
       // No swinging during the slam's wind-up and recovery (the server refuses it too).
-      if ((this.local?.state.skillTicks ?? 0) > 0) return;
+      if ((this.local?.state.skillTicks ?? 0) > 0 || (this.local?.state.stun ?? 0) > 0) return;
       const now = performance.now();
       if (now - this.lastSwingAt < SWING_COOLDOWN_MS) return;
       this.lastSwingAt = now;
@@ -1287,8 +1360,10 @@ export class GameSession {
       doors: FARM_MAP.interactives.doors.map((_, i) => ({ open: this.room?.doors.at(i)?.open ?? true, openness: this.env.doors.openness(i) })),
       lights: FARM_MAP.interactives.lightGroups.map((_, i) => ({ on: this.room?.lights.at(i)?.on ?? true, level: this.env.lights.level(i) })),
       devices: FARM_MAP.interactives.devices.map((_, i) => this.room?.devices.at(i)?.firedTick ?? 0),
-      guarded: { cage: this.room?.cageGuarded ?? false, gate: this.room?.gateGuarded ?? false },
-      camp: this.camp,
+      prisons: this.room ? Array.from({ length: this.room.prisons.length }, (_, i) => this.room!.prisons.at(i)?.count ?? 0) : [],
+      skillCheck: this.skillCheck ? { ...this.skillCheck, needle: this.needleNow(this.skillCheck) } : null,
+      skillResult: this.skillResult?.ok ?? null,
+      bangMark: this.bangMark && performance.now() < this.bangMark.until ? this.bangMark.objective : -1,
       scan: this.lastScan,
       fx: { scan: this.abilityFx.scanVisible, danger: this.abilityFx.dangerVisible },
       volume: { volume: this.effects.volume, muted: this.effects.muted, ambient: this.effects.ambientVolume, effects: this.effects.effectsVolume },

@@ -16,12 +16,13 @@
 import RAPIER from "@dimforge/rapier3d-compat";
 import * as THREE from "three";
 import {
+  generatePropLayout,
   BARN, CELLAR, FARM_MAP, FIXED_DT, HOUSE, PLAYER_CENTER_HEIGHT, PLAYER_SHAPE, PROP_TYPES, Button, PropColliders, DoorColliders, doorCenter, doorLeafBox,
   axialBounds, colliderDescForShape, createMoveState, createPhysicsWorld, createPlayerCollider,
-  initPhysics, insideRect, propType, stepMovement, type MapShape, type MoveState,
+  BALANCE, initPhysics, insideRect, propType, stepMovement, type MapShape, type MoveState,
 } from "@niddynight/shared";
 import { buildStaticGeometry } from "../client/src/world/staticGeometry.js";
-import { ROUTES, type Waypoint } from "./routes.js";
+import { ROUTES, routesFor, type Waypoint } from "./routes.js";
 
 await initPhysics();
 let failures = 0;
@@ -204,6 +205,27 @@ for (const r of ROUTES) {
   settle(bot);
   route(r.name, bot, r.points);
 }
+// Milestone 8: every route is still walkable with the props laid out for other matches.
+{
+  const isStatic = (c: RAPIER.Collider) => propColliders.propOf(c) === undefined && !doorColliders.isDoor(c);
+  for (const seed of [11, 2024, 777777, 31337, 0x5eed]) {
+    const L = generatePropLayout(map, seed, phys, isStatic);
+    L.poses.forEach((p, i) => propColliders.setRest(i, p));
+    propColliders.refresh();
+    let ok = 0;
+    const routes = routesFor(L.poses.map((p) => [p.x, p.y, p.z] as const));
+    for (const r of routes) {
+      const bot = newBot(r.start.x, r.start.z, r.start.floor + PLAYER_CENTER_HEIGHT);
+      settle(bot);
+      const before = failures;
+      if (route(`  [layout ${seed}] ${r.name.split(":")[0]}`, bot, r.points) && failures === before) ok++;
+      phys.world.removeCollider(bot.c, false);
+    }
+    check(`layout seed ${seed}: all ${routes.length} walking routes still pass (${L.moved} props moved)`, ok === routes.length, `${ok}/${routes.length}`);
+  }
+  map.props.forEach((p, i) => propColliders.setRest(i, { x: p.pos[0], y: p.pos[1], z: p.pos[2], yaw: p.yaw }));
+  propColliders.refresh();
+}
 const F = HOUSE.floorY, CF = CELLAR.floorY;
 
 // ---------------------------------------------------------------- 4. blocking
@@ -246,7 +268,8 @@ blocked("Map boundary blocks (sprinting south)", [0, 20], YAW.south, "z", map.bo
 
 // ---------------------------------------------------------------- 6. props
 {
-  check("prop catalogue has 15 distinct types", PROP_TYPES.length === 15 && new Set(PROP_TYPES.map((t) => t.id)).size === 15, PROP_TYPES.map((t) => t.id).join(", "));
+  // Milestone 8: 15 -> 30 types.
+  check("prop catalogue has 30 distinct types", PROP_TYPES.length === 30 && new Set(PROP_TYPES.map((t) => t.id)).size === 30, PROP_TYPES.map((t) => t.id).join(", "));
   const unused = PROP_TYPES.filter((t) => !map.props.some((p) => p.type === t.id)).map((t) => t.id);
   check("every prop type is placed in the farm", unused.length === 0, unused.length ? `unused: ${unused.join(", ")}` : `${map.props.length} instances`);
   check("prop instance ids are unique and equal their index", map.props.every((p, i) => p.id === i));
@@ -309,7 +332,13 @@ console.log("\n--- Interactives: doors, switches, devices");
   }
   check("every door's handle can be seen from both sides", unreachable.length === 0, unreachable.join(", "));
   // Switches and devices: a person fits at the stand spot and sees the panel.
-  const sites = [...ix.switches.map((s) => ({ id: s.id, stand: s.stand, point: s.point })), ...ix.devices.map((d) => ({ id: d.id, stand: d.stand, point: d.point }))];
+  const sites = [
+    ...ix.switches.map((s) => ({ id: s.id, stand: s.stand, point: s.point })),
+    ...ix.devices.map((d) => ({ id: d.id, stand: d.stand, point: d.point })),
+    // Milestone 8: every machine and prison lock too.
+    ...map.round.objectives.map((o) => ({ id: o.id, stand: o.stand, point: o.point })),
+    ...map.round.prisons.map((p) => ({ id: `${p.id} lock`, stand: p.lock.stand, point: p.lock.point })),
+  ];
   const badSites: string[] = [];
   const capsule = new RAPIER.Capsule(PLAYER_SHAPE.halfHeight - 0.01, PLAYER_SHAPE.radius - 0.01);
   for (const s of sites) {
@@ -322,12 +351,32 @@ console.log("\n--- Interactives: doors, switches, devices");
     const down = phys.world.castRay(new RAPIER.Ray({ x: s.stand[0], y: s.stand[1] + 0.3, z: s.stand[2] }, { x: 0, y: -1, z: 0 }), 0.6, true);
     if (blocked > 0 || hit || !down) badSites.push(`${s.id} (${blocked ? "blocked " : ""}${hit ? "no line of sight " : ""}${down ? "" : "no floor"})`);
   }
-  check("light switches and distraction devices: a person fits at the spot and sees the panel", badSites.length === 0, badSites.length ? badSites.join(", ") : `${sites.length} sites`);
+  check("switches, devices, machines and prison locks: a person fits at the spot and sees the panel", badSites.length === 0, badSites.length ? badSites.join(", ") : `${sites.length} sites`);
+  // Milestone 8: 7 machines (5 required), 4 prisons whose slots fit a person inside the bars, 2 escape zones on open ground.
+  check("seven machines, five required; four prisons; two escape doors", map.round.objectives.length === 7 && BALANCE.objectives.required === 5 && map.round.prisons.length === 4 && map.round.escapes.length === 2);
+  const badSlots: string[] = [];
+  for (const pr of map.round.prisons) {
+    for (const [i, sl] of pr.slots.entries()) {
+      let n = 0;
+      phys.world.intersectionsWithShape({ x: sl[0], y: sl[1] + PLAYER_CENTER_HEIGHT + 0.05, z: sl[2] }, ident, capsule, (c) => { if (!c.isSensor()) n++; return true; });
+      const floor = phys.world.castRay(new RAPIER.Ray({ x: sl[0], y: sl[1] + 0.3, z: sl[2] }, { x: 0, y: -1, z: 0 }), 0.6, true);
+      if (n > 0 || !floor || !insideRect(pr.area, sl[0], sl[2])) badSlots.push(`${pr.id}#${i}`);
+    }
+  }
+  check("prison slots: inside the bars, on a floor, room for a person", badSlots.length === 0, badSlots.join(", "));
+  const badZones: string[] = [];
+  for (const e of map.round.escapes) {
+    const cx = (e.zone.minX + e.zone.maxX) / 2, cz = (e.zone.minZ + e.zone.maxZ) / 2;
+    let n = 0;
+    phys.world.intersectionsWithShape({ x: cx, y: PLAYER_CENTER_HEIGHT + 0.05, z: cz }, ident, capsule, (c) => { if (!c.isSensor()) n++; return true; });
+    if (n > 0 || !insideRect(map.bounds, cx, cz)) badZones.push(e.id);
+  }
+  check("escape zones: inside the farm, open ground", badZones.length === 0, badZones.join(", "));
   // Interaction spots stay apart: a press-E site never shares reach with an objective or the cage lock.
-  const holds = [...map.round.objectives.map((o) => o.stand), map.round.holding.lock.stand];
+  const holds = [...map.round.objectives.map((o) => o.stand), ...map.round.prisons.map((p) => p.lock.stand)];
   const press = [...ix.doors.map((d) => doorCenter(d)), ...ix.switches.map((s) => s.stand), ...ix.devices.map((d) => d.stand)];
   const minGap = Math.min(...press.flatMap((p) => holds.map((h) => Math.hypot(p[0] - h[0], p[2] - h[2]) + (Math.abs(p[1] - h[1]) > 1.5 ? 99 : 0))));
-  check("door / switch / device spots are away from objectives and the cage lock", minGap >= 3, `closest ${minGap.toFixed(1)} m`);
+  check("door / switch / device spots are away from machines and prison locks", minGap >= 3, `closest ${minGap.toFixed(1)} m`);
   check("light groups: every switch and grouped light names a known group", ix.switches.every((s) => ix.lightGroups.includes(s.group)) && map.lights.every((l) => !l.group || ix.lightGroups.includes(l.group)));
 }
 

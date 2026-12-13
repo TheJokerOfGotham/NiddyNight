@@ -20,10 +20,13 @@ import {
 } from "@niddynight/shared";
 import { PlayerBodies } from "../server/src/physics/PlayerBodies.js";
 import { AbilitySystem, type AbilityPlayer } from "../server/src/systems/AbilitySystem.js";
-import { CampingSystem } from "../server/src/systems/CampingSystem.js";
 import { CombatSystem } from "../server/src/systems/CombatSystem.js";
 import { InteractionSystem } from "../server/src/systems/InteractionSystem.js";
-import { RoundSystem, type RoundEffects, type RoundPlayer } from "../server/src/systems/RoundSystem.js";
+import { RoundSystem, type RoundEffects, type RoundInput, type RoundPlayer } from "../server/src/systems/RoundSystem.js";
+
+/** Round input from a set of ids holding E (no skill-check presses). */
+const held = (set: ReadonlySet<string>) => (id: string): RoundInput => ({ holding: set.has(id), pressedSeq: null, seq: 0 });
+const none = (): RoundInput => ({ holding: false, pressedSeq: null, seq: 0 });
 
 await initPhysics();
 let failures = 0;
@@ -53,6 +56,7 @@ function world() {
     capture: () => {}, release: () => {}, remove: () => {},
     event: (e) => events.push(e),
     decoyFound: (id) => { found.push(id); abilities.remove(id); },
+    private: () => {}, skillCheck: () => {},
   };
   let tick = 5000;
   const place = (id: string, feet: Vec3, heading = 0) => {
@@ -220,7 +224,7 @@ section("Decoys");
   const dr = k2.abilities.placeDecoy("S", ds, k2.tick, true);
   const dd = dr.ok ? k2.bodies.get(dr.decoy.id)!.state : null;
   check("never placed in a door's swing", !dd || Math.hypot(dd.x - door.hinge[0], dd.z - door.hinge[2]) > door.width + 0.3, dd ? `${Math.hypot(dd.x - door.hinge[0], dd.z - door.hinge[2]).toFixed(2)} m from the hinge` : dr.ok ? "" : dr.code);
-  const zone = FARM_MAP.round.escape.zone;
+  const zone = FARM_MAP.round.escapes[0]!.zone;
   const k3 = world();
   const es = k3.add("S", "survivor", [zone.minX - 1.2, 0, (zone.minZ + zone.maxZ) / 2], BUCKET);
   const er = k3.abilities.placeDecoy("S", es, k3.tick, true);
@@ -254,7 +258,7 @@ section("Decoys");
     const st = c.bodies.get(decoy.id)!.state;
     c.place("H", [st.x, 0, st.z + 1.4]);
     const holding = new Set(["H"]);
-    for (let i = 0; i < DEFAULT_TIMING.captureTicks + 2; i++) c.round.update(c.tick++, c.actors() as Map<string, RoundPlayer>, (id) => holding.has(id), true, c.fx);
+    for (let i = 0; i < DEFAULT_TIMING.captureTicks + 2; i++) c.round.update(c.tick++, c.actors() as Map<string, RoundPlayer>, held(holding), true, c.fx);
     check("capturing a downed decoy takes the full channel, then reveals it (it crumbles; nobody is caged)", c.found.includes(decoy.id) && !c.abilities.decoys.has(decoy.id) && !c.events.some((e) => e.kind === "captured"));
   } else check("decoy placed for the hit tests", false);
   // Decoys never escape.
@@ -264,7 +268,7 @@ section("Decoys");
   if (gr.ok) {
     g.bodies.placeAt(gr.decoy.id, [(zone.minX + zone.maxX) / 2, 0, (zone.minZ + zone.maxZ) / 2], 0);
     g.round.escapeOpen = true;
-    for (let i = 0; i < DEFAULT_TIMING.escapeTicks + 30; i++) g.round.update(g.tick++, g.actors() as Map<string, RoundPlayer>, () => false, true, g.fx);
+    for (let i = 0; i < DEFAULT_TIMING.escapeTicks + 30; i++) g.round.update(g.tick++, g.actors() as Map<string, RoundPlayer>, none, true, g.fx);
     check("a decoy standing in the open gate's zone never escapes", gr.decoy.status === "active" && !g.events.some((e) => e.kind === "escaped"));
   } else check("decoy placed for the escape test", false, gr.code);
 }
@@ -429,101 +433,88 @@ section("Distractions");
   check(`each device works at most ${ENV.distraction.usesPerRound} times a round`, uses === ENV.distraction.usesPerRound);
 }
 
-// ------------------------------------------------------------------ anti-camping
-section("Anti-camping");
+// ------------------------------------------------------------------ no anti-camping (Milestone 8)
+// The gameplay expansion removed prison and door anti-camping: a hunter waiting at a prison or an
+// open door changes nothing about rescue speed, prison timeouts or escape speed.
+section("Prisons and doors: no anti-camping");
 {
-  const C = BALANCE.camping;
-  const sites = FARM_MAP.round;
-  const cage = sites.holding.area;
-  const cx = (cage.minX + cage.maxX) / 2, cz = (cage.minZ + cage.maxZ) / 2;
-  const cs = new CampingSystem(sites);
-  let ev = cs.update({ x: cx + 3, z: cz }, false, false);
-  check("no meter while nobody is caged", cs.cage === 0 && !ev.cage);
-  let guardedAt = -1;
-  for (let i = 1; i <= C.cage.fillTicks + 5; i++) {
-    ev = cs.update({ x: cx + 3, z: cz }, true, false);
-    if (ev.cage === "guarded") guardedAt = i;
-  }
-  check(`camping the cage for ${C.cage.fillTicks / 60} s makes it "guarded"`, guardedAt === C.cage.fillTicks && cs.cageGuarded);
-  let releasedAt = -1;
-  for (let i = 1; i < C.cage.fillTicks * 3; i++) {
-    ev = cs.update({ x: cx + 30, z: cz }, true, false);
-    if (ev.cage === "unguarded") { releasedAt = i; break; }
-  }
-  const expect = Math.ceil(((1 - C.releaseBelow) * C.cage.fillTicks) / C.drainFactor);
-  check("leaving drains it at half speed; it stops being guarded below 40% (no flicker)", Math.abs(releasedAt - expect) <= 1, `${(releasedAt / 60).toFixed(1)} s`);
-  const z = sites.escape.zone;
-  for (let i = 0; i <= C.gate.fillTicks; i++) ev = cs.update({ x: z.minX - 6, z: (z.minZ + z.maxZ) / 2 }, false, true);
-  check(`camping the open gate for ${C.gate.fillTicks / 60} s makes it "guarded"`, cs.gateGuarded);
-  cs.update({ x: z.minX - 6, z: (z.minZ + z.maxZ) / 2 }, false, false);
-  check("a closed gate has no meter", cs.gate === 0 && !cs.gateGuarded);
-
-  // Consequences in the round rules.
   const T = DEFAULT_TIMING;
+  const sites = FARM_MAP.round;
+  /** Downs `id` in the yard and has a hunter capture them properly (so the round tracks the captive). */
+  const imprison = (w: ReturnType<typeof world>, id: string) => {
+    const c = w.add(id, "survivor", YARD, NO_PROP, "active");
+    c.status = "downed";
+    w.round.down(id, c, w.tick, w.fx);
+    w.add("HC", "hunter", [0, 0, 0]);
+    const cb = w.bodies.get(id)!.state;
+    w.place("HC", [cb.x, 0, cb.z + 1.2]);
+    const hc = new Set(["HC"]);
+    for (let i = 0; i < T.captureTicks + 2; i++) w.round.update(w.tick++, w.actors() as Map<string, RoundPlayer>, held(hc), true, w.fx);
+    w.players.delete("HC");
+    w.bodies.despawn("HC");
+    return c;
+  };
   const w = world();
-  const lock = sites.holding.lock.stand;
-  const caged = w.add("C", "survivor", sites.holding.slots[0]!, NO_PROP, "captured");
-  const r = w.add("R", "survivor", lock);
+  const caged = imprison(w, "C");
+  const pr0 = sites.prisons[w.round.prisonOf("C")]!;
+  w.add("R", "survivor", pr0.lock.stand);
+  w.add("H", "hunter", [pr0.lock.stand[0] + 2.5, 0, pr0.lock.stand[2]]);
   const holding = new Set(["R"]);
-  w.round.modifiers = { rescueScale: C.cage.rescueScale, escapeScale: 1, cagePaused: true };
   let done = -1;
-  for (let i = 1; i <= T.rescueTicks; i++) {
-    w.round.update(w.tick++, w.actors() as Map<string, RoundPlayer>, (id) => holding.has(id), true, w.fx);
+  for (let i = 1; i <= T.rescueTicks + 5; i++) {
+    w.round.update(w.tick++, w.actors() as Map<string, RoundPlayer>, held(holding), true, w.fx);
     if (caged.status === "active" && done < 0) done = i;
   }
-  check("while the hunter guards the cage, a rescue takes half as long", done > 0 && Math.abs(done - Math.round(T.rescueTicks * C.cage.rescueScale)) <= 1, `${(done / 60).toFixed(1)} s`);
-  void r;
-  // The hunter can still interrupt it: a hit (health drop) mid-channel.
+  check("a hunter waiting at the prison doesn't change the rescue time", Math.abs(done - T.rescueTicks) <= 1, `${(done / 60).toFixed(1)} s`);
+  // The hunter can still defend: a hit interrupts the rescue.
   const w2 = world();
-  w2.add("C", "survivor", sites.holding.slots[0]!, NO_PROP, "captured");
-  const r2 = w2.add("R", "survivor", lock);
+  const c2 = imprison(w2, "C");
+  const r2 = w2.add("R", "survivor", sites.prisons[w2.round.prisonOf("C")]!.lock.stand);
   const hold2 = new Set(["R"]);
-  w2.round.modifiers = { rescueScale: C.cage.rescueScale, escapeScale: 1, cagePaused: true };
-  for (let i = 0; i < 40; i++) w2.round.update(w2.tick++, w2.actors() as Map<string, RoundPlayer>, (id) => hold2.has(id), true, w2.fx);
+  for (let i = 0; i < 40; i++) w2.round.update(w2.tick++, w2.actors() as Map<string, RoundPlayer>, held(hold2), true, w2.fx);
   r2.health -= BALANCE.melee.damage;
   w2.round.interrupt("R", r2);
-  for (let i = 0; i < T.rescueTicks; i++) w2.round.update(w2.tick++, w2.actors() as Map<string, RoundPlayer>, (id) => hold2.has(id), true, w2.fx);
-  check("the hunter can still defend: a hit interrupts the faster rescue (E must be pressed again)", w2.players.get("C")!.status === "captured" && r2.action === "");
-  // Cage timeout pauses while guarded.
+  for (let i = 0; i < T.rescueTicks; i++) w2.round.update(w2.tick++, w2.actors() as Map<string, RoundPlayer>, held(hold2), true, w2.fx);
+  check("the hunter can defend a prison: a hit interrupts the rescue (E must be pressed again)", c2.status === "captured" && r2.action === "");
+  // The prison timeout runs whether or not the hunter stands there.
   const w3 = world();
-  const c3 = w3.add("C", "survivor", sites.holding.slots[0]!, NO_PROP, "active");
-  // Capture it properly so the round knows when.
+  const c3 = w3.add("C", "survivor", YARD, NO_PROP, "active");
   c3.status = "downed";
   w3.round.down("C", c3, w3.tick, w3.fx);
   w3.add("H", "hunter", [0, 0, 0]);
   const cb = w3.bodies.get("C")!.state;
   w3.place("H", [cb.x, 0, cb.z + 1.2]);
   const hh = new Set(["H"]);
-  for (let i = 0; i < T.captureTicks + 2; i++) w3.round.update(w3.tick++, w3.actors() as Map<string, RoundPlayer>, (id) => hh.has(id), true, w3.fx);
+  for (let i = 0; i < T.captureTicks + 2; i++) w3.round.update(w3.tick++, w3.actors() as Map<string, RoundPlayer>, held(hh), true, w3.fx);
   hh.clear();
-  w3.round.modifiers = { rescueScale: 1, escapeScale: 1, cagePaused: true };
-  for (let i = 0; i < T.cageTimeoutTicks + 60; i++) w3.round.update(w3.tick++, w3.actors() as Map<string, RoundPlayer>, () => false, true, w3.fx);
-  const stillCaged = (c3.status as SurvivorStatus) === "captured";
-  w3.round.modifiers = { rescueScale: 1, escapeScale: 1, cagePaused: false };
-  for (let i = 0; i < T.cageTimeoutTicks + 60; i++) w3.round.update(w3.tick++, w3.actors() as Map<string, RoundPlayer>, () => false, true, w3.fx);
-  check("the cage timeout doesn't run while the hunter guards the cage (and resumes after)", stillCaged && (c3.status as SurvivorStatus) === "eliminated");
-  // Escape: faster while the gate is guarded, but leaving the zone (a hit or slam) still resets it.
-  const w4 = world();
-  const zc: Vec3 = [(z.minX + z.maxX) / 2, 0, (z.minZ + z.maxZ) / 2];
-  const e = w4.add("E", "survivor", zc);
-  w4.round.escapeOpen = true;
-  w4.round.modifiers = { rescueScale: 1, escapeScale: C.gate.escapeScale, cagePaused: false };
-  let escAt = -1;
-  for (let i = 1; i <= T.escapeTicks; i++) {
-    w4.round.update(w4.tick++, w4.actors() as Map<string, RoundPlayer>, () => false, true, w4.fx);
-    if (e.status === "escaped" && escAt < 0) escAt = i;
+  const prison = sites.prisons[w3.round.prisonOf("C")]!;
+  w3.place("H", [prison.lock.stand[0], 0, prison.lock.stand[2]]);
+  for (let i = 0; i < T.cageTimeoutTicks + 5; i++) w3.round.update(w3.tick++, w3.actors() as Map<string, RoundPlayer>, none, true, w3.fx);
+  check("the prison timeout runs while the hunter waits at the prison", (c3.status as SurvivorStatus) === "eliminated");
+  // Escaping through either door takes the normal time with the hunter at the door; leaving the zone restarts it.
+  for (const esc of sites.escapes) {
+    const z = esc.zone;
+    const zc: Vec3 = [(z.minX + z.maxX) / 2, 0, (z.minZ + z.maxZ) / 2];
+    const w4 = world();
+    const e = w4.add("E", "survivor", zc);
+    w4.add("H", "hunter", [zc[0] - 3 * (esc.axis === "z" ? esc.openSide : 0), 0, zc[2] - 3 * (esc.axis === "x" ? esc.openSide : 0)]);
+    w4.round.escapeOpen = true;
+    let escAt = -1;
+    for (let i = 1; i <= T.escapeTicks + 5; i++) {
+      w4.round.update(w4.tick++, w4.actors() as Map<string, RoundPlayer>, none, true, w4.fx);
+      if (e.status === "escaped" && escAt < 0) escAt = i;
+    }
+    check(`${esc.name}: a hunter at the door doesn't change the escape time`, Math.abs(escAt - T.escapeTicks) <= 1, `${(escAt / 60).toFixed(1)} s`);
+    const w5 = world();
+    const e5 = w5.add("E", "survivor", zc);
+    w5.round.escapeOpen = true;
+    for (let i = 0; i < T.escapeTicks - 30; i++) w5.round.update(w5.tick++, w5.actors() as Map<string, RoundPlayer>, none, true, w5.fx);
+    w5.place("E", [zc[0] - 3 * (esc.axis === "z" ? esc.openSide : 0), 0, zc[2] - 3 * (esc.axis === "x" ? esc.openSide : 0)]);
+    w5.round.update(w5.tick++, w5.actors() as Map<string, RoundPlayer>, none, true, w5.fx);
+    w5.place("E", zc);
+    for (let i = 0; i < 60; i++) w5.round.update(w5.tick++, w5.actors() as Map<string, RoundPlayer>, none, true, w5.fx);
+    check(`${esc.name}: being knocked out of the zone restarts the escape timer`, e5.status === "active");
   }
-  check("while the hunter guards the open gate, escaping takes half as long", Math.abs(escAt - Math.round(T.escapeTicks * C.gate.escapeScale)) <= 1, `${(escAt / 60).toFixed(1)} s`);
-  const w5 = world();
-  const e5 = w5.add("E", "survivor", zc);
-  w5.round.escapeOpen = true;
-  w5.round.modifiers = { rescueScale: 1, escapeScale: C.gate.escapeScale, cagePaused: false };
-  for (let i = 0; i < 60; i++) w5.round.update(w5.tick++, w5.actors() as Map<string, RoundPlayer>, () => false, true, w5.fx);
-  w5.place("E", [z.minX - 2, 0, zc[2]]); // knocked out of the zone
-  w5.round.update(w5.tick++, w5.actors() as Map<string, RoundPlayer>, () => false, true, w5.fx);
-  w5.place("E", zc);
-  for (let i = 0; i < 60; i++) w5.round.update(w5.tick++, w5.actors() as Map<string, RoundPlayer>, () => false, true, w5.fx);
-  check("guarding never guarantees an escape: being knocked out of the zone restarts the timer", e5.status === "active");
 }
 
 function HOUSE_F(): number {

@@ -2,22 +2,23 @@ import { rect } from "../geometry.js";
 
 /**
  * Farm layout: coordinates that more than one area depends on.
+ * Milestone 8 expanded the farm north (cornfield, orchard) and east (pasture).
  *
- *            north (-Z)
- *   ┌───────────────────────────────────────────────┐ z=-52
- *   │  CORNFIELD            │          SILO AREA     │
- *   │  x -46..-6            │          x 16..42      │
- *   │  z -48..-16           │          z -46..-22    │
- *   │        ▲ shaft B      │                        │
- *   │  ┌─CELLAR─┐ (underground)    BARN x 6..26      │
- *   │  │room1 room2│    YARD        z -16..4         │
- *   │  └▼ shaft A─┘   (spawn)                        │
- *   │       FARMHOUSE x -26..-8, z 4..16             │
- *   │       (shaft C: cellar stairs into kitchen)    │
- *   └───────────────────────────────────────────────┘ z=24
- *   x=-50                                         x=44
+ *                               north (-Z)
+ *   ┌────────────────────────────────────────────────────────────────────┐ z=-84
+ *   │ NORTH CORNFIELD     │ ORCHARD  x -4..42        │ EAST PASTURE       │
+ *   │ x -46..-6           │ z -84..-48  (press shed, │ x 44..88           │
+ *   │ z -80..-48          │  pickers' hut, north gate)│ machine shed,     │
+ *   ├─────────────────────┼──────────────────────────┤ water tower,       │
+ *   │ CORNFIELD (south)   │ SILO AREA x 16..42       │ STABLE x 52..70    │
+ *   │ x -46..-6 z -48..-16│ z -46..-22               │  z -8..8           │
+ *   │  ┌─CELLAR─┐ (underground)    BARN x 6..26      │ chicken coop,      │
+ *   │  └▼──────┘     YARD        z -16..4           │ east gate (x=88)   │
+ *   │       FARMHOUSE x -26..-8, z 4..16             │                    │
+ *   └────────────────────────────────────────────────┴────────────────────┘ z=24
+ *   x=-50                                         x=44                 x=88
  */
-export const BOUNDS = rect(-50, 44, -52, 24);
+export const BOUNDS = rect(-50, 88, -84, 24);
 
 /** Thick terrain slab: top at 0, deep enough to contain the cellar. */
 export const GROUND = { top: 0, bottom: -6 } as const;
@@ -63,12 +64,27 @@ export const BARN = {
 } as const;
 
 export const CORNFIELD = {
-  origin: { x: -46, z: -48 },
+  /** Milestone 8: the field now runs from z -80 (north) to -16. */
+  origin: { x: -46, z: -80 },
   cell: 2,
   cornHeight: 2.4,
 } as const;
 
 export const SILO_AREA = rect(16, 42, -46, -22);
+
+/** Milestone 8 areas. */
+export const NORTH_CORN = rect(-46, -6, -80, -48);
+export const ORCHARD = rect(-4, 42, -84, -48);
+export const PASTURE = rect(44, 88, -84, 24);
+export const STABLE = {
+  area: rect(52, 70, -8, 8),
+  wallH: 4.5,
+  roofRise: 3.2,
+  loftY: 2.4,
+  /** Tack-room loft over the east end, reached by a ladder-steep stair along the north wall. */
+  loft: rect(64.15, 69.85, -7.85, 2),
+} as const;
+export const MACHINE_SHED = rect(60, 76, -54, -44);
 
 /** Spawns in the open yard between house, barn and field. */
 export const SPAWN_CENTER = { x: -1, z: -5 } as const;

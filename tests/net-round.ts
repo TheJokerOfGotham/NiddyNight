@@ -20,9 +20,9 @@
 import { Client, type Room } from "@colyseus/sdk";
 import { spawn, type ChildProcess } from "node:child_process";
 import {
-  BALANCE, Button, ClientMessage, FAST_TEST_TIMING, FARM_MAP, NO_PROP, ROOM_NAME, initPhysics, type NetRoomState, type Vec3,
+  BALANCE, Button, ClientMessage, DoorColliders, FAST_TEST_TIMING, FARM_MAP, NO_PROP, PropColliders, ROOM_NAME, createPhysicsWorld, generatePropLayout, initPhysics, propType, type NetRoomState, type Vec3,
 } from "@niddynight/shared";
-import { NetBot, sleep } from "./support/netBot.js";
+import { NetBot, prisonAt, sleep } from "./support/netBot.js";
 
 const PORT = Number(process.env.ROUND_PORT ?? 2573);
 const T = FAST_TEST_TIMING;
@@ -130,7 +130,7 @@ try {
   const timers = all.map((b) => b.room.state.phaseEndsTick);
   check("every client has the same server-owned phase timer", timers.every((t) => t === timers[0]) && timers[0]! > H.room.state.tick);
   // Gate closed: standing in the escape zone does nothing.
-  const zone = sites.escape.zone;
+  const zone = sites.escapes[0]!.zone;
   const inZone: Vec3 = [(zone.minX + zone.maxX) / 2, 0, (zone.minZ + zone.maxZ) / 2];
   const transformedInPrep = await disguise(S5, "drum", [-6.5, 3]);
   check("survivors can disguise during the head start", transformedInPrep);
@@ -140,34 +140,48 @@ try {
   for (let i = 0; i < 120; i++) await S5.tick(0, 0);
   check("escape refused while the gate is closed", S5.server.status === "active" && !H.room.state.escapeOpen);
 
-  // Objectives: fuse box (S1), generator (S2, interrupted once), auger (S3 + S4 contesting).
+  // Objectives: fuse box (S1), generator (S2, interrupted once), auger (S3 + S4 together); then two more machines.
   const [fuse, gen, auger] = sites.objectives as [typeof sites.objectives[0], typeof sites.objectives[0], typeof sites.objectives[0]];
   await Promise.all([tp(S1, fuse.stand), tp(S2, gen.stand), tp(S3, auger.stand), tp(S4, auger.stand, 0.4, 0.2)]);
-  // S2 works 1 s, steps away (interrupted, progress kept).
-  await S2.hold(30);
+  // S2 works a moment, steps away (interrupted, progress kept).
+  await S2.hold(20);
   await tp(S2, gen.stand, -3); // stepping away mid-channel, out of range (E still held right after)
   await S2.hold(10);
   await S2.tick(0, 0);
   await sleep(250);
   const p1 = H.room.state.objectives.at(1)!.progress;
-  await S2.hold(30); // E held, but off the station: nothing happens
+  await S2.hold(30); // E held, but off the machine: nothing happens
   await S2.tick(0, 0);
   await sleep(250);
   const kept = H.room.state.objectives.at(1)!.progress;
-  check("moving off an objective interrupts it and keeps the progress", p1 > 0.2 && Math.abs(kept - p1) < 0.01 && S2.server.action === "" && !H.room.state.objectives.at(1)!.busy,
+  check("moving off a machine interrupts it and keeps the progress", p1 > 0.15 && Math.abs(kept - p1) < 0.01 && S2.server.action === "" && !H.room.state.objectives.at(1)!.busy,
     `progress ${(p1 * 100).toFixed(0)}% -> ${(kept * 100).toFixed(0)}%`);
   await tp(S2, gen.stand);
   await S2.tick(0, 0);
-  const workAll = (ticks: number) => Promise.all([S1.hold(ticks), S2.hold(ticks), S3.hold(ticks), S4.hold(ticks)]);
-  const contestedAt = workAll(10);
-  await sleep(200);
+  /** Hold E (answering skill checks) until each bot's machine is done, or a cap. */
+  const workUntil = async (pairs: Array<[NetBot, number]>, capTicks: number) => {
+    for (let i = 0; i < capTicks && pairs.some(([, k]) => !H.room.state.objectives.at(k)!.done); i++) {
+      await Promise.all(pairs.map(([b, k]) => (H.room.state.objectives.at(k)!.done ? b.tick(0, 0) : b.tick(Button.Interact, 0, 0))));
+    }
+    await Promise.all(pairs.map(([b]) => b.tick(0, 0)));
+  };
+  const contested = Promise.all([S3.hold(12), S4.hold(12)]);
+  await sleep(250);
   const auger3 = S1.seen(S3.id)!.action, auger4 = S1.seen(S4.id)!.action;
-  await contestedAt;
-  check("two survivors on one station: only one of them works it", [auger3, auger4].filter((a) => a === "objective").length === 1, `S3 ${auger3 || "-"}, S4 ${auger4 || "-"}`);
-  check("everyone sees a station being worked (it's a risk)", all.every((b) => b.room.state.objectives.at(0)!.busy || b.room.state.objectives.at(0)!.progress > 0));
-  await workAll((T.objectiveWorkTicks / 60) * 30 + 10);
-  const opened = await waitFor(() => all.every((b) => b.room.state.escapeOpen && b.room.state.objectivesDone === 3), 3000);
-  check("three objectives done: the gate opens for everyone, survivors are told", opened && survivors.every((s) => s.events.some((e) => e.kind === "escape_open")), `objectives ${H.room.state.objectivesDone}/${BALANCE.objectives.required}`);
+  await contested;
+  check("two survivors on one machine: both work it together", auger3 === "objective" && auger4 === "objective", `S3 ${auger3 || "-"}, S4 ${auger4 || "-"}`);
+  const cap = Math.round((T.objectiveWorkTicks / 60) * 30 * 4);
+  await workUntil([[S1, 0], [S2, 1], [S3, 2], [S4, 2]], cap);
+  const three = H.room.state.objectivesDone;
+  const checksSeen = survivors.reduce((n, b) => n + b.skillChecks.length, 0);
+  const okSeen = survivors.reduce((n, b) => n + b.events.filter((e) => e.kind === "skill_ok").length, 0);
+  check("skill checks run during repairs; each is sent only to the survivor working (the hunter gets none)", checksSeen > 0 && H.skillChecks.length === 0 && okSeen > 0 && !H.events.some((e) => e.kind === "skill_ok"), `${checksSeen} checks, ${okSeen} hit`);
+  check("three of seven machines done: the doors stay shut", three === 3 && all.every((b) => !b.room.state.escapeOpen));
+  const [m4, m5] = [sites.objectives[3]!, sites.objectives[4]!];
+  await Promise.all([tp(S1, m4.stand), tp(S2, m5.stand)]);
+  await workUntil([[S1, 3], [S2, 4]], cap);
+  const opened = await waitFor(() => all.every((b) => b.room.state.escapeOpen && b.room.state.objectivesDone === BALANCE.objectives.required), 3000);
+  check(`${BALANCE.objectives.required} of ${sites.objectives.length} machines done: both doors open for everyone, survivors are told`, opened && survivors.every((s) => s.events.some((e) => e.kind === "escape_open")), `machines ${H.room.state.objectivesDone}/${BALANCE.objectives.required}`);
 
   // S1: disguised, downed, captured.
   await disguise(S1, "barrel", [13.4, 5.2]);
@@ -177,8 +191,8 @@ try {
   check("teammates are told someone is down (the hunter isn't)", S3.events.some((e) => e.kind === "downed" && e.who === S1.id) && !H.events.some((e) => e.kind === "downed"));
   const captured = await capture(H, S1);
   const sp = S1.server;
-  const area = sites.holding.area;
-  check("the hunter captures them: into the barn cage, copy removed", captured && everyone(all, S1.id, "captured") && sp.prop === NO_PROP && sp.x > area.minX && sp.x < area.maxX && sp.z > area.minZ && sp.z < area.maxZ);
+  const prison = prisonAt(sp.x, sp.z);
+  check("the hunter captures them: into a prison, copy removed", captured && everyone(all, S1.id, "captured") && sp.prop === NO_PROP && !!prison, prison?.site.id ?? `at ${sp.x.toFixed(1)}, ${sp.z.toFixed(1)}`);
   // Reconnect while captured.
   void S1.room.leave(false);
   const dropped = await waitFor(() => H.seen(S1.id)?.connected === false, 4000);
@@ -187,7 +201,7 @@ try {
   check("reconnecting while captured: same player, still in the cage, no duplicates", dropped && back && H.room.state.players.size === 6 && everyone(all, S1.id, "captured"));
 
   // S4 rescues S1.
-  await tp(S4, sites.holding.lock.stand);
+  await tp(S4, (prisonAt(S1.server.x, S1.server.z) ?? { site: sites.prisons[0]! }).site.lock.stand);
   await S4.hold((T.rescueTicks / 60) * 30 + 10);
   const rescued = await waitFor(() => everyone(all, S1.id, "active"), 2000);
   check("a teammate rescues them at the cage lock: back with reduced health", rescued && S1.server.health === BALANCE.rescue.health && S1.server.protectedUntil > H.room.state.tick - 120);
@@ -213,7 +227,7 @@ try {
   const over = await waitFor(() => all.every((b) => b.room.state.phase === "ended"), 3000);
   const st = H.room.state;
   check("the second capture is permanent; with nobody left in play the round ends", everyone(all, S1.id, "eliminated") && over);
-  check("survivors win: results show escapes, captures, objectives and duration", st.winner === "survivors" && st.result === "escaped" && st.escapedCount === 4 && st.capturedCount === 1 && st.objectivesDone === 3 && st.roundSeconds > 10,
+  check("survivors win: results show escapes, captures, objectives and duration", st.winner === "survivors" && st.result === "escaped" && st.escapedCount === 4 && st.capturedCount === 1 && st.objectivesDone === BALANCE.objectives.required && st.roundSeconds > 10,
     `winner ${st.winner}, escaped ${st.escapedCount}, captured ${st.capturedCount}, objectives ${st.objectivesDone}, ${st.roundSeconds} s`);
   const resultsSame = all.filter((b) => b.room.connection.isOpen).every((b) => b.room.state.winner === st.winner && b.room.state.escapedCount === 4);
   check("every client gets the same results", resultsSame);
@@ -291,14 +305,19 @@ try {
     for (const s of [x, y, z]) s.dropRate = 0.05;
     await startRound(b);
     await goLive(b);
-    await Promise.all([tp(x, fuse.stand), tp(y, gen.stand), tp(z, auger.stand)]);
-    await Promise.all([x, y, z].map((s) => s.hold((T.objectiveWorkTicks / 60) * 30 + 40)));
+    for (const [ms, mz] of [[[0, 1, 2], [x, y, z]], [[3, 4], [x, y]]] as Array<[number[], NetBot[]]>) {
+      await Promise.all(mz.map((bot, k) => tp(bot, sites.objectives[ms[k]!]!.stand)));
+      for (let i = 0; i < (T.objectiveWorkTicks / 60) * 30 * 5 && ms.some((k) => !h.room.state.objectives.at(k)!.done); i++) {
+        await Promise.all(mz.map((bot, k) => bot.tick(h.room.state.objectives.at(ms[k]!)!.done ? 0 : Button.Interact, 0, 0)));
+      }
+      await Promise.all(mz.map((bot) => bot.tick(0, 0)));
+    }
     const open = await waitFor(() => h.room.state.escapeOpen, 4000);
     check("objectives complete despite latency and lost inputs", open, `inputs lost: ${x.dropped + y.dropped + z.dropped}`);
     await disguise(x, "drum", [-6.5, 3]);
     await down(h, x);
     const capt = await capture(h, x);
-    await tp(y, sites.holding.lock.stand);
+    await tp(y, (prisonAt(x.server.x, x.server.z) ?? { site: sites.prisons[0]! }).site.lock.stand);
     await y.hold((T.rescueTicks / 60) * 30 + 40);
     const resc = await waitFor(() => x.server.status === "active", 3000);
     check("down, capture and rescue work under latency and loss", capt && resc);
@@ -339,6 +358,136 @@ try {
     check("time runs out without an escape: the hunter wins", ended && st.winner === "hunter" && st.result === "time_up" && st.escapedCount === 0, `${st.winner} / ${st.result}, ${st.roundSeconds} s`);
     check("time-up results: nobody escaped or captured, survivors still listed as in play", st.capturedCount === 0 && b.slice(1).every((s) => h.seen(s.id)!.publicStatus === "in_play" && s.server.status === "active"));
     for (const y of b) await y.room.leave(true);
+  }
+  // =================================================================== E. Milestone 8: skill checks, prisons and doors over the network
+  section("E. Skill checks, four prisons, two doors");
+  {
+    const b = await room(URL, 5);
+    const [h, x, y, z, w] = b as [NetBot, NetBot, NetBot, NetBot, NetBot];
+    await startRound(b);
+    await goLive(b);
+    // A miss: the bot presses too early. Everyone hears the bang; only the hunter gets told where (via the event's machine index).
+    x.skillMode = "early";
+    await tp(x, sites.objectives[5]!.stand);
+    for (let i = 0; i < 200 && !b.every((q) => q.events.some((e) => e.kind === "machine_fail")); i++) await x.tick(Button.Interact, 0, 0);
+    await x.tick(0, 0);
+    const failed = await waitFor(() => b.every((q) => q.events.some((e) => e.kind === "machine_fail" && e.objective === 5)), 2000);
+    const fail = h.events.find((e) => e.kind === "machine_fail");
+    check("a missed skill check: the machine bangs for everyone (no name attached), the survivor is told privately", failed && !!fail && fail.who === undefined && x.events.some((e) => e.kind === "skill_miss") && !y.events.some((e) => e.kind === "skill_miss"));
+    // Mashing E through a check: the first press is judged (usually in the lead-in), so mashing fails.
+    y.skillMode = "hold";
+    await tp(y, sites.objectives[6]!.stand);
+    const before = y.skillChecks.length;
+    for (let i = 0; i < 300 && y.skillChecks.length === before; i++) await y.tick(Button.Interact, 0, 0);
+    let mashMiss = false;
+    for (let i = 0; i < 120 && !mashMiss; i++) {
+      await y.tick(i % 2 === 0 ? 0 : Button.Interact, 0, 0);
+      mashMiss = y.events.some((e) => e.kind === "skill_miss");
+    }
+    await y.tick(0, 0);
+    check("mashing E during a skill check fails it (the server judges the first fresh press by its frame)", y.skillChecks.length > before && mashMiss && !y.events.some((e) => e.kind === "skill_ok"));
+    // Skill checks for a co-worker: each survivor on the same machine gets their own.
+    x.skillMode = "auto";
+    y.skillMode = "auto";
+    await Promise.all([tp(z, sites.objectives[0]!.stand), tp(w, sites.objectives[0]!.stand, 0.4, 0.2)]);
+    for (let i = 0; i < 400 && !(z.skillChecks.length && w.skillChecks.length) && !h.room.state.objectives.at(0)!.done; i++) await Promise.all([z.tick(Button.Interact, 0, 0), w.tick(Button.Interact, 0, 0)]);
+    await Promise.all([z.tick(0, 0), w.tick(0, 0)]);
+    check("two survivors on one machine get their own skill checks", z.skillChecks.length > 0 && w.skillChecks.length > 0 && z.skillChecks[0]!.id !== w.skillChecks[0]!.id, `${z.skillChecks.length} + ${w.skillChecks.length}`);
+    // Every client gets four prison counters; captures go to the nearest prison.
+    check("every client sees four prisons", b.every((q) => q.room.state.prisons.length === sites.prisons.length));
+    const far = sites.prisons[1]!;
+    await tp(z, [far.release[0] + 2.5 * Math.sign(far.release[0] - far.lock.stand[0] || 1), 0, far.release[2]]);
+    await disguise(z, "drum", [z.server.x, z.server.z]);
+    await tp(z, [far.lock.stand[0] + (far.lock.stand[0] - far.release[0]) * 0.8, 0, far.lock.stand[2] + (far.lock.stand[2] - far.release[2]) * 0.8]);
+    await down(h, z);
+    const zc = await capture(h, z);
+    const zp = prisonAt(z.server.x, z.server.z);
+    const counts = () => { const c: number[] = []; h.room.state.prisons.forEach((q) => c.push(q.count)); return c; };
+    check("a capture goes to the nearest prison; every client's counters agree", zc && zp?.index === 1 && b.every((q) => q.room.state.prisons.at(1)?.count === 1), `${zp?.site.id ?? "none"}, counts ${counts().join("/")}`);
+    for (const q of b) await q.room.leave(true);
+  }
+  // =================================================================== F. Milestone 8: head-jump rescue over the network
+  section("F. Head-jump rescue");
+  {
+    const b = await room(URL, 4);
+    const [h, x, y, z] = b as [NetBot, NetBot, NetBot, NetBot];
+    await startRound(b);
+    await goLive(b);
+    await disguise(x, "drum", [-6.5, 3]);
+    await down(h, x);
+    const capt = await capture(h, x);
+    // y disguises as a small prop and jumps onto the hunter's head from right beside them.
+    const small = FARM_MAP.props.find((p) => propType(p.type).size === "small")!;
+    await tp(y, [small.pos[0] + 1.6, 0, small.pos[2]]);
+    const r = await y.transform(small.id, { force: true });
+    await tp(h, [-1, 0, -6]);
+    await tp(y, [-1 + 0.25, 0, -6]);
+    await y.tick(Button.Jump, 0, 0);
+    for (let i = 0; i < 40; i++) await y.tick(0, 0, 0);
+    const stunned = await waitFor(() => b.every((q) => q.events.some((e) => e.kind === "stunned" && e.who === h.id)), 2000);
+    const freed = await waitFor(() => x.server.status === "active", 2000);
+    check("a disguised survivor lands on the hunter's head: everyone is told, the captive is freed", capt && r.ok && stunned && freed && b.every((q) => q.events.some((e) => e.kind === "jump_rescue" && e.who === x.id)),
+      `capture ${capt}, transform ${r.ok}, stunned ${stunned}, freed ${freed}`);
+    const ev = h.events.find((e) => e.kind === "stunned");
+    check("the stun event names the hunter only, never the jumper", !!ev && ev.who === h.id && !JSON.stringify(h.events.filter((e) => e.kind === "stunned" || e.kind === "jump_rescue")).includes(y.id));
+    check("the hunter's own (predicted) state carries the stun", h.server.stun > 0 && h.server.stun <= BALANCE.headJump.stunTicks, `${h.server.stun} ticks`);
+    // Stunned: walking, swinging and capturing do nothing.
+    const p0 = { x: h.server.x, z: h.server.z };
+    for (let i = 0; i < 30; i++) await h.tick(Button.Forward | Button.Sprint, 0, 0);
+    await sleep(150);
+    const still = Math.hypot(h.server.x - p0.x, h.server.z - p0.z) < 0.05;
+    const hpBefore = y.server.health;
+    const aim = h.aimAtPlayer(y.id);
+    await h.swing(aim.yaw, aim.pitch);
+    await sleep(300);
+    check("a stunned hunter can't move or hit", still && y.server.health === hpBefore, `moved ${Math.hypot(h.server.x - p0.x, h.server.z - p0.z).toFixed(2)} m`);
+    const over = await waitFor(() => h.server.stun === 0, (BALANCE.headJump.stunTicks / 60) * 1000 + 2000);
+    for (let i = 0; i < 30; i++) await h.tick(Button.Forward, 0, 0);
+    await sleep(150);
+    check("after 7 s the hunter moves again", over && Math.hypot(h.server.x - p0.x, h.server.z - p0.z) > 0.5);
+    // The same survivor can't stun again right away (immunity, then their cooldown): a bonk only.
+    await tp(h, [-1, 0, -6]);
+    await tp(y, [-1 + 0.25, 0, -6]);
+    await y.tick(Button.Jump, 0, 0);
+    for (let i = 0; i < 40; i++) await y.tick(0, 0, 0);
+    const bonk = await waitFor(() => b.every((q) => q.events.some((e) => e.kind === "head_bonk")), 2000);
+    check("landing on the head again during the immunity is only a bonk (no stun-lock)", bonk && h.server.stun === 0 && h.events.filter((e) => e.kind === "stunned").length === 1);
+    void z;
+    for (const q of b) await q.room.leave(true);
+  }
+  // =================================================================== G. Milestone 8: seeded prop layouts over the network
+  section("G. Seeded prop layout");
+  {
+    const phys = createPhysicsWorld(FARM_MAP);
+    const pc = new PropColliders(phys, FARM_MAP.props);
+    const dc = new DoorColliders(phys, FARM_MAP.interactives.doors);
+    const expected = generatePropLayout(FARM_MAP, 4242, phys, (c) => pc.propOf(c) === undefined && !dc.isDoor(c)).poses;
+    const b = await room(URL, 4, [], { layoutSeed: 4242 });
+    const lobbySeed = b[0]!.room.state.layoutSeed;
+    await startRound(b);
+    const laid = await waitFor(() => b.every((q) => q.room.state.layoutSeed === 4242), 3000);
+    await sleep(300);
+    const posesOf = (q: NetBot) => { const out: string[] = []; q.room.state.props.forEach((p) => out.push(`${p.x},${p.y},${p.z},${p.yaw}`)); return out; };
+    const ref = posesOf(b[0]!);
+    const exp = expected.map((p) => `${p.x},${p.y},${p.z},${p.yaw}`);
+    check("the round starts with the seeded layout; every client has exactly the server's poses", lobbySeed === 0 && laid && b.every((q) => JSON.stringify(posesOf(q)) === JSON.stringify(ref)) && JSON.stringify(ref) === JSON.stringify(exp),
+      `seed ${b[0]!.room.state.layoutSeed}, ${ref.length} props`);
+    const movedIds = expected.map((p, i) => ({ p, i })).filter(({ p, i }) => Math.hypot(p.x - FARM_MAP.props[i]!.pos[0], p.z - FARM_MAP.props[i]!.pos[2]) > 0.3 && propType(FARM_MAP.props[i]!.type).size === "small" && FARM_MAP.props[i]!.pos[1] === 0);
+    check("most props stand somewhere new", expected.filter((p, i) => p.x !== Math.fround(Math.round(FARM_MAP.props[i]!.pos[0] * 100) / 100) || p.z !== Math.fround(Math.round(FARM_MAP.props[i]!.pos[2] * 100) / 100)).length > FARM_MAP.props.length * 0.5);
+    // Transform into a prop that moved: the copy starts at its new pose (the bot's prediction world mirrors the layout).
+    const s = b[1]!;
+    const target = movedIds[0]!;
+    await tp(s, [target.p.x + 1.6, target.p.y, target.p.z]);
+    const r = await s.transform(target.i, { force: true });
+    await s.settle(10);
+    check("transforming into a moved prop: the copy starts exactly at its new pose", r.ok && Math.hypot(s.server.x - target.p.x, s.server.z - target.p.z) < 0.05, `prop #${target.i} ${FARM_MAP.props[target.i]!.type}, ${r.ok ? "ok" : JSON.stringify(r)}`);
+    for (const q of b) await q.room.leave(true);
+    // Without the hook, each round picks its own seed.
+    const c = await room(URL, 3);
+    await startRound(c);
+    const s1 = await waitFor(() => c[0]!.room.state.layoutSeed !== 0, 3000) ? c[0]!.room.state.layoutSeed : 0;
+    check("without a fixed seed each match gets a random one", s1 !== 0, `seed ${s1}`);
+    for (const q of c) await q.room.leave(true);
   }
 } finally {
   for (const s of servers) s.kill("SIGTERM");

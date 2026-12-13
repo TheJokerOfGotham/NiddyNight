@@ -248,3 +248,122 @@ export const woodenBox = (): MapShape[] => [
   box(0, 0.2, 0, 0.6, 0.4, 0.45, C.plank),
   box(0, 0.42, 0, 0.62, 0.04, 0.47, C.plankDark), // lid
 ];
+
+/*
+ * Milestone 8 props (15 more types). Same conventions: base at y = 0, front -Z,
+ * flat vertex colours; nothing below the base.
+ */
+
+/** Tall dairy churn with a lid and two handles. */
+export const milkCan = (): MapShape[] => [
+  cylinder(0, 0.25, 0, 0.17, 0.5, C.metal, { segments: 10 }),
+  cylinder(0, 0.56, 0, 0.17, 0.12, C.metal, { segments: 10, radiusTop: 0.08 }),
+  cylinder(0, 0.68, 0, 0.08, 0.12, C.metal, { segments: 8 }),
+  cylinder(0, 0.755, 0, 0.1, 0.03, C.hoop, { segments: 8 }),
+  box(-0.18, 0.52, 0, 0.03, 0.08, 0.1, C.hoop), box(0.18, 0.52, 0, 0.03, 0.08, 0.1, C.hoop),
+];
+
+export const pumpkin = (): MapShape[] => [
+  cylinder(0, 0.17, 0, 0.26, 0.34, 0xb5651d, { segments: 9, radiusTop: 0.2 }),
+  cylinder(0, 0.33, 0, 0.21, 0.04, 0xa05518, { segments: 9 }),
+  cylinder(0, 0.4, 0, 0.03, 0.12, 0x4a5a2a, { segments: 5 }),
+];
+
+/** Wicker basket of apples. */
+export const appleBasket = (): MapShape[] => [
+  cylinder(0, 0.15, 0, 0.2, 0.3, C.burlap, { segments: 9, radiusTop: 0.25 }),
+  cylinder(0, 0.32, 0, 0.21, 0.06, 0x8a2a1e, { segments: 8, radiusTop: 0.14 }),
+  box(0, 0.46, 0, 0.42, 0.03, 0.03, C.plankDark),
+  box(-0.21, 0.39, 0, 0.03, 0.14, 0.03, C.plankDark), box(0.21, 0.39, 0, 0.03, 0.14, 0.03, C.plankDark),
+];
+
+/** Unlit hurricane lantern (no light: purely a prop). */
+export const oilLantern = (): MapShape[] => [
+  cylinder(0, 0.04, 0, 0.1, 0.08, C.dark, { segments: 8 }),
+  cylinder(0, 0.18, 0, 0.07, 0.2, 0x9aa39a, { segments: 8 }),
+  cylinder(0, 0.31, 0, 0.09, 0.06, C.dark, { segments: 8, radiusTop: 0.04 }),
+  box(0, 0.4, 0, 0.14, 0.02, 0.02, C.dark),
+];
+
+export const toolbox = (): MapShape[] => [
+  box(0, 0.12, 0, 0.5, 0.24, 0.24, 0x8a2a22),
+  box(0, 0.255, 0, 0.5, 0.03, 0.25, 0x6e221c),
+  box(0, 0.31, 0, 0.26, 0.03, 0.04, C.dark),
+  box(-0.12, 0.285, 0, 0.03, 0.05, 0.03, C.dark), box(0.12, 0.285, 0, 0.03, 0.05, 0.03, C.dark),
+];
+
+/** Red jerry can; the spout cap points to -Z. */
+export const gasCan = (): MapShape[] => [
+  box(0, 0.22, 0, 0.18, 0.44, 0.34, 0x9a2620),
+  box(0, 0.47, 0.06, 0.04, 0.05, 0.16, 0x7a1e1a),
+  cylinder(0, 0.48, -0.13, 0.035, 0.08, C.dark, { segments: 6 }),
+];
+
+export const paintCan = (): MapShape[] => [
+  cylinder(0, 0.11, 0, 0.12, 0.22, 0xc9c2b0, { segments: 10 }),
+  cylinder(0, 0.225, 0, 0.12, 0.01, 0x3d5f7a, { segments: 10 }),
+  cylinder(0, 0.08, 0, 0.122, 0.08, 0x3d5f7a, { segments: 10 }),
+];
+
+/** Sawn log end, bark ring and pale top. */
+export const logStump = (): MapShape[] => [
+  cylinder(0, 0.25, 0, 0.32, 0.5, C.plankDark, { segments: 9, radiusTop: 0.3 }),
+  cylinder(0, 0.505, 0, 0.27, 0.01, 0xb89a6a, { segments: 9 }),
+];
+
+/** Small cask lying on a wooden cradle. */
+export const keg = (): MapShape[] => [
+  box(0, 0.08, 0, 0.5, 0.16, 0.62, C.plankDark),
+  cylinder(0, 0.4, 0, 0.27, 0.7, C.barrelWood, { segments: 9, rot: [Math.PI / 2, 0, 0] }),
+  cylinder(0, 0.4, -0.22, 0.285, 0.05, C.hoop, { segments: 9, rot: [Math.PI / 2, 0, 0] }),
+  cylinder(0, 0.4, 0.22, 0.285, 0.05, C.hoop, { segments: 9, rot: [Math.PI / 2, 0, 0] }),
+];
+
+/** Upright gas cylinder with a valve guard. */
+export const propaneTank = (): MapShape[] => [
+  cylinder(0, 0.05, 0, 0.18, 0.1, C.dark, { segments: 10 }),
+  cylinder(0, 0.45, 0, 0.19, 0.7, 0xd8d4c8, { segments: 10 }),
+  cylinder(0, 0.85, 0, 0.19, 0.1, 0xd8d4c8, { segments: 10, radiusTop: 0.1 }),
+  cylinder(0, 0.95, 0, 0.09, 0.1, C.metal, { segments: 8 }),
+];
+
+export const sawHorse = (): MapShape[] => [
+  box(0, 0.72, 0, 1.1, 0.08, 0.1, C.plank),
+  ...[-0.45, 0.45].flatMap((x) => [
+    box(x, 0.35, -0.14, 0.06, 0.72, 0.06, C.plankDark, { rot: [0.35, 0, 0] }),
+    box(x, 0.35, 0.14, 0.06, 0.72, 0.06, C.plankDark, { rot: [-0.35, 0, 0] }),
+  ]),
+];
+
+/** Rough wooden bench. */
+export const bench = (): MapShape[] => [
+  box(0, 0.44, 0, 1.3, 0.06, 0.34, C.plank),
+  box(-0.55, 0.2, 0, 0.08, 0.4, 0.3, C.plankDark), box(0.55, 0.2, 0, 0.08, 0.4, 0.3, C.plankDark),
+  box(0, 0.16, 0, 1.0, 0.05, 0.05, C.plankDark),
+];
+
+/** Small wooden feed trough on legs. */
+export const feedTrough = (): MapShape[] => [
+  box(0, 0.42, 0, 1.2, 0.26, 0.45, C.plank),
+  box(0, 0.54, 0, 1.12, 0.02, 0.37, 0x6b5a2a), // feed
+  ...[[-0.5, -0.16], [0.5, -0.16], [-0.5, 0.16], [0.5, 0.16]].map(([x, z]) => box(x!, 0.15, z!, 0.06, 0.3, 0.06, C.plankDark)),
+];
+
+/** Blacksmith's anvil on a stump. */
+export const anvil = (): MapShape[] => [
+  cylinder(0, 0.3, 0, 0.24, 0.6, C.plankDark, { segments: 8 }),
+  box(0, 0.65, 0, 0.18, 0.1, 0.24, C.dark),
+  box(0, 0.76, 0.02, 0.2, 0.12, 0.44, C.dark),
+  cylinder(0, 0.78, -0.28, 0.05, 0.14, C.dark, { segments: 5, rot: [Math.PI / 2, 0, 0], radiusTop: 0.01 }),
+];
+
+/** Rocking chair: seat, tall back, curved-looking rockers (two flat bars). */
+export const rockingChair = (): MapShape[] => [
+  box(0, 0.45, 0, 0.5, 0.05, 0.48, C.plank),
+  box(0, 0.85, 0.24, 0.5, 0.75, 0.05, C.plank),
+  ...[-0.23, 0.23].flatMap((x) => [
+    box(x, 0.23, -0.18, 0.04, 0.44, 0.04, C.plankDark), box(x, 0.23, 0.2, 0.04, 0.44, 0.04, C.plankDark),
+    box(x, 0.04, 0, 0.05, 0.05, 0.78, C.plankDark),
+    box(x, 0.62, 0, 0.04, 0.04, 0.44, C.plankDark),
+  ]),
+];

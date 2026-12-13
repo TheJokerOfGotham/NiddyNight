@@ -19,9 +19,11 @@ export const BALANCE = {
   },
   /** Transformed survivors, by prop size class. Faster than M3 so the hunter (4.9/6.4) can be evaded. */
   props: {
-    small: { walkSpeed: 4.2, groundAccel: 35, groundDecel: 30, airAccel: 8, jumpSpeed: 7.0, turnRate: 7 },
-    medium: { walkSpeed: 3.5, groundAccel: 20, groundDecel: 22, airAccel: 5, jumpSpeed: 6.6, turnRate: 4.5 },
-    large: { walkSpeed: 2.8, groundAccel: 12, groundDecel: 14, airAccel: 3, jumpSpeed: 6.2, turnRate: 2.5 },
+    // Milestone 8: props jump high enough to land on the hunter's head (1.8 m): apex ~2.2 / 2.1 / 2.0 m measured
+    // (v = sqrt(2 g h), g = 20). Bigger props still jump less high.
+    small: { walkSpeed: 4.2, groundAccel: 35, groundDecel: 30, airAccel: 8, jumpSpeed: 9.6, turnRate: 7 },
+    medium: { walkSpeed: 3.5, groundAccel: 20, groundDecel: 22, airAccel: 5, jumpSpeed: 9.35, turnRate: 4.5 },
+    large: { walkSpeed: 2.8, groundAccel: 12, groundDecel: 14, airAccel: 3, jumpSpeed: 9.1, turnRate: 2.5 },
   },
   melee: {
     /** Reach from the hunter's eye to the target's surface (metres). */
@@ -52,12 +54,64 @@ export const BALANCE = {
     endedHoldTicks: 10 * 60,
   },
   objectives: {
-    /** Of the four stations, this many must be completed to open the escape gate. */
-    required: 3,
-    /** Working time to complete one station (15 s); progress is kept if interrupted. */
-    workTicks: 15 * 60,
-    /** Max horizontal distance from a station's stand point to work on it (m). */
+    /** Of the seven machines, this many must be repaired to open both escape doors (Milestone 8). */
+    required: 5,
+    /** Working time to repair one machine alone (14 s), skill checks aside; progress is kept if interrupted. */
+    workTicks: 14 * 60,
+    /** Max horizontal distance from a machine's stand point to work on it (m). */
     range: 1.7,
+    /** How many survivors can work one machine at once... */
+    maxWorkers: 2,
+    /** ...and how much work each adds per tick when two work together (alone: 1). */
+    pairRate: 0.8,
+  },
+  /**
+   * Skill checks (Milestone 8). While a survivor works on a machine, every
+   * `intervalTicks` (± jitter) of their work a needle sweeps along an arc; a
+   * fresh press of E with the needle inside the highlighted window succeeds.
+   * The needle's position is defined on the player's input-frame timeline (see
+   * RoundSystem), so the server judges exactly the frame the press was in.
+   */
+  skillCheck: {
+    intervalTicks: 4 * 60,
+    jitterTicks: 60,
+    /** Frames between the check starting and the needle moving (covers the network round trip). */
+    leadFrames: 40,
+    /** Frames for the needle to sweep the whole arc (1.1 s). */
+    travelFrames: 66,
+    /** Window size as a fraction of the arc, and where it may start. */
+    windowSize: 0.16,
+    windowMin: 0.42,
+    windowMax: 0.8,
+    /** Harder as the round goes on: per machine already repaired, the window shrinks and the needle speeds up by these fractions. */
+    shrinkPerDone: 0.06,
+    speedupPerDone: 0.05,
+    /** Success adds this fraction of a machine's work; failure removes this much. */
+    successBonus: 0.04,
+    failPenalty: 0.1,
+    /** How long the hunter's HUD marks a machine after a failed check (seconds). */
+    failRevealSeconds: 6,
+  },
+  /**
+   * Milestone 8: head-jump rescue. A disguised survivor landing on the hunter's
+   * head frees the longest-held captive and stuns the hunter. With nobody
+   * captured (or the hunter immune / already stunned) it's only a bonk.
+   */
+  headJump: {
+    /** Stun length: exactly 7 s. */
+    stunTicks: 7 * 60,
+    /** After a stun ends the hunter can't be stunned again for this long (no stun-lock). */
+    immunityTicks: 15 * 60,
+    /** Per survivor: time between successful head-jumps. */
+    cooldownTicks: 40 * 60,
+    /** The prop's base must pass down through this height below the top of the hunter's head (rounded crown). */
+    crownDrop: 0.1,
+    /** Horizontal overlap: centre distance at most hunter radius + this fraction of the prop's radius. */
+    overlap: 0.8,
+    /** Minimum downward speed when crossing (m/s): walking off a ledge onto them still counts, sliding past doesn't. */
+    minFallSpeed: 1.0,
+    /** The jumper bounces off the head. */
+    bounceSpeed: 6.0,
   },
   downed: {
     /** A downed survivor nobody captures gets up again after this long (30 s)... */
@@ -72,11 +126,11 @@ export const BALANCE = {
     channelTicks: 2 * 60,
     /** The second capture of the same survivor is permanent. */
     maxCaptures: 2,
-    /** Left in the cage this long without rescue, a capture becomes permanent (90 s). */
+    /** Left in a prison this long without rescue, a capture becomes permanent (90 s). */
     cageTimeoutTicks: 90 * 60,
   },
   rescue: {
-    /** Max horizontal distance from the cage lock's stand point (m). */
+    /** Max horizontal distance from a prison lock's stand point (m). */
     range: 1.7,
     /** Channel time (5 s); restarts if interrupted. */
     channelTicks: 5 * 60,
@@ -86,7 +140,7 @@ export const BALANCE = {
     protectionTicks: 4 * 60,
   },
   escape: {
-    /** Time to stand in the open gate's zone to escape (3 s); leaving the zone restarts it. */
+    /** Time to stand in an open escape door's zone to escape (3 s); leaving the zone restarts it. */
     holdTicks: 3 * 60,
   },
   interaction: {
@@ -179,15 +233,6 @@ export const BALANCE = {
       survivorCooldownTicks: 20 * 60,
       usesPerRound: 4,
     },
-  },
-  /** Anti-camping: watch meters around the cage and the open gate. */
-  camping: {
-    cage: { radius: 9, fillTicks: 15 * 60, rescueScale: 0.5 },
-    gate: { radius: 12, fillTicks: 20 * 60, escapeScale: 0.5 },
-    /** Meters drain at this fraction of the fill rate while the hunter is away. */
-    drainFactor: 0.5,
-    /** "Guarded" starts at a full meter and ends when it drains below this. */
-    releaseBelow: 0.4,
   },
   atmosphere: {
     /** Server-timed distant thunder (everyone hears it together). */

@@ -225,7 +225,7 @@ export function buildEnvironment(scene: THREE.Scene, renderer: THREE.WebGLRender
     for (const m of decorMeshes) {
       const full = m.userData.fullCount as number;
       // Corn is gameplay cover: always full. Grass, weeds and trees thin out on lower settings.
-      m.count = m.name === "corn" ? full : Math.max(1, Math.round(full * q.vegetation));
+      m.count = m.name.startsWith("corn") ? full : Math.max(1, Math.round(full * q.vegetation));
     }
     if (moon.shadow.mapSize.x !== q.shadowMapSize) {
       moon.shadow.mapSize.set(q.shadowMapSize, q.shadowMapSize);
@@ -235,6 +235,7 @@ export function buildEnvironment(scene: THREE.Scene, renderer: THREE.WebGLRender
     // Props cast real shadows only when everything does (originals and copies alike); otherwise blob shadows.
     props.mesh.castShadow = q.dynamicShadows === "all";
     rain.enabled = q.level !== "low";
+    lights.setPoolSize(q.pointLights);
     renderer.shadowMap.needsUpdate = true;
   };
   return views;

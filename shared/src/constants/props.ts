@@ -40,6 +40,12 @@ export const TIPPING = {
   /** Global scales on the physically derived responses. */
   accelScale: 0.08,
   landingScale: 0.05,
+  /**
+   * Milestone 8: the landing kick is driven by at most this fall speed (m/s), about a
+   * 1.2 m drop (the M3–M7 prop jump). Props now jump ~2 m (head-jump), and a landing
+   * from there shouldn't snap the copy over harder than a normal hop did.
+   */
+  maxLandingFall: 7.0,
   takeoffScale: 0.12,
   /** In the air there is no ground to push the prop upright, only a little. */
   airStiffnessFactor: 0.3,

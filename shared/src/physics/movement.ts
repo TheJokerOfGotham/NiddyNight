@@ -141,7 +141,7 @@ export function stepMovement(
   state.grounded = groundedNow;
 
   if (params.tip) {
-    stepTip(state, params.tip, state.vx - vx0, state.vz - vz0, jumped ? { vx: vx0, vz: vz0 } : null, !grounded0 && groundedNow ? fallSpeed : 0, dt);
+    stepTip(state, params.tip, state.vx - vx0, state.vz - vz0, jumped ? { vx: vx0, vz: vz0 } : null, !grounded0 && groundedNow ? Math.min(fallSpeed, TIPPING.maxLandingFall) : 0, dt);
   }
 
   // Quantise to float32 to match how the state is serialised (schema float32).

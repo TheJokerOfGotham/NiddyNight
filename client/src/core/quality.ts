@@ -32,20 +32,38 @@ export interface QualitySettings {
   /** Detail texture layer size (px) and anisotropy. */
   textureSize: number;
   anisotropy: number;
+  /**
+   * Milestone 8: props beyond this distance (m, by size class) are not drawn;
+   * by then they are hidden in fog anyway. The rule only looks at the prop's
+   * type and distance, so an original, a player's copy and a decoy of the same
+   * type at the same spot are always both drawn or both culled.
+   */
+  propDistance: { small: number; medium: number; large: number };
+  /**
+   * Milestone 8: real point lights in the scene (a pool given to the map lights that
+   * can light what's in view, nearest first; see LightView). Each costs on every lit pixel.
+   */
+  pointLights: number;
 }
 
 export const QUALITY_PRESETS: Record<QualityLevel, QualitySettings> = {
   low: {
     level: "low", pixelRatio: 1, shadowMapSize: 1024, dynamicShadows: "none", shadowHz: 0, viewDistance: 0.75,
     heightFog: false, vegetation: 0.45, grassDistance: 28, post: "none", textureSize: 64, anisotropy: 1,
+    propDistance: { small: 45, medium: 58, large: 75 },
+    pointLights: 6,
   },
   medium: {
     level: "medium", pixelRatio: 1.25, shadowMapSize: 2048, dynamicShadows: "none", shadowHz: 0, viewDistance: 1,
     heightFog: true, vegetation: 0.75, grassDistance: 45, post: "grade", textureSize: 128, anisotropy: 4,
+    propDistance: { small: 60, medium: 78, large: 100 },
+    pointLights: 8,
   },
   high: {
     level: "high", pixelRatio: 1.5, shadowMapSize: 2048, dynamicShadows: "all", shadowHz: 15, viewDistance: 1.15,
     heightFog: true, vegetation: 1, grassDistance: 70, post: "bloom", textureSize: 256, anisotropy: 8,
+    propDistance: { small: 70, medium: 90, large: 115 },
+    pointLights: 10,
   },
 };
 

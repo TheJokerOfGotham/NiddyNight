@@ -485,6 +485,10 @@ export class GameSession {
     if (e.kind === "captured" && prison) this.effects.captureClank(prison.lock.point[0], 1.2, prison.lock.point[2]);
     else if (e.kind === "rescued" && prison) this.effects.rescueUnlock(prison.lock.point[0], 1.2, prison.lock.point[2]);
     else if (e.kind === "escape_open") for (const g of R.escapes) this.effects.gateCreak(g.lamp[0], 1.5, g.lamp[2]);
+    else if (e.kind === "escaped" && e.gate !== undefined && R.escapes[e.gate]) {
+      const g = R.escapes[e.gate]!;
+      this.effects.escapeWhoosh(g.lamp[0], 1.2, g.lamp[2]);
+    }
     else if (e.kind === "machine_fail" && e.objective !== undefined) {
       const pt = R.objectives[e.objective]!.point;
       this.effects.machineBang(pt[0], pt[1], pt[2]);
@@ -495,7 +499,10 @@ export class GameSession {
       this.stunUntil = performance.now() + BALANCE.headJump.stunTicks * (1000 / 60);
       this.stunned = e.who ?? "";
     }
-    if (e.kind === "jump_rescue") this.effects.chime(true);
+    if (e.kind === "jump_rescue") {
+      this.effects.chime(true);
+      if (prison) this.effects.rescueUnlock(prison.lock.point[0], 1.2, prison.lock.point[2]);
+    }
     if (e.kind === "scanned" && e.detected) this.effects.chime(false);
     if (e.kind === "decoy_found" && hunter) {
       const c = this.renderer.camera.position;
@@ -724,6 +731,9 @@ export class GameSession {
       live.add(key);
     }
     this.propView.pruneCopies(live);
+    // Distance culling (same rule for originals, copies and decoys).
+    const cam = this.renderer.camera.position;
+    this.propView.updateCulling(cam.x, cam.z, this.env.quality.propDistance);
     this.updateBlobShadows();
   }
 
@@ -1372,6 +1382,8 @@ export class GameSession {
       copies: this.propView.copyList().map((c) => c.key),
       objectives: this.room ? Array.from({ length: this.room.objectives.length }, (_, i) => ({ ...this.room!.objectives.at(i)! })) : [],
       escapeOpen: this.room?.escapeOpen ?? false,
+      layoutSeed: this.room?.layoutSeed ?? 0,
+      propsDrawn: this.propView.shown,
       gate: this.roundView.gate,
       results: this.room ? { winner: this.room.winner, escaped: this.room.escapedCount, captured: this.room.capturedCount, objectives: this.room.objectivesDone, seconds: this.room.roundSeconds } : null,
       phase: this.room?.phase ?? "",

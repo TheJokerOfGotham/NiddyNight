@@ -27,10 +27,12 @@ const cellarAtoC = route("Root cellar: yard stairwell A");
 const PLANS: Array<{ name: string; points: Waypoint[] }> = [
   { name: "farmhouse rooms + attic", points: [...route("Farmhouse: porch"), [-9.0, 11.7], ...route("Farmhouse: hallway stairs")] },
   { name: "barn + hayloft", points: route("Barn:") },
-  { name: "silo yard", points: [[4, -18], [9.5, -18.5], ...route("Silo yard:")] },
-  { name: "cellar A -> kitchen (C)", points: [[-20, -1], [-28.5, -1], [-28.5, 11.2], [-27.5, 11.2, 0], ...cellarAtoC] },
-  { name: "cellar A -> B -> cornfield", points: [[-20, -1], [-28.5, -1], [-28.5, 6], [-30.25, 6], [-30.25, 4.6, 0], [-30.25, -2.2], [-30.25, -5.5, -2.8], ...route("Root cellar: room 1"), ...route("Cornfield:")] },
-  { name: "kitchen (C) -> cellar -> A", points: [[-3, 3], [-5, 6.5, 0], ...[...cellarAtoC].reverse().slice(1)] },
+  // Milestone 8: on through the orchard (its route reversed joins the silo route at the shed).
+  { name: "silo yard -> orchard", points: [[4, -18], [9.5, -18.5], ...route("Silo yard:").slice(0, 5), ...[...route("Orchard")].reverse()] },
+  { name: "cellar A -> kitchen (C) -> A", points: [[-20, -1], [-28.5, -1], [-28.5, 11.2], [-27.5, 11.2, 0], ...cellarAtoC, ...[...cellarAtoC].reverse().slice(1)] },
+  { name: "cellar A -> B -> cornfield", points: [[-20, -1], [-28.5, -1], [-28.5, 6], [-30.25, 6], [-30.25, 4.6, 0], [-30.25, -2.2], [-30.25, -5.5, -2.8], ...route("Root cellar: room 1"), ...route("Cornfield")] },
+  // Milestone 8: south of the barn's pen to the stable, pasture, east gate and machine shed.
+  { name: "pasture + stable", points: [[3, 12], [27, 12], [28, 2], ...route("Pasture")] },
 ];
 
 let failures = 0;

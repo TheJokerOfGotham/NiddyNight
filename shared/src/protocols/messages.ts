@@ -52,6 +52,8 @@ export interface RoundEventMessage {
   detected?: boolean;
   /** thunder: drives the flash pattern and rumble so every client plays the same one. */
   seed?: number;
+  /** escaped: which escape door (index into the map's escapes), for the whoosh at that door. */
+  gate?: number;
   /** Prison index, for captured / rescued. */
   prison?: number;
   /** skill_ok / skill_miss: which check (SkillCheckMessage.id). */

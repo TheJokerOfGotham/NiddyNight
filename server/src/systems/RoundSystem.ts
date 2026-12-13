@@ -283,7 +283,8 @@ export class RoundSystem {
     // Escape, through either open door.
     for (const [id, p] of players) {
       const body = this.bodies.get(id);
-      const inZone = !!body && this.sites.escapes.some((e) => insideRect(e.zone, body.state.x, body.state.z));
+      const gate = body ? this.sites.escapes.findIndex((e) => insideRect(e.zone, body.state.x, body.state.z)) : -1;
+      const inZone = gate >= 0;
       if (!this.escapeOpen || p.decoy || p.role !== "survivor" || p.status !== "active" || !p.alive || !p.connected || !inZone) {
         if (this.escapeHold.has(id)) {
           this.escapeHold.delete(id);
@@ -306,7 +307,7 @@ export class RoundSystem {
         p.action = "";
         p.actionProgress = 0;
         fx.remove(id);
-        fx.event({ kind: "escaped", who: id });
+        fx.event({ kind: "escaped", who: id, gate });
       }
     }
   }

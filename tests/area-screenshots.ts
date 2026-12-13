@@ -33,6 +33,22 @@ const VIEWS: Record<string, readonly [number, number, number, number, number]> =
   "15-cellar-room1": look(-30.25, -1.0, -3.4, -31, -2.2, -8.5),
   "16-cellar-room2-corridor": look(-20.6, -1.0, -6.3, -16.7, -1.6, -2),
   "17-kitchen-cellar-stairs": look(-9.2, 2.2, 7.4, -15.5, -1.0, 8.9),
+  // Milestone 8 areas.
+  "18-m8-whole-map": look(18, 46, 40, 18, 0, -30),
+  "19-m8-north-corn-pump": look(-21, 1.8, -65, -27, 1.0, -65),
+  "20-m8-north-corn-aerial": look(-26, 26, -40, -26, 0, -66),
+  "21-m8-orchard-lane": look(20, 1.8, -50, 20, 1.4, -82),
+  "22-m8-press-shed": look(9, 2.0, -55, 9.5, 1.2, -65),
+  "23-m8-orchard-pen-hut": look(23.5, 2.4, -70, 37, 1.0, -77),
+  "24-m8-north-gate": look(20, 2.0, -76, 20, 1.8, -84),
+  "25-m8-stable-exterior": look(42, 3.0, 4, 60, 3.0, 0),
+  "26-m8-stable-interior": look(53.5, 2.0, 0.6, 68, 1.6, -4),
+  "27-m8-stable-loft": look(65, 4.6, 1.5, 68, 2.6, -6),
+  "28-m8-machine-shed": look(66.5, 2.2, -40, 66.5, 1.2, -50),
+  "29-m8-pasture-coop-tower": look(60, 4, 20, 80, 3, -20),
+  "30-m8-pasture-pen": look(58, 2.2, 18, 64, 1.0, 13),
+  "31-m8-east-gate": look(78, 2.2, -30, 88, 1.8, -30),
+  "32-m8-west-pen": look(-36, 2.2, 8, -42, 1.0, 4),
 };
 
 const browser = await chromium.launch({ headless: true, args: BROWSER_ARGS });
@@ -56,7 +72,7 @@ for (const [name, v] of Object.entries(VIEWS)) {
   await page.screenshot({ path: `${OUT}/${name}.png` });
   console.log(`${name} captured (${Date.now() - ts} ms)`);
 }
-writeFileSync(`${OUT}/render-stats.json`, JSON.stringify(stats, null, 2));
+if (!only) writeFileSync(`${OUT}/render-stats.json`, JSON.stringify(stats, null, 2));
 for (const [k, v] of Object.entries(stats)) {
   const s = v as { calls: number; triangles: number };
   console.log(`${k.padEnd(28)} draw calls ${String(s.calls).padStart(3)}  triangles ${s.triangles}`);

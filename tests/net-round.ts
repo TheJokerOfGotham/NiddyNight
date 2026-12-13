@@ -483,7 +483,7 @@ try {
     check("transforming into a moved prop: the copy starts exactly at its new pose", r.ok && Math.hypot(s.server.x - target.p.x, s.server.z - target.p.z) < 0.05, `prop #${target.i} ${FARM_MAP.props[target.i]!.type}, ${r.ok ? "ok" : JSON.stringify(r)}`);
     for (const q of b) await q.room.leave(true);
     // Without the hook, each round picks its own seed.
-    const c = await room(URL, 3);
+    const c = await room(URL, 4);
     await startRound(c);
     const s1 = await waitFor(() => c[0]!.room.state.layoutSeed !== 0, 3000) ? c[0]!.room.state.layoutSeed : 0;
     check("without a fixed seed each match gets a random one", s1 !== 0, `seed ${s1}`);

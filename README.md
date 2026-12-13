@@ -2,27 +2,34 @@
 
 Browser-based asymmetric multiplayer horror game (4–6 players, first-person, stylised low-poly).
 
-**Current state: Milestone 7, visual overhaul and multiplayer polish** (on top of Milestone 6's abilities, doors, lights, distractions and anti-camping, and Milestone 5's complete round). Players create a private room, share a
-5-character code and join (up to 6). The setting is a night-time farm: farmhouse (living room,
-kitchen, two bedrooms, bathroom, attic), barn with hayloft, corn maze, silo yard and an
-underground root cellar with three exits.
+**Current state: Milestone 8, gameplay and content expansion** (on top of Milestone 7's visual
+overhaul, Milestone 6's abilities, doors, lights and distractions, and Milestone 5's complete
+round). Players create a private room, share a 5-character code and join (up to 6). The setting
+is a night-time farm of about 138 × 108 m: farmhouse (living room, kitchen, two bedrooms,
+bathroom, attic), barn with hayloft, a two-part corn maze, silo yard, an underground root cellar
+with three exits, an orchard with a cider-press shed, and an east pasture with a stable, a
+machine shed, a coop and a water tower.
 
 Everyone warms up in the lobby; when at least four players are ready, a round starts with one
 **hunter** and 3–5 **survivors**:
 
 - **Survivors** get a 20 s head start to hide while the hunter is blindfolded. They disguise
-  themselves as copies of any of the farm's 54 props (third-person camera; the original stays put
-  as a decoy) and must work **3 of the 4 objectives** (fuse box, barn generator, grain auger,
-  cellar pump) to open the **east gate**, then escape through it.
+  themselves as copies of any of the farm's 119 props of 30 types (third-person camera; the
+  original stays put as a decoy). The props are rearranged by a fresh seed every match. Survivors
+  must repair **5 of the 7 machines**, passing **skill checks** on the way (press E when the
+  needle crosses the window), to open **both escape doors** (north gate and east gate), then
+  escape through either one.
 - **The hunter** searches in first person and clubs suspicious objects. Three hits **down** a
   survivor (the copy stays where it fell); holding **E** next to it **captures** them into the
-  barn cage. A teammate can **rescue** them at the cage lock. A second capture is permanent.
+  **nearest of four prisons**. A teammate can **rescue** them at that prison's lock, or land on
+  the hunter's head as a prop (**head-jump**): that stuns the hunter for 7 s and frees the
+  longest-held captive. A second capture is permanent.
 - **Survivors win** if at least one escapes. **The hunter wins** if every survivor is captured or
   out, or the 9-minute timer runs out first. A results screen follows, then the lobby.
 - **Abilities (Milestone 6):** the hunter has **Prop Scan** (Q) and **Ground Slam** (F);
   disguised survivors can drop a **Decoy** (Q) and **Burst** (F). Five doors open and close, three
   switches darken parts of the farm, and survivors can rig a bell, the barn tractor or a crate
-  stack as distractions. Camping the cage or the open gate has consequences. Thunder rolls, lights
+  stack as distractions. Thunder rolls, lights
   flicker, generators hum. The design and its reasoning: [docs/milestone-6-plan.md](docs/milestone-6-plan.md).
 - **Milestone 7:** per-client filtered network state (a client only receives what its player may
   know), surface detail and weathering, height fog, sky, rain, Low / Medium / High graphics,
@@ -31,6 +38,11 @@ Everyone warms up in the lobby; when at least four players are ready, a round st
   [docs/milestone-7-plan.md](docs/milestone-7-plan.md); network audit:
   [docs/milestone-7-network-security.md](docs/milestone-7-network-security.md); asset licensing:
   [docs/ASSETS.md](docs/ASSETS.md).
+- **Milestone 8:** seven machines with skill checks, two escape doors, four prisons, the
+  head-jump rescue, about twice the map, 30 prop types placed by a seeded generator, distance
+  culling for props, and the matching sounds. Anti-camping (M6) is removed: the head-jump and the
+  spread-out prisons replace it. Plan, phase reports and measurements:
+  [docs/gameplay-expansion-plan.md](docs/gameplay-expansion-plan.md).
 
 Everything is server-authoritative, with client-side prediction and interpolated remote players.
 
@@ -85,12 +97,13 @@ LAN can open `http://<your-LAN-IP>:5173` and connect automatically.
 | Click / **Play** | Capture mouse (Pointer Lock) |
 | W A S D | Move |
 | Mouse | Look |
-| Space | Jump (hold to re-jump on landing). As a prop: about as high as a person, tipping as it takes off and lands |
+| Space | Jump (hold to re-jump on landing). As a prop: about 2 m, high enough to land on the hunter's head (head-jump), tipping as it takes off and lands |
 | Shift | Sprint (humans and the hunter; props can't sprint) |
 | Enter | Lobby: ready / not ready |
 | Left click | **Survivor** (and everyone in the lobby): become a copy of the prop under the crosshair (crosshair turns **yellow** over one you can copy, **red** over one someone is already copying, or over their copy); clicking another prop while transformed switches. **Hunter:** swing the club. **Spectating:** watch the next player |
 | R | Return to normal form (the copy disappears, you stand where it was) |
-| E (hold) | **Survivor:** work an objective, or rescue at the barn cage lock (works while disguised). **Hunter:** capture a downed survivor |
+| E (hold) | **Survivor:** work a machine, or rescue at a prison lock (works while disguised). **Hunter:** capture a downed survivor |
+| E (press, during a skill check) | Stop the needle: inside the window is a success, anywhere else a miss (the machine bangs) |
 | E (press) | Open / close a door, flip a light switch; **survivor:** rig a distraction (it goes off 3 s later). A hold-E channel nearby always wins |
 | Q | **Hunter:** Prop Scan. **Survivor (disguised):** drop a decoy |
 | F | **Hunter:** Ground Slam. **Survivor (disguised):** burst |
@@ -101,8 +114,23 @@ LAN can open `http://<your-LAN-IP>:5173` and connect automatically.
 ## The farm
 
 ```
-            north (-Z)
-   ┌──────────────────────────────────────────────────┐ z=-52
+                     north (-Z)                       z=-84
+   ┌──────────────────────┬────────────────────────┬────────────────────────┐
+   │ NORTH CORNFIELD      │ ORCHARD                │ EAST PASTURE           │
+   │ x -46..-6            │ x -4..42               │ x 44..88, z -84..24    │
+   │ irrigation pump (M)  │ cider press shed (M)   │ machine shed (M)       │
+   │                      │ pickers' hut · pen (P) │ water tower            │
+   │          north gate (E) at x 20 on the north fence                    │
+   ├──────────────────────┴────────────────────────┤ STABLE x 52..70        │
+   │  (original farm, below)                       │ stalls · loft          │
+   │                                               │ coop · pen (P)         │
+   │                                               │ east gate (E) x 88,    │
+   │                                               │ z -30                  │
+   └───────────────────────────────────────────────┴────────────────────────┘ z=24
+   (M) machine  (P) prison  (E) escape door; west pen (P) at x -42, barn cage (P) in the barn
+
+   Original farm (M1–M7):
+   ┌──────────────────────────────────────────────────┐ z=-48
    │  CORNFIELD (maze)            SILO YARD            │
    │  x -46..-6, z -48..-16       x 16..42, z -46..-22 │
    │  2 clearings, 5 exits        2 silos, shed, tank,  │
@@ -132,6 +160,17 @@ LAN can open `http://<your-LAN-IP>:5173` and connect automatically.
 - **Root cellar:** two storage rooms and corridors 2.4 m high, three ways in or out: stairwell A
   (yard, west of the house), stairwell B (into the corn maze) and stairs up through the kitchen
   floor. There are no dead ends: yard → A → cellar → kitchen → house → yard is a loop.
+- **North cornfield (Milestone 8):** 16 more rows of maze (x −46..−6, z −80..−48), joined to the
+  old field through gaps in its north edge. The middle clearing holds the irrigation pump.
+- **Orchard (Milestone 8):** rows of fruit trees with solid trunks, a central lane (x 16.5–23.5)
+  running to the north gate, the cider-press shed (a machine, with a lantern and a light switch),
+  the pickers' hut and the orchard pen (a prison).
+- **East pasture (Milestone 8):** the stable (doors west, east and south; stalls; a loft up a
+  staircase; a light switch), the machine shed with the fuel pump, a chicken coop, the water
+  tower, paddock fences, a log pile, the pasture pen (a prison) and the east gate.
+- **Machines (7):** fuse box (kitchen), generator (barn), auger controls (silo yard), pump valve
+  (cellar), irrigation pump (north corn), cider press (orchard), fuel pump (machine shed).
+- **Prisons (4):** barn cage, west pen, orchard pen, pasture pen.
 
 ## Architecture
 
@@ -183,15 +222,27 @@ shared/src/map/farm/*.ts ──► FARM_MAP (shapes, lights, decor)
 
 `shared/src/props/` separates prop **types** from prop **instances**.
 
-- **Types** (`catalog.ts`, 15 of them): each `PropType` has an id, display name, geometry
+- **Types** (`catalog.ts`, 30 of them; 15 added in Milestone 8): each `PropType` has an id, display name, geometry
   reference (a furniture kit from `shared/src/map/furniture.ts`, the same kits the static
   scenery uses), scale, material configuration (the map's flat-shaded vertex-colour Lambert
   material), size class, collision cylinder, movement tuning, rotation constraint (upright, yaw
   only) and transformation eligibility. The collision cylinder is *derived* from the geometry,
   so the visible object always fits inside it (`npm run test:map` checks this).
-- **Instances** (`shared/src/map/farm/props.ts`, 54 of them): `{ id, type, pos, yaw }`. The id is
+- **Instances** (`shared/src/map/farm/props.ts`, 119 of them): `{ id, type, pos, yaw }`. The id is
   unique and is also the index into the room's networked `props` array. Several instances
   replaced static furniture that stood in the same spot (kitchen and attic chairs, loose barrels).
+  Each instance also has a **placement slot** (anchors, jitter radius, yaw range, optional zone).
+- **Seeded placement (Milestone 8, `shared/src/props/placement.ts`):** at every round start the
+  server draws a seed and rearranges the props with a deterministic PRNG. Each candidate pose
+  must stand on a floor (5 support points within 6 cm), overlap no static collider or other
+  prop, and stay clear of machines, prison locks, escape zones, door swings, switches, devices,
+  spawns, stairs and doorways, and the walking routes. A prop that finds no valid pose keeps its
+  authored one, which is checked to be always valid. Poses are quantised (1 cm, 0.01 rad) and
+  sent in `state.props` with `state.layoutSeed`, so every client builds the same arrangement.
+  Typically about 80% of props move each match, in about 3 ms of server time.
+- **New types (Milestone 8):** rocking chair, oil lantern, paint can, milk churn, toolbox, anvil,
+  saw horse, keg, pumpkin, apple basket, jerry can, log stump, gas cylinder, wooden bench, feed
+  trough. All procedural, built from the same furniture kits and material.
 
 | Area | Props |
 |---|---|
@@ -207,7 +258,8 @@ shared/src/map/farm/*.ts ──► FARM_MAP (shapes, lights, decor)
 | Large | hay bale, tyre, wheelbarrow | 2.8 m/s, sluggish | 0.59–0.78 m |
 
 Survivors in human form walk at 4.5 m/s and sprint at 7.5; the hunter walks at 4.9 and sprints at
-6.4. Jump heights: human 1.06 m; small props 1.2 m, medium 1.1 m, large 0.95 m. Large props are too wide for the farmhouse's 1.2 m doors; small props fit
+6.4. Jump heights: human 1.06 m; since Milestone 8 props jump high enough to clear a 1.8 m
+hunter's head (small 2.22 m, medium 2.11 m, large 1.99 m). Large props are too wide for the farmhouse's 1.2 m doors; small props fit
 under the kitchen table, where a human can't go.
 
 ### Transformation lifecycle: copies
@@ -340,20 +392,30 @@ upright, so tipping never changes movement or collision.
 
 ### Objectives
 
-- Four stations, each a small physical box with a lamp: **fuse box** (farmhouse kitchen wall),
-  **generator** (barn), **auger controls** (silo yard), **pump valve** (root cellar). Three are
-  required (`BALANCE.objectives.required`); the fourth gives survivors a choice.
-- **Hold E** at a station for 15 s of work in total. The server checks every tick that the player
+- Seven machines, each a small physical box with a lamp: **fuse box** (farmhouse kitchen wall),
+  **generator** (barn), **auger controls** (silo yard), **pump valve** (root cellar), and since
+  Milestone 8 the **irrigation pump** (north corn), **cider press** (orchard) and **fuel pump**
+  (machine shed). Five are required (`BALANCE.objectives.required`); the other two give
+  survivors a choice (all 21 five-of-seven combinations are tested).
+- **Hold E** at a machine for 14 s of work in total. The server checks every tick that the player
   is an active survivor within 1.7 m of the station's standing spot, on the same floor, with line
   of sight from the eye to the panel. It works the same in human form and disguised.
 - **Interruptions:** moving more than 0.35 m, taking damage, being downed, leaving range or
   releasing E stops the work. After an interruption E must be released and pressed again.
   Progress is kept; work resumes where it stopped.
-- **No simultaneous completion:** one worker per station. A second survivor holding E there gets
-  nothing until the first stops.
+- **Two workers:** up to two survivors can work one machine; together each adds 0.8× (1.6× in
+  total). A third gets nothing.
+- **Skill checks (Milestone 8):** every 4 s of work (±1 s), a check appears: a needle sweeps an
+  arc in 1.1 s and the survivor presses **E** while it is inside the marked window. The needle's
+  position is defined on the input-frame timeline, and the server judges the frame that carries
+  the first fresh press of E, so latency doesn't change the outcome. A hit adds 4% of the
+  machine; a miss (wrong moment, or no press) costs 10%, makes the machine **bang** (heard by
+  everyone, at the machine, never naming who) and marks it on the hunter's HUD for 6 s. Each
+  machine already repaired shrinks the window by 6% and speeds the needle by 5%. Releasing E or
+  moving mid-check cancels the check without penalty. The check is sent only to its survivor.
 - **Risk:** a station being worked flashes its lamp amber and throws sparks with a quiet rattle,
   for everyone, the hunter included. Done stations turn green.
-- When the third is done, the **east gate swings open** and survivors are told.
+- When the fifth is done, **both escape doors swing open** and everyone is told.
 
 ### Downed, capture and rescue
 
@@ -362,19 +424,36 @@ upright, so tipping never changes movement or collision.
   get a "X is down!" feed message; the hunter gets nothing extra. A downed survivor nobody
   captures gets up after 30 s with 25 health.
 - **Capture:** the hunter holds E within 2.2 m of a downed survivor (line of sight required) for
-  2 s. Moving away or the target changing cancels it. The survivor is moved to the **barn cage**
-  in human form, and their copy is removed. A survivor captured for the **second** time is out
+  2 s. Moving away or the target changing cancels it. The survivor is moved to the **nearest of the
+  four prisons** (barn cage, west pen, orchard pen, pasture pen; overflow goes to the next nearest
+  with room) in human form, and their copy is removed. A survivor captured for the **second** time is out
   for the round (`BALANCE.capture.maxCaptures`). Someone left caged for 90 s is also out.
-- **Rescue:** a survivor holds E at the cage lock (outside the cage, barn ground floor) for 5 s.
-  Interrupted by movement, damage or leaving. The longest-caged survivor is released just
-  outside the cage with 50 health and 4 s of protection from hits.
-- The cage lamp flashes red while anyone is caged, and survivors' guidance mentions it.
+- **Rescue:** a survivor holds E at a prison's lock (outside it) for 5 s. Interrupted by
+  movement, damage or leaving. The longest-held survivor in that prison is released just outside
+  it with 50 health and 4 s of protection from hits.
+- A prison's lamp flashes red while anyone is held there, and survivors' guidance points to it.
+
+### Head-jump rescue (Milestone 8)
+
+- A **disguised survivor landing on the hunter's head** (the prop's base passing down through the
+  hunter's crown at ≥ 1 m/s with enough horizontal overlap) **stuns the hunter for exactly 7 s**
+  (420 ticks): no moving, jumping, sprinting, swinging, abilities or interacting, and any capture
+  in progress is cancelled. It also **frees the longest-held captive**, in whichever prison.
+  The jumper bounces off.
+- **Limits:** one trigger per landing; the hunter is immune for 15 s after a stun ends (no
+  stun-lock); each survivor can do it once every 40 s. With nobody captured, or the hunter
+  immune or already stunned, it's only a **bonk** (a sound, nothing else).
+- **Feedback:** everyone hears the impact at the hunter's head and sees stars; the hunter gets a
+  "Stunned" HUD with a countdown; the freed survivor's prison plays the unlock.
+- Movement masking lives in the shared `stepMovement` (`MoveState.stun`), so the hunter's own
+  prediction freezes with the server and shows no corrections.
 
 ### Escape
 
-- The gate opens only after 3 objectives. Standing in the escape zone (the gateway in the east
-  fence) for 3 s escapes; leaving the zone resets that timer. Standing there while the gate is
-  closed does nothing.
+- Two escape doors, the **north gate** (north fence, end of the orchard lane) and the **east
+  gate** (east fence of the pasture), open together after 5 machines. Standing in either door's
+  escape zone for 3 s escapes; leaving the zone restarts that timer. Standing there while the
+  doors are closed does nothing. An escape plays a whoosh at that door.
 - An escaped survivor is out of play and spectates. The round continues while anyone is still in
   play, so the rest can still escape (or be caught).
 
@@ -470,27 +549,17 @@ Defined in `shared/src/map/farm/interactives.ts`; server-authoritative (`Interac
     says who rigged it.
   - Limits: 45 s per device, 20 s per survivor, 4 uses per device per round.
 
-### Anti-camping
+### No anti-camping (removed in Milestone 8)
 
-`CampingSystem` keeps two watch meters on the server:
+Milestone 6's `CampingSystem` (watch meters at the cage and the gate, faster rescue and escape
+when "guarded") is gone. Survivors answer a camping hunter differently now:
 
-| Site | Counts while | Radius | Full after | When full ("guarded") |
-|---|---|---|---|---|
-| Barn cage | someone is caged | 9 m | 15 s | survivors are alerted; rescue takes half as long (2.5 s); the cage timeout pauses |
-| Escape gate | the gate is open | 12 m | 20 s | survivors are alerted; escaping takes half as long (1.5 s); the hunter's scan stops recharging |
-
-- **Hysteresis:** meters drain at half speed when the hunter leaves, and "guarded" ends below
-  40%, so it doesn't flicker on and off.
-- **Hunter feedback:** the hunter sees their own meter ("Lingering at the cage…" / "Guarding the
-  cage: survivors know, and get an edge").
-- **Why it's balanced:**
-  - The hunter can still defend. Rescue is still a channel that any hit interrupts (swings every
-    0.75 s). Escape still needs 1.5 s in the zone, and a swing or slam knocks a prop out of it,
-    which restarts the timer.
-  - Nothing is free or guaranteed: no automatic rescue, no teleport, no safe zone.
-  - What camping costs is information (survivors learn where the hunter is) and tempo (shorter
-    rescue/escape windows, no scans).
-  - The distractions give survivors a way to pull an unsure hunter elsewhere.
+- **Four prisons** spread over the map, so one hunter can't watch every captive.
+- **The head-jump:** a survivor can stun a waiting hunter and free a captive without going
+  near the lock.
+- **Two escape doors** about 90 m apart.
+- A hunter standing at a prison gets no meter, no warning and no penalty; the chaos suite and
+  the browser suite check that nothing triggers.
 
 ### Atmosphere and audio
 
@@ -622,6 +691,8 @@ overrides it; the default is Medium):
 | Vegetation | 45% (grass to 28 m) | 75% (45 m) | 100% (70 m) |
 | Post-processing | none | grade + vignette | bloom + grade + vignette |
 | Detail textures | 64 px | 128 px, 4× aniso | 256 px, 8× aniso |
+| Point lights (pool, M8) | 6 | 8 | 10 |
+| Prop draw distance small / medium / large (M8) | 45 / 58 / 75 m | 60 / 78 / 100 m | 70 / 90 / 115 m |
 
 Measured with `npm run test:perf-m7` (1920×1080, Intel Alder Lake integrated graphics). Average
 frame cost (CPU+GPU, the same method as below) in the heaviest scene:
@@ -629,6 +700,23 @@ Low **7.3 ms**, Medium **9.6 ms**, High **11.7 ms**, within the Milestone 7 budg
 Full tables, percentiles, draw calls and the comparison with Milestone 6:
 `test-artifacts/m7/perf/` and the Phase 6 report in
 [docs/milestone-7-plan.md](docs/milestone-7-plan.md).
+
+**Milestone 8.** The map roughly doubled (14 point lights, two corn fields, 119 props), which at
+first put the 6-player round at 12.4 ms on Low. Three changes brought it back:
+
+- **Point-light pool:** 6 / 8 / 10 real point lights (Low / Medium / High) are assigned before
+  every render to the map lights whose range reaches the view, nearest first. A light's range
+  ends at its `distance`, so a light that can't reach the view changes no pixel, and the last
+  slot fades so swaps happen at zero intensity. The count never changes in play (no recompiles).
+- **Corn in 8 culled chunks** (nothing thinned; corn is cover).
+- **Prop distance culling** by size class, the same rule for originals, copies and decoys.
+
+Measured the same way (1920×1080): heaviest-scene average Low **7.7 ms**, Medium **10.2–10.8 ms**,
+High **12.9–13.2 ms**, inside the budgets; the p95 is within budget in two of three runs and
+0.1 ms over in the third. Details, 1280×720 and 2560×1440, and the comparison with Milestone 7:
+`test-artifacts/m8/perf/` and the Phase 6 report in
+[docs/gameplay-expansion-plan.md](docs/gameplay-expansion-plan.md). The server computes each
+match's prop layout during the countdown in ≤ 1 ms slices, so round start doesn't hitch.
 
 The rest of this section describes the Milestone 4 baseline.
 
@@ -696,27 +784,29 @@ needs real rendering or input.
 
 | Command | Needs | Layer | What it checks |
 |---|---|---|---|
-| `npm test` | nothing | unit | Runs the six offline suites below |
+| `npm test` | nothing | unit | Runs the eight offline suites below |
 | `npm run test:physics` | nothing | unit | Movement mechanics on a small fixture level, for humans and every prop size: landing, jump height, sprint, a 17° ramp, a jumpable fence, prop jump heights, prop turn rates, **tipping** (bounded tilt and rate, settles exactly upright, no wobble when walking steadily, impacts, small > medium > large, humans never tip), determinism |
 | `npm run test:match` | nothing | unit | Match rules (start needs 4 ready players, countdown/cancel, exactly one hunter, fair rotation over 12 rounds, fixed roles, spectators, end conditions, back to lobby) and combat rules in the real farm (valid hit, damage, knockback and tip, cooldown incl. same-tick swings, survivors can't attack, inactive match, range, cone, walls, ordinary props, human-form survivors, health floor and downing, downed/protected survivors can't be hit), round phases (head start, hunter held, timer, time-up, results and their numbers, every win condition) |
-| `npm run test:round` | nothing | unit | Round rules in the real farm: objectives (range, floor, line of sight, persistent progress, interruption by movement / damage / leaving / release, one worker per station, gate after 3), downing (frozen, recovery), capture (range, LOS, interruptions, cage slot, second capture permanent, cage timeout), rescue (interruptions, longest-caged first, health, protection), escape (closed gate, hold time, leaving the zone), disconnects while working / downed / captured / channelling |
-| `npm run test:chaos` | nothing | unit | Milestone 6 in the real farm physics: **scan** (only active disguised survivors in range; not ordinary props, decoys, human-form, downed or far ones; quarters relative to facing; result shape; cooldown; roles; phase; mid-slam), **slam** (held during wind-up, recovery, cooldown, air, radius, knockback and tip, damage floor, walls shield, protection, human form, evadable by a large prop 3.2 m out, decoys hit), **decoys** (disguise needed, placement beside you, no overlap, rests on the ground, cooldown, limits, expiry, allowance reset, keep-out at objectives / door swings / escape zone, a swing hits it like a player, three hits down it silently, capture reveals it, never escapes), **burst** (per size: capped speed, distance vs walking; facing; cooldown kept across transforms; walls; air; human form; input rules), **doors** (toggle, blocks movement, cooldown, reopen, anti-trap, range, both sides, reset), **lights** (toggle, groups independent, cooldown, auto-restore with flicker, switch back on, event flicker, groups near a spot), **distractions** (hunter can't, delay, never names who, cooldowns, use limit), **anti-camping** (meters fill / drain / hysteresis, gate needs to be open, faster rescue, hunter can still interrupt it, cage timeout paused, faster escape, never guaranteed) |
+| `npm run test:round` | nothing | unit | Round rules in the real farm: objectives (range, floor, line of sight, persistent progress, interruption by movement / damage / leaving / release, two workers per machine, all 7 machines and all 21 five-of-seven combinations, both doors after 5), **skill checks** (start, success, miss, no press, mashing, frame-exact timing, interruptions, two workers, difficulty), **prisons** (nearest, overflow, rescue at each, simultaneous captures, timeouts), downing (frozen, recovery), capture (range, LOS, interruptions, cage slot, second capture permanent, cage timeout), rescue (interruptions, longest-caged first, health, protection), escape (closed gate, hold time, leaving the zone), disconnects while working / downed / captured / channelling |
+| `npm run test:headjump` | nothing | unit | Milestone 8 head-jump in the real farm physics: a landing on the crown stuns for exactly 420 ticks, movement / attack / abilities / interact masked, capture interrupted, the longest-held captive freed; misses (beside, sliding off, too slow, from below); one trigger per landing; immunity; per-survivor cooldown; nobody captured gives only a bonk; two jumpers at once; human-form survivors can't |
+| `npm run test:placement` | nothing | unit | Milestone 8 seeded placement over hundreds of seeds: deterministic, every prop supported and overlap-free, machines, prison locks, escape zones, door swings, switches, spawns, keep-outs and walking routes clear, fallbacks valid, quantised poses; time per layout |
+| `npm run test:chaos` | nothing | unit | Milestone 6 in the real farm physics: **scan** (only active disguised survivors in range; not ordinary props, decoys, human-form, downed or far ones; quarters relative to facing; result shape; cooldown; roles; phase; mid-slam), **slam** (held during wind-up, recovery, cooldown, air, radius, knockback and tip, damage floor, walls shield, protection, human form, evadable by a large prop 3.2 m out, decoys hit), **decoys** (disguise needed, placement beside you, no overlap, rests on the ground, cooldown, limits, expiry, allowance reset, keep-out at objectives / door swings / escape zone, a swing hits it like a player, three hits down it silently, capture reveals it, never escapes), **burst** (per size: capped speed, distance vs walking; facing; cooldown kept across transforms; walls; air; human form; input rules), **doors** (toggle, blocks movement, cooldown, reopen, anti-trap, range, both sides, reset), **lights** (toggle, groups independent, cooldown, auto-restore with flicker, switch back on, event flicker, groups near a spot), **distractions** (hunter can't, delay, never names who, cooldowns, use limit), **no anti-camping** (Milestone 8: a hunter waiting at a prison or door changes nothing) |
 | `npm run test:props` | nothing | unit | Prop catalogue and forms; server prop rules: valid/invalid/out-of-range/obstructed/occupied targets, the copy begins at the original and can walk out of it while the original still blocks others, simultaneous claims, repeated clicks, cooldown, switching from third person; return to normal (copy gone, nearest spot that fits, no space, mid-jump); originals never move; leaving; third-person camera in the open and against a wall; prop movement by size, doors, under-table gaps, walls, stairs, determinism |
-| `npm run test:map` | nothing | unit | Farm map: collision/visual parity (20k rays), spawns, match spawns (clear, grounded, hunter far from survivors), a bot walking every area with props in place, blocking; prop placement: on a surface, no overlaps, visuals inside the collider, spread over every area |
+| `npm run test:map` | nothing | unit | Farm map: collision/visual parity (20k rays), spawns, match spawns (clear, grounded, hunter far from survivors), a bot walking every area (including the north corn, orchard and pasture) with props in place, blocking; prop placement: on a surface, no overlaps, visuals inside the collider, spread over every area; the routes walked again with 5 seeded layouts |
 | `npm run test:net` | server | integration | Room codes, 6-player cap, input validation, rate limiting, leaving and abrupt disconnects |
 | `npm run test:net-props` | server | integration | Prop transformation over the real protocol with 6 clients: simultaneous requests, repeated clicks, invalid/occupied/obstructed targets, state and ownership identical on every client, the copy begins at the original and the original never moves, copy movement sync and walls, return to normal, consented leave, drop + automatic reconnection, drop without return. Also starts its own server with 100 ms simulated latency: movement **and tipping** stay identical to the server's |
 | `npm run test:net-match` | nothing (starts its own server) | integration | A whole match with 6 clients: 3 ready can't start, all ready → countdown → head start (hunter held) → active, exactly one hunter and identical roles on every client, role spawns, the hunter can't transform, survivors can't attack, the hunter crosses the farm, a hit's damage/knockback/events reach the right clients, spammed swings vs. cooldown, an ordinary prop hit reveals nothing, out of range, downing for everyone, survivor and hunter disconnects, back to the lobby and a new round |
-| `npm run test:net-round` | nothing (starts its own servers) | integration | Full rounds with real clients and short test timings: a 6-player round from lobby to results (head start, closed-gate escape refused, interrupted and contested objectives, gate opening, down → capture → reconnect in the cage → rescue → protection, four escapes, a permanent second capture, survivors' win, identical results everywhere, full reset to the lobby); disconnects in countdown, head start (hunter), active (while working, downed, captured; the last survivor) and results; reconnection while downed and captured; the core flow with 80 ms latency and 5% lost inputs; hunter wins by capturing everyone and by time running out |
-| `npm run test:net-chaos` | nothing (starts its own servers) | integration | Milestone 6 with six real clients: scan (result only to the hunter with just `{count, quadrants}`, personal warnings, cooldown), slam (the hunter's client predicts the lock, knockback and damage seen by all, range), burst (prediction agreement), decoys (synced as type + pose with no owner field, a hit is the same broadcast as any hit, no `hurt` to anyone, refusals to the requester only), doors (sync, blocked movement predicted without corrections, anti-trap), lights, the bell (rigger told, everyone gets the firing), capture and cage camping (alerts to survivors only, the meter to the hunter only, faster rescue), thunder (same events for all), reconnects mid-burst and with a decoy out, the owner leaving removes their decoy, **leak checks** over every message each client received, the round ending with effects in flight; then everything again with 80 ms latency and 5% input loss |
+| `npm run test:net-round` | nothing (starts its own servers) | integration | Full rounds with real clients and short test timings: a 6-player round from lobby to results (head start, closed-gate escape refused, interrupted and contested objectives, gate opening, down → capture → reconnect in the cage → rescue → protection, four escapes, a permanent second capture, survivors' win, identical results everywhere, full reset to the lobby); disconnects in countdown, head start (hunter), active (while working, downed, captured; the last survivor) and results; reconnection while downed and captured; the core flow with 80 ms latency and 5% lost inputs; hunter wins by capturing everyone and by time running out. Milestone 8: five of seven machines, skill checks over the wire (miss, mashing, co-workers; check messages only to their survivor), prisons, the head-jump with real clients, and seeded layouts identical on every client |
+| `npm run test:net-chaos` | nothing (starts its own servers) | integration | Milestone 6 with six real clients: scan (result only to the hunter with just `{count, quadrants}`, personal warnings, cooldown), slam (the hunter's client predicts the lock, knockback and damage seen by all, range), burst (prediction agreement), decoys (synced as type + pose with no owner field, a hit is the same broadcast as any hit, no `hurt` to anyone, refusals to the requester only), doors (sync, blocked movement predicted without corrections, anti-trap), lights, the bell (rigger told, everyone gets the firing), capture, then a hunter waiting at the prison (Milestone 8: no alerts, no meter) and the rescue, thunder (same events for all), reconnects mid-burst and with a decoy out, the owner leaving removes their decoy, **leak checks** over every message each client received, the round ending with effects in flight; then everything again with 80 ms latency and 5% input loss |
 | `npm run test:explore` | server | integration | 6 networked bots exploring different areas at the same time (props are solid obstacles); floor checkpoints verified against the server |
 | `npm run test:browser` | server + client | end to end | Lobby, keyboard movement, remote rendering and smoothness, sprint, jump seen by others, capacity message, tab close, Leave button |
 | `npm run test:browser-props` | server (TEST_HOOKS=1) + client | end to end | Crosshair white/yellow/red, click to transform, the copy starting on its original with **no z-fighting** (0 pixels differ), third-person camera and smooth transitions, capsule and label hidden, exactly one copy with the original's geometry, remote copy motion, **tipping scenarios for a small, medium and large prop** (bounded, smooth frame to frame, upright after landing, the same angle for the player and an observer, screenshots), R removes the copy, browser/server collision fingerprint |
 | `npm run test:browser-match` | server (TEST_HOOKS=1) + client | end to end | **A full six-player round in the browser:** hunter and survivor pages + 4 bots, short timings. Lobby HUD and the real Enter key, countdown, head start (hide banner, hunter blindfolded and held), timer strip and hunter counts, guidance arrow, holding the real E key at the fuse box (work bar, busy lamp seen by the hunter), the gate opening, disguise, the M4 combat checks (ordinary vs disguised drum, effects, damage, knockback, hunter HUD reveals nothing), downed (frozen, copy stays), capture with the hunter holding E, the cage, a bot's rescue (50 health), escape, results on both screens, back to the lobby; screenshots in `test-artifacts/m5/` |
-| `npm run test:browser-chaos` | server (TEST_HOOKS=1) + client | end to end | Milestone 6 in a six-player browser round (hunter and survivor pages + 4 bots, real Q / F / E / M keys): ability HUD, decoy drawn as an identical copy on both screens, burst, scan radar and pulse and warning, radar gone after 3 s, slam danger ring and hit, door prompt and swing, breaker measured in pixels (darker, not black), bell, thunder heard by both, capture then the camping meter and the survivors' alert, volume slider and mute remembered, no page errors; screenshots in `test-artifacts/m6/` |
+| `npm run test:browser-chaos` | server (TEST_HOOKS=1) + client | end to end | Milestone 6 in a six-player browser round (hunter and survivor pages + 4 bots, real Q / F / E / M keys): ability HUD, decoy drawn as an identical copy on both screens, burst, scan radar and pulse and warning, radar gone after 3 s, slam danger ring and hit, door prompt and swing, breaker measured in pixels (darker, not black), bell, thunder heard by both, capture, then the hunter waiting at the prison with no meter or alert (Milestone 8), volume slider and mute remembered, no page errors; screenshots in `test-artifacts/m6/` |
 | `npm run test:net-security` | nothing (starts its own server) | integration | **Milestone 7 leak tests** over every state patch and message each client received: in the lobby everyone sees everything; in a round the hunter gets a nearby human-form survivor but never a disguised one (only anonymous entities), a survivor hidden in the cellar is culled until the hunter could see them; re-keyed copies on a disguise switch; reconnects (disguised, mid-objective, after door/light changes, captured) keep the right view; the spectator gets the hunter and nothing team-only; no owner on any prop, copies and decoys one entity type, random keys; scan, camp and team-only messages only to their recipients |
 | `npm run test:browser-visual` | server (TEST_HOOKS=1) + client | end to end | Milestone 7 rendering: the decorative `.glb` assets load, and the procedural fallbacks fill in when they can't; at Low / Medium / High: post-processing, shadows and texture detail as specified, vegetation density, blob shadows, a copy on its original pixel-identical to the original alone; frame cost rises with quality; no page errors |
 | `npm run test:browser-ui` | server (TEST_HOOKS=1) + client | end to end | Milestone 7 UI: title screen and in-round HUD at several resolutions (on screen, no overlaps), lobby panel, the Ready button and countdown, Esc menu tabs with a live quality change, the reconnect overlay after a network drop (same player restored), results with each player; no page errors |
-| `npm run test:perf-m7` | server (TEST_HOOKS=1) + client | tool | Every scene at Low / Medium / High: average, p95, draw calls, triangles, GPU resources, client CPU, server tick (`SERVER_LOG=<server output>`); writes `test-artifacts/m7/perf/perf-m7.md` |
+| `npm run test:perf-m7` | server (TEST_HOOKS=1) + client | tool | Every scene at Low / Medium / High (Milestone 8 adds the orchard, north corn, stable, pasture and whole-map scenes): average, p95, draw calls, triangles, GPU resources, client CPU, server tick (`SERVER_LOG=<server output>`); writes `$OUT/perf-m7.md` (default `test-artifacts/m7/perf/`) |
 | `npm run test:screens` | client | tool | Screenshots of every area (`QUALITY=low/medium/high`, `OUT=dir`) |
 | `npm run test:perf` | server (TEST_HOOKS=1 for the last scene) + client | tool | Frame cost per area, with 5 human players, with 5 prop players, and in a live round with Milestone 6 effects all at once (decoys, bursts, lights off, a door swinging, thunder, scan + slam); `AB=0` skips the props on/off comparison, `CHAOS=0` the effects scene, `QUALITY=low/medium/high` |
 
@@ -750,7 +840,8 @@ niddynight/
     protocols/messages.ts         # input wire format (+ transform target), notices, validation
     props/
       types.ts                    # PropType (catalogue entry) vs PropInstance (placed prop)
-      catalog.ts                  # the 15 prop types; collision derived from geometry
+      catalog.ts                  # the 30 prop types; collision derived from geometry
+      placement.ts                # Milestone 8 seeded, validated prop layout (generatePropLayout)
       physics.ts                  # forms, PropColliders, crosshair ray, fit test, exit search
       bounds.ts                   # shape vertices, scaling, bounds
     map/
@@ -759,8 +850,9 @@ niddynight/
       builders.ts                 # wall(), stairs(), slab(), gableRoof(), place()…
       furniture.ts                # palette + furniture/prop kits
       farm/                       # layout.ts, terrain.ts (+cellar), farmhouse.ts, barn.ts,
-                                  #   cornfield.ts, silo.ts, yard.ts, props.ts (54 placements),
-                                  #   objectives.ts (stations, barn cage, escape gate),
+                                  #   cornfield.ts, silo.ts, yard.ts, orchard.ts, pasture.ts,
+                                  #   props.ts (119 placements + placement slots),
+                                  #   sitePositions.ts + objectives.ts (7 machines, 4 prisons, 2 doors),
                                   #   interactives.ts (doors, light switches, distraction devices),
                                   #   farmMap.ts (FARM_MAP)
     physics/world.ts              # Rapier world from a MapDefinition (colliderDescForShape)
@@ -778,7 +870,7 @@ niddynight/
     systems/RoundSystem.ts        # objectives, downed, capture, cage, rescue, escape (timed interactions)
     systems/AbilitySystem.ts      # Prop Scan, slam shockwave, decoys (placement, limits, expiry)
     systems/InteractionSystem.ts  # doors, light groups, distraction devices (press E)
-    systems/CampingSystem.ts      # anti-camping watch meters (cage, open gate)
+    systems/HeadJumpSystem.ts     # Milestone 8 head-jump detection, stun, immunity, cooldown
     systems/CombatSystem.ts       # hunter swings: validation, damage, knockback
     systems/roomCodes.ts          # room-code allocation
     physics/PlayerBodies.ts       # Rapier world (map + prop colliders), player bodies and forms
@@ -798,7 +890,7 @@ niddynight/
     src/fx/AbilityFx.ts           # scan pulse, slam danger ring and shockwave (reused meshes)
     src/world/                    # Environment (lights/sky), staticGeometry (merged mesh), decor
                                   #   (instancing), PropView (all props in one BatchedMesh),
-                                  #   RoundView (station/cage/gate lamps, gate leaves, escape ring),
+                                  #   RoundView (machine/prison/door lamps, door leaves, escape rings),
                                   #   LightView (switchable groups, flicker, lightning), DoorView,
                                   #   DeviceView (bell, crate stack, tractor), Rain, BlobShadows
     src/ui/                       # Lobby, Hud, styles
@@ -829,6 +921,26 @@ three's bundled examples). `BufferGeometryUtils` and `BatchedMesh` ship
 with three.
 
 ## Known limitations
+
+Gameplay and content expansion (Milestone 8):
+
+- **Balance is untested with people.** Five of seven machines, the skill-check numbers, the
+  7 s stun, the 15 s immunity and the 40 s cooldown are all guesses in `balance.ts`.
+- **The head-jump uses the hunter's current server position**, not lag-compensated; a jumper with
+  high latency must aim a little ahead of a running hunter.
+- **Props jump 2–2.2 m**, so they can now reach some furniture tops and fence rails they couldn't
+  before. Nothing is out of bounds, but some hiding spots are new.
+- **Skill checks need a keyboard E press**; there is no alternative binding.
+- **Seeded placement** keeps a prop's authored pose when no candidate fits (a few percent of
+  props per match); those props sit where they always do.
+- **Distance culling** hides props beyond 45–115 m (by size and quality level), already deep in
+  fog; on Low a very attentive player may notice a small prop appear at the edge of the fog.
+- **Escape doors are a pair**: they always open together, never one at a time.
+- **Performance margins are thin** on the reference integrated GPU at 1920×1080: Low triangles
+  at 96% of budget, the p95 frame time 0.1 ms over budget in one of three runs at each level.
+  At 2560×1440 the 1080p budgets are exceeded (Medium/High p95 21–26 ms).
+- **With more point lights in view than pool slots** (6 on Low), the farthest are dropped
+  (faded, not popped). Only wide views of the farmhouse and yard reach that many.
 
 Visuals, audio and network filtering (Milestone 7):
 
@@ -874,7 +986,7 @@ Abilities and environment (Milestone 6):
 
 Rounds, objectives, capture and escape (Milestone 5):
 
-- **The hunter can camp the cage or the gate.** There is no anti-camping rule; the 90 s cage
+- ~~**The hunter can camp the cage or the gate.**~~ Milestone 6 added anti-camping and Milestone 8 replaced it with four prisons, two doors and the head-jump. Originally: there is no anti-camping rule; the 90 s cage
   timeout and the 4-station choice are the only pressure valves. Needs playtesting.
 - **Escape is passive:** standing in the zone for 3 s; no E press needed. Interact isn't
   required because the gate is the end goal and E is busy elsewhere.

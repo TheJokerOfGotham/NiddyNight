@@ -12,7 +12,7 @@ export function buildDecor(map: MapDefinition): THREE.Object3D[] {
   const rng = mulberry32(0x5eed);
   const blockers = groundBlockers(map);
   return [
-    buildCorn(map, rng), buildGrass(map, rng, blockers), buildWeeds(map, rng, blockers), buildBushes(map, rng, blockers),
+    ...buildCorn(map, rng), buildGrass(map, rng, blockers), buildWeeds(map, rng, blockers), buildBushes(map, rng, blockers),
     buildTrees(map, rng), buildDeadTrees(map, rng),
   ].filter((o): o is THREE.InstancedMesh => o !== null);
 }
@@ -79,19 +79,45 @@ function cornStalkGeometry(): THREE.BufferGeometry {
   return mergeGeometries(parts)!;
 }
 
-function buildCorn(map: MapDefinition, rng: () => number): THREE.InstancedMesh | null {
+/**
+ * Corn in chunks (Milestone 8): the field doubled, and one instanced mesh is
+ * drawn whole whenever any of it is in view. Split into CORN_CHUNKS_X × CORN_CHUNKS_Z
+ * meshes (same geometry and material), each culled by its own bounds, so the
+ * field behind the camera costs nothing. Nothing is thinned: corn is cover, and
+ * every stalk in view is drawn at every quality level.
+ */
+const CORN_CHUNKS_X = 2;
+const CORN_CHUNKS_Z = 4;
+
+function buildCorn(map: MapDefinition, rng: () => number): THREE.InstancedMesh[] {
   const cells = map.decor.corn;
-  if (cells.length === 0) return null;
+  if (cells.length === 0) return [];
   const perCell = 10;
-  const mesh = new THREE.InstancedMesh(
-    cornStalkGeometry(),
-    new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide }),
-    cells.length * perCell,
-  );
+  const geometry = cornStalkGeometry();
+  const material = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide });
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  for (const c of cells) {
+    minX = Math.min(minX, c.minX); maxX = Math.max(maxX, c.maxX);
+    minZ = Math.min(minZ, c.minZ); maxZ = Math.max(maxZ, c.maxZ);
+  }
+  const chunkOf = (c: Rect) => {
+    const cx = Math.min(CORN_CHUNKS_X - 1, Math.floor((((c.minX + c.maxX) / 2 - minX) / (maxX - minX)) * CORN_CHUNKS_X));
+    const cz = Math.min(CORN_CHUNKS_Z - 1, Math.floor((((c.minZ + c.maxZ) / 2 - minZ) / (maxZ - minZ)) * CORN_CHUNKS_Z));
+    return cz * CORN_CHUNKS_X + cx;
+  };
+  const counts = new Array<number>(CORN_CHUNKS_X * CORN_CHUNKS_Z).fill(0);
+  for (const c of cells) counts[chunkOf(c)]! += perCell;
+  const meshes = counts.map((n, i) => {
+    const mesh = new THREE.InstancedMesh(geometry, material, Math.max(1, n));
+    mesh.count = 0;
+    mesh.name = `corn-${i}`;
+    return mesh;
+  });
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3();
   const tint = new THREE.Color();
-  let i = 0;
+  // Same stalks, in the same order, as the single-mesh field (the rng sequence is unchanged).
   for (const cell of cells) {
+    const mesh = meshes[chunkOf(cell)]!;
     for (let k = 0; k < perCell; k++) {
       // Jittered 4x3 grid inside the cell (kept 0.15 m from its edges so stalks stay within the collider).
       const gx = ((k % 4) + 0.1 + rng() * 0.8) / 4;
@@ -100,17 +126,19 @@ function buildCorn(map: MapDefinition, rng: () => number): THREE.InstancedMesh |
       const h = map.decor.cornHeight * (0.95 + rng() * 0.2);
       q.setFromEuler(new THREE.Euler((rng() - 0.5) * 0.12, rng() * Math.PI * 2, (rng() - 0.5) * 0.12));
       s.set(1, h, 1);
+      const i = mesh.count++;
       mesh.setMatrixAt(i, m.compose(p, q, s));
       mesh.setColorAt(i, tint.setRGB(0.85 + rng() * 0.3, 0.85 + rng() * 0.25, 0.8 + rng() * 0.2));
-      i++;
     }
   }
-  mesh.count = i;
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  mesh.name = "corn";
-  mesh.computeBoundingSphere();
-  return mesh;
+  const out = meshes.filter((mesh) => mesh.count > 0);
+  for (const mesh of out) {
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    mesh.computeBoundingSphere();
+    mesh.computeBoundingBox();
+  }
+  return out;
 }
 
 function buildGrass(map: MapDefinition, rng: () => number, ground: GroundInfo): THREE.InstancedMesh | null {

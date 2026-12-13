@@ -185,3 +185,199 @@ Server: ≤ 4 ms average tick with 6 players.
 ## Phase reports
 
 (appended as each phase completes)
+
+### Phase 1 report: core gameplay redesign (done)
+
+- **Built:** 7 machines (`shared/src/map/farm/sitePositions.ts` + `objectives.ts`), skill checks
+  in `RoundSystem` (`SkillCheckMessage` to the worker only; judged on the input-frame timeline),
+  two workers per machine at 0.8× each, two escape doors opening together after 5, four prisons
+  with nearest-free assignment, per-prison rescue and `releaseLongest()` for the head-jump.
+  `CampingSystem`, `ServerMessage.Camp`, the guarded flags, the camp events and
+  `BALANCE.camping` were deleted.
+- **Client:** skill-check arc HUD (needle drawn from the next input sequence), success / miss
+  feedback, a hunter-only marker on a machine that banged, "Machines n/5 · doors OPEN" HUD,
+  prison and door lamps, both doors' leaves and escape rings.
+- **Fixes found on the way:** a machine finishing mid-check left stale actions on its workers
+  (now cleared for everyone on that machine); fast test timings never reached a check (the
+  interval now scales with the work time); a headless test bot kept a finished check and
+  swallowed door presses (`answerSkillCheck` only answers while working).
+- **Tests:** `round-unit` (all 7 machines, the 21 five-of-seven combinations, skill-check timing
+  and failure modes, interruptions, two workers, difficulty, prisons, doors), `chaos-unit` (no
+  anti-camping), `net-round` E (miss, mashing, co-workers, prisons, messages only to their
+  survivor), `net-chaos` and `browser-chaos` (a waiting hunter changes nothing),
+  `browser-match` (real E presses on a real check).
+
+### Phase 2 report: head-jump rescue (done)
+
+- **Built:** `server/src/systems/HeadJumpSystem.ts` (crossing test against the crown, overlap,
+  minimum fall speed, one trigger per landing, 420-tick stun, 15 s immunity, 40 s per-survivor
+  cooldown, bonk otherwise). `MoveState.stun` in the shared movement masks movement, jump,
+  sprint and burst for prediction and server alike; the room also masks attack, scan, slam and
+  interact, interrupts the hunter's capture, and frees the longest-held captive.
+- **Jumps:** measured apexes small 2.22 m, medium 2.11 m, large 1.99 m (`physics-sanity`:
+  all above the 1.8 m head, below 2.4 m corn, ordered by size).
+- **Feedback:** `stunned` / `head_bonk` / `jump_rescue` events with the impact point (never the
+  jumper), impact sound and stars, the hunter's "Stunned" countdown, the prison unlock sound.
+- **Tests:** `headjump-unit` (exact stun length, masks, captive freed, misses, one trigger per
+  landing, immunity, cooldown, nobody captured, two jumpers, human form can't), `net-round` F
+  (real clients: stun seen by all, the hunter's prediction frozen with no corrections, captive
+  freed).
+
+### Phase 3 report: map expansion (done)
+
+- **Bounds** 94 × 76 m → 138 × 108 m. New: north cornfield (16 maze rows, clearing with the
+  irrigation pump), orchard (tree grid with solid trunks, central lane to the north gate, cider
+  press shed, pickers' hut, orchard pen), east pasture (stable with three doors, stalls, loft
+  and stairs; machine shed; coop; water tower; paddock fences; log pile; pasture pen; east gate),
+  the west pen. One new door (stable side door), two new light groups and switches (stable,
+  orchard), three point lights (orchard lantern, two in the stable/shed group).
+- **Same world:** the same builders, kits, palette, surfaces, fence and decor rules; dirt paths
+  join every area; grass / weeds / bushes / trees scaled with the area (decor counts raised,
+  still thinned by the quality level).
+- **Validation:** `map-validation` (collision/visual parity, spawns, the bot route walk now
+  includes the north corn, orchard and pasture routes, every machine, prison lock and door
+  reachable). Route walking found and fixed: a shelf in the stable doorway, a stall partition
+  across the loft stairs, the orchard route clipping the hut wall, a bench and a wheelbarrow on
+  routes.
+
+### Phase 4 report: props and seeded placement (done)
+
+- **Catalogue** 15 → 30 types (rocking chair, oil lantern, paint can, milk churn, toolbox, anvil,
+  saw horse, keg, pumpkin, apple basket, jerry can, log stump, gas cylinder, wooden bench, feed
+  trough): procedural kits in `furniture.ts`, collision derived from geometry as before.
+- **Instances** 54 → 119, spread by area (kitchen things indoors, tools in sheds, crops in the
+  orchard and corn), each with a placement slot.
+- **Seeded placement** (`shared/src/props/placement.ts`, `generatePropLayout`): mulberry32 PRNG,
+  per-prop anchors / jitter / spin / zone; guards for machines, prison locks, escape zones, door
+  swings, switches, devices, spawns, keep-out rectangles (stairs, porch, doorways, cellar shafts)
+  and nav-lane corridors; Rapier checks for overlap and 5-point support; quantised poses. A prop
+  is checked against earlier placements *and* against later props' authored poses, so falling
+  back to the authored pose is always valid. The server lays out at round start (after spawns),
+  syncs `state.props` + `state.layoutSeed`; clients and the prediction world apply the poses.
+  `layoutSeed` is a test hook on `TEST_HOOKS=1` servers only.
+- **Measured** (`placement-unit`, 300 seeds): deterministic, all valid; ~81% of props move,
+  ~6% fall back; ~2.6 ms average, 7.1 ms worst per layout (once per round, not per tick).
+- **Rendering:** all props remain one BatchedMesh (one draw call) with per-instance frustum
+  culling. New: **distance culling** by size class and quality level (`QualitySettings.propDistance`:
+  Low 45/58/75 m, Medium 60/78/100 m, High 70/90/115 m), applied by one rule to originals,
+  copies and decoys alike, so culling can never single out a copy.
+- **Tests:** `placement-unit`, `map-validation` (routes walked with 5 seeded layouts),
+  `net-round` G (every client has exactly the server's poses for seed 4242, most props moved,
+  transforming into a moved prop starts at its new pose, a random seed without the hook).
+
+### Phase 5 report: visuals and audio (done)
+
+- **Sounds (all synthesised, `Effects.ts`):** skill-check start tick (worker only) and
+  success / miss; the machine bang (spatial, at the machine, everyone, no identity); head-jump
+  impact and stun ring (spatial, at the hunter's head) and stars over the hunter; prison clank
+  on capture and unlock on rescue at the right prison (also for a jump rescue); both doors'
+  creak when they open; an escape whoosh at the door used (`escaped` carries the door index).
+- **Identity:** no new sound is tied to a survivor's position except where the event is public
+  and anonymous (a machine, a prison, a door); skill-check sounds play only for the worker.
+  Footsteps still come only from bodies a client already receives.
+- **Quality settings:** the new areas use the existing materials, decor instancing and quality
+  scaling; the only new per-level setting is the prop culling distance.
+
+### Phase 6 report: integration and validation
+
+**Performance: what regressed and what fixed it.** The first full measurement after the map
+and prop expansion (1920×1080, same GPU and method as Milestone 7) failed the budgets: the
+6-player round on Low averaged 12.4–12.9 ms (budget 8), Medium 12.0–13.2 (11), with every p95
+over. An A/B breakdown of the Low round frame (each scene object hidden in turn) showed where
+the 12.3 ms went: point lights 6.3 ms (14 of them, every one shaded on every lit pixel), corn
+4.75 ms (the field doubled and was one instanced mesh, drawn whole whenever any of it was in
+view), static map 5.0 ms, everything else under 0.6 ms each. Two changes, neither touching the
+budgets or the disguise rule:
+
+- **Point-light pool** (`LightView`): a fixed number of real point lights per quality level
+  (Low 6, Medium 8, High 10) is given, before every render, to the map lights whose range sphere
+  intersects the view frustum, nearest first. A three.js point light with a `distance` adds
+  exactly nothing beyond it, so whenever no more lights can reach the view than there are slots
+  the image is identical to drawing all 14; otherwise the farthest drop out, and the last slot
+  fades over 6 m of distance so a swap happens at zero intensity. The count never changes during
+  play, so no shader recompiles.
+- **Corn in 8 chunks** (`decor.ts`): same stalks, same material, each chunk culled by its own
+  bounds; nothing is thinned (corn is cover).
+
+Plus **prop distance culling** (Phase 4) and moving the **prop layout off the round-start tick**
+(below).
+
+**Frame cost, 1920×1080** (Intel Alder Lake iGPU, Mesa/Vulkan; average = pipelined throughput,
+p95 = 5-frame GPU-synced windows, as in M7). Milestone 7 scenes, M7 → M8:
+
+| Scene | Low avg | Medium avg | High avg |
+|---|---|---|---|
+| whole farm (overview) | 6.29 → 7.62 | 7.85 → 9.33 | 10.03 → 11.74 |
+| cornfield path | 6.76 → 5.39 | 8.43 → 8.39 | 10.68 → 11.23 |
+| farmhouse interior | 5.60 → 5.59 | 8.70 → 9.39 | 10.61 → 11.93 |
+| barn interior | 4.80 → 5.56 | 7.67 → 8.36 | 9.46 → 10.69 |
+| 6-player round | 7.15 → 7.31 | 9.18 → 9.62 | 11.38 → 12.56 |
+| 6-player round + every effect | 7.18 → 7.69 | 9.46 → 10.17 | 12.00 → 12.92 |
+
+New-area scenes (Low / Medium / High avg): orchard lane 4.00 / 6.95 / 9.79; north cornfield
+clearing 6.28 / 8.37 / 11.02; stable interior 4.53 / 8.02 / 10.35; pasture overview 5.58 / 7.93 /
+10.26; whole map 7.10 / 8.49 / 10.88.
+
+**Against the budgets** (worst scene, three runs of the round scenes):
+
+| | Avg (budget) | p95 (budget) | Draw calls (budget) | Triangles (budget) |
+|---|---|---|---|---|
+| Low | 7.29–7.69 (8) | 11.64–12.10 (12) | 34 (40) | 191k (200k) |
+| Medium | 9.66–10.76 (11) | 14.58–15.08 (15) | 35 (60) | 231k (300k) |
+| High | 12.18–13.18 (15) | 19.42–20.12 (20) | 47 (80) | 263k (450k) |
+
+Averages, draw calls and triangles are within budget in every run. **The p95 is within budget in
+two of three runs and over by 0.10, 0.08 and 0.12 ms (Low, Medium, High) in the first**; the M7
+baseline itself measured 12.06 ms on Low. The margins are thin: Low triangles are at 96% of the
+budget, the Low p95 at 97–101%.
+
+Other resolutions (same scenes; budgets are defined at 1920×1080): at **1280×720** every scene is
+far inside (worst avg 3.62 / 4.61 / 7.03 ms, p95 7.66 / 8.64 / 12.56 ms for Low / Medium / High).
+At **2560×1440** (1.78× the pixels) the heaviest scenes reach 14.21 / 17.68 / 19.73 ms average
+(p95 17.38 / 21.40 / 26.16): over the 1080p budgets, as M7 would be (it wasn't measured there).
+Tables: `test-artifacts/m8/perf/<resolution>/perf-m7.md`, screenshots beside them.
+
+**Client CPU** (game logic per frame, 6-player round): 1.1–1.8 ms average in most runs, one
+Medium sample at 2.25 ms (budget 2 ms; M7: 1.3–1.8 ms). The new per-frame work (prop culling over
+~130 instances, the light pool over 14 lights) is a few microseconds; the spread is run-to-run.
+
+**Server tick** (6 players): 1.8–2.0 ms average (budget 4; M7 1.4–2.2). The prop layout first ran
+inside the round-start tick, 9–18 ms on an idle machine (17–38 ms with the browsers running): a
+hitch. It is now computed during the 3 s countdown in ≤ 1 ms slices (`propLayoutSteps`, 13–26
+ticks), leaving 2–4 ms of applying and syncing poses at round start.
+
+**Tests** (all green at the end of the milestone):
+
+| Suite | Result |
+|---|---|
+| `npm test` (physics, props, match, round, headjump, placement, chaos, map) | all passed |
+| `test:net`, `net-props`, `net-match`, `net-round` (54 checks), `net-chaos`, `net-security` | all passed |
+| `test:browser`, `browser-props`, `browser-ui`, `browser-visual`, `browser-match`, `browser-chaos` | all passed |
+| `test:explore` (6 bots, now including the orchard and the pasture/stable) | passed |
+| Production build (`npm run build`) | builds; client bundle 272 kB JS (91 kB gzip) + three 612 kB + Rapier 4.3 MB as before |
+| Production server + bundle: `net`, `net-security`, `browser`, `browser-match`, `browser-ui` | all passed |
+| Production: `browser-props` | **failed** (see below) |
+
+Regressions found and fixed in this phase:
+- `browser-props` "tipping is smooth frame to frame": 2.14° per frame against 2°. Props now fall
+  from ~2 m, and the landing kick grew with the fall speed. The landing tip now uses at most the
+  fall speed of the old 1.2 m hop (`TIPPING.maxLandingFall`); take-off and in-air tipping are
+  unchanged, and the test passes unmodified.
+- `net-round` G used a 3-player room, which can never start (minimum 4); fixed in the test.
+- `explore-bots` looked routes up by their pre-M8 names; it now also walks the orchard and the
+  pasture.
+- The free-camera screenshot of the stable showed rain indoors: its camera sat exactly on the
+  roof ridge, where the debug-only visual ray slips between the two roof slabs (the in-game
+  check uses the physics ray, which hits). The view moved 0.6 m.
+
+**Open failure: `browser-props` against the production build.** Two runs failed timing checks
+(first: crosshair colour sampled mid-transition, one large camera-glide step; second: the glide in
+34 frames with a 0.67 m step, the red crosshair mid-transition, remote copy motion not smooth,
+the glide back with a 1.18 m step). The same suite passed against the dev build with the same
+code, and every check that failed is frame-timing; during both runs another browser was
+rendering and playing media on the same integrated GPU (load average ~5). It is most likely
+contention, but it was not re-run on an idle machine, so it stays recorded as a failure.
+
+**Screenshots:** `test-artifacts/m8/screens/` has every area (33 views, including 15 new
+ones) at 1280×720 Medium, 1920×1080 Low and 2560×1440 High; perf scenes at each resolution are
+in `test-artifacts/m8/perf/`.

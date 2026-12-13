@@ -5,7 +5,8 @@ import { randomBytes } from "node:crypto";
 import {
   BALANCE,
   PLAYER_CENTER_HEIGHT,
-  generatePropLayout,
+  propLayoutSteps,
+  type LayoutResult,
   Button,
   DEFAULT_TIMING,
   FAST_TEST_TIMING,
@@ -54,6 +55,8 @@ import { PropSystem, type ActionResult } from "../systems/PropSystem.js";
 import { allocateRoomCode, releaseRoomCode } from "../systems/roomCodes.js";
 
 /** Max buffered input frames per player (~0.5 s at 60 Hz). */
+/** Milestone 8: time budget per tick for computing the next prop layout during the countdown (ms). */
+const LAYOUT_SLICE_MS = 1.0;
 const MAX_QUEUED_INPUTS = 30;
 /** Max extra steps a backlogged client may catch up in bursts (~100 ms). */
 const MAX_CATCHUP_BUDGET = 6;
@@ -404,6 +407,7 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     }
     this.flushRound();
     this.updateMatch();
+    this.stepLayout(false);
     const s0 = performance.now();
     this.flushPlayers();
     this.flushEntities();
@@ -532,15 +536,48 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
   }
 
   /** Milestone 8: lays the props out for a seed (validated against the static world) and syncs the poses. */
-  private layoutProps(seed: number): void {
-    const t0 = performance.now();
+  /**
+   * Milestone 8: the next match's prop layout, computed during the countdown in
+   * slices of at most LAYOUT_SLICE_MS per tick (a whole layout in one tick took
+   * 9–18 ms on the reference machine, a visible hitch). Only static map
+   * geometry is consulted (props, doors and sensors such as players are
+   * excluded), so where people stand in the lobby doesn't change the result.
+   */
+  private pendingLayout: { seed: number; steps: Generator<void, LayoutResult, void>; result: LayoutResult | null; ms: number; slices: number } | null = null;
+
+  private beginLayout(): void {
+    const seed = this.fixedLayoutSeed ?? (Math.floor(Math.random() * 0xfffffffe) + 1);
     const b = this.bodies;
     const isStatic = (c: RAPIER.Collider) => b.props.propOf(c) === undefined && !b.doors.isDoor(c);
-    const layout = generatePropLayout(b.map, seed, b.phys, isStatic);
+    this.pendingLayout = { seed, steps: propLayoutSteps(b.map, seed, b.phys, isStatic), result: null, ms: 0, slices: 0 };
+  }
+
+  /** Advances the pending layout; with `finish`, runs it to the end. */
+  private stepLayout(finish: boolean): void {
+    const pl = this.pendingLayout;
+    if (!pl || pl.result) return;
+    const t0 = performance.now();
+    pl.slices++;
+    for (;;) {
+      const r = pl.steps.next();
+      if (r.done) { pl.result = r.value; break; }
+      if (!finish && performance.now() - t0 > LAYOUT_SLICE_MS) break;
+    }
+    pl.ms += performance.now() - t0;
+  }
+
+  /** Round start: apply the layout (finishing it now if the countdown was too short). */
+  private applyLayout(): void {
+    if (!this.pendingLayout) this.beginLayout();
+    const t0 = performance.now();
+    this.stepLayout(true);
+    const pl = this.pendingLayout!;
+    const layout = pl.result!;
+    this.pendingLayout = null;
     this.propSystem.applyLayout(layout.poses);
-    this.state.layoutSeed = seed;
+    this.state.layoutSeed = pl.seed;
     this.flushProps();
-    console.log(`[room ${this.code}] prop layout ${seed}: ${layout.moved} moved, ${layout.fallbacks} at their authored spot, ${(performance.now() - t0).toFixed(1)} ms`);
+    console.log(`[room ${this.code}] prop layout ${pl.seed}: ${layout.moved} moved, ${layout.fallbacks} at their authored spot, ${pl.ms.toFixed(1)} ms over ${pl.slices} tick(s), ${(performance.now() - t0).toFixed(1)} ms at round start`);
   }
 
   /** Milestone 8: disguised survivors landing on the hunter's head (after every body has moved this tick). */
@@ -665,8 +702,12 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
         ev.survivors.forEach((id, i) => this.respawnAs(id, "survivor", survivorSpawns[i % survivorSpawns.length]!));
         this.respawnAs(ev.hunter, "hunter", hunterSpawn);
         // Milestone 8: a fresh prop layout for the match (everyone is human now, so nobody holds a copy).
-        this.layoutProps(this.fixedLayoutSeed ?? (Math.floor(Math.random() * 0xfffffffe) + 1));
+        this.applyLayout();
         console.log(`[room ${this.code}] round ${this.match.round} started, hunter ${ev.hunter}`);
+      } else if (ev.kind === "countdown") {
+        this.beginLayout();
+      } else if (ev.kind === "countdown_cancelled") {
+        this.pendingLayout = null;
       } else if (ev.kind === "released") {
         this.sendEvent({ kind: "hunter_released" });
       } else if (ev.kind === "end") {

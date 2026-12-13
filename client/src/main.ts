@@ -121,7 +121,12 @@ async function main(): Promise<void> {
         /** Tests: pause rain (pixel comparisons must not see streaks move between captures). */
         setRain: (on: boolean) => { env.rain.enabled = on; },
         /** Instanced vegetation drawn right now, by mesh name (quality thins it out). */
-        decor: () => Object.fromEntries(renderer.scene.children.filter((o) => o.userData.decor).map((o) => [o.name, (o as THREE.InstancedMesh).count])),
+        decor: () => {
+          const out: Record<string, number> = {};
+          // Corn is drawn in chunks (corn-0, corn-1, ...): reported as one total.
+          for (const o of renderer.scene.children) if (o.userData.decor) { const k = o.name.startsWith("corn") ? "corn" : o.name; out[k] = (out[k] ?? 0) + (o as THREE.InstancedMesh).count; }
+          return out;
+        },
         /** Decorative asset loading: requested / loaded / failed / fallbacks, once settled. */
         assets: async () => { await env.assetsReady; return { ...env.assets.stats, decor: renderer.scene.getObjectByName("decor-assets")!.children.length }; },
         setLook: (yaw: number, pitch?: number) => session?.debugSetLook(yaw, pitch),
@@ -166,10 +171,19 @@ async function main(): Promise<void> {
         },
         /** Show/hide a named scene object (perf A/B: "props", "corn", "map-static", ...). */
         setVisible: (name: string, visible: boolean) => {
-          const o = renderer.scene.getObjectByName(name);
-          if (o) o.visible = visible;
-          return !!o;
+          // "corn" means every corn chunk.
+          const objs = name === "corn" ? renderer.scene.children.filter((o) => o.name.startsWith("corn-")) : [renderer.scene.getObjectByName(name)].filter((o) => !!o);
+          for (const o of objs) o!.visible = visible;
+          return objs.length > 0;
         },
+        /** Perf A/B: keep only the first `n` point lights (changing the count recompiles shaders). */
+        limitPointLights: (n: number) => {
+          let i = 0;
+          renderer.scene.traverse((o) => { if ((o as THREE.PointLight).isPointLight) o.visible = i++ < n; });
+          return i;
+        },
+        /** Perf A/B: named top-level scene objects. */
+        sceneObjects: () => renderer.scene.children.map((o) => o.name).filter((n) => n),
         renderInfo: () => {
           const n = Math.min(cpuN, cpuRing.length);
           const v = Array.from(cpuRing.subarray(0, n)).sort((a, b) => a - b);

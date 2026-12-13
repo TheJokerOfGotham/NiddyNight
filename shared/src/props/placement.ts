@@ -137,6 +137,19 @@ export interface LayoutResult {
  * DoorColliders), so the result doesn't depend on where props currently are.
  */
 export function generatePropLayout(map: MapDefinition, seed: number, phys: PhysicsWorld, isStatic: (c: RAPIER.Collider) => boolean): LayoutResult {
+  const steps = propLayoutSteps(map, seed, phys, isStatic);
+  for (;;) {
+    const r = steps.next();
+    if (r.done) return r.value;
+  }
+}
+
+/**
+ * The same layout, one prop per step (Milestone 8): the server runs it in
+ * time-boxed slices over the countdown ticks instead of stalling one tick.
+ * Identical result to generatePropLayout for the same seed and world.
+ */
+export function* propLayoutSteps(map: MapDefinition, seed: number, phys: PhysicsWorld, isStatic: (c: RAPIER.Collider) => boolean): Generator<void, LayoutResult, void> {
   const rnd = seededRandom(seed);
   const guards = placementGuards(map);
   const authored = map.props.map((p) => quantisePose(p.pos[0], p.pos[1], p.pos[2], p.yaw));
@@ -191,6 +204,7 @@ export function generatePropLayout(map: MapDefinition, seed: number, phys: Physi
     const final = chosen ?? authored[i]!;
     if (final.x !== authored[i]!.x || final.z !== authored[i]!.z || final.y !== authored[i]!.y) moved++;
     poses.push(final);
+    yield;
   }
   return { poses, moved, fallbacks };
 }

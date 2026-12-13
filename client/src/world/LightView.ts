@@ -9,15 +9,37 @@ const OFF_LEVEL = 0.025;
 /** Fade between on and off (1/s). */
 const FADE_RATE = 9;
 
+/** A map light: where it is and how bright it should be now. Drawn by a pool slot when it matters. */
+interface MapLamp {
+  sphere: THREE.Sphere;
+  color: THREE.Color;
+  base: number;
+  intensity: number;
+  score: number;
+}
+
+/** A pool slot fades its light in/out over this much score difference (m) at the pool's edge. */
+const POOL_FADE = 6;
+
 interface Group {
-  lights: Array<{ light: THREE.PointLight; base: number }>;
+  lights: MapLamp[];
   material: THREE.MeshBasicMaterial | null;
   level: number;
 }
 
 /**
  * Switchable light groups and weather flashes. Point lights are never added or
- * removed (that would recompile every shader); switching sets their intensity.
+ * removed during play (that would recompile every shader); switching sets their intensity.
+ *
+ * Milestone 8 light pool: every point light costs on every lit pixel, and the
+ * expanded farm has 14. The scene holds a fixed number of real point lights
+ * (`setPoolSize`, from the quality level); just before each render they take
+ * the map lights whose range sphere intersects the view frustum, nearest first.
+ * A point light contributes exactly nothing beyond its `distance`, so a light
+ * whose sphere is outside the frustum can't change a visible pixel: with no more
+ * candidates than slots the image is identical to drawing all 14. With more,
+ * the farthest ones are dropped, and the last slot fades over POOL_FADE metres
+ * so a light swaps in or out at zero intensity rather than popping.
  * A group's lamps and lit windows are one mesh whose colour is scaled with the
  * group's level. Flicker is a deterministic function of the server tick, so
  * every client flickers identically. Thunder briefly brightens the sky light.
@@ -29,10 +51,14 @@ export class LightView {
   private flashSeed = 0;
   /** Lightning: a directional light that is always there (no shader recompiles) but dark until a flash. */
   private readonly bolt = new THREE.DirectionalLight(0xdde6ff, 0);
-  /** Optional per-group extra flicker (client only, e.g. while the tractor runs). */
+  private readonly lamps: MapLamp[] = [];
+  private readonly slots: THREE.PointLight[] = [];
+  private readonly ranked: MapLamp[] = [];
+  private readonly frustum = new THREE.Frustum();
+  private readonly pm = new THREE.Matrix4();
 
   constructor(
-    scene: THREE.Scene,
+    private readonly scene: THREE.Scene,
     map: MapDefinition,
     groupGeometry: Map<string, THREE.BufferGeometry>,
     private readonly hemi: THREE.HemisphereLight,
@@ -43,12 +69,13 @@ export class LightView {
     const names = map.interactives.lightGroups;
     this.groups = names.map(() => ({ lights: [], material: null, level: 1 }));
     for (const l of map.lights) {
-      const light = new THREE.PointLight(l.color, l.intensity, l.distance, 1.6);
-      light.position.set(...l.pos);
-      scene.add(light);
+      const lamp: MapLamp = { sphere: new THREE.Sphere(new THREE.Vector3(...l.pos), l.distance), color: new THREE.Color(l.color), base: l.intensity, intensity: l.intensity, score: 0 };
+      this.lamps.push(lamp);
       const g = l.group ? names.indexOf(l.group) : -1;
-      if (g >= 0) this.groups[g]!.lights.push({ light, base: l.intensity });
+      if (g >= 0) this.groups[g]!.lights.push(lamp);
     }
+    this.setPoolSize(this.lamps.length);
+    scene.onBeforeRender = (_r, _s, cam) => this.assign(cam);
     names.forEach((name, i) => {
       const geo = groupGeometry.get(name);
       if (!geo) return;
@@ -70,7 +97,7 @@ export class LightView {
       else if (s && s.on && ambientFlicker(tick, i)) target = 0.35;
       // Fade a little (switching off), but flicker hard.
       g.level = s && tick < s.flickerUntil ? target : g.level + (target - g.level) * Math.min(1, dt * FADE_RATE);
-      for (const l of g.lights) l.light.intensity = l.base * g.level;
+      for (const l of g.lights) l.intensity = l.base * g.level;
       if (g.material) g.material.color.setScalar(OFF_LEVEL + (1 - OFF_LEVEL) * g.level);
     });
     // Lightning: two quick flashes.
@@ -79,6 +106,59 @@ export class LightView {
     const pulse = t < 0.09 ? 1 : t > 0.18 && t < 0.27 ? 0.7 : 0;
     this.hemi.intensity = this.hemiBase * (1 + pulse * (1.4 + (this.flashSeed % 5) * 0.12));
     this.bolt.intensity = pulse * 2.2;
+  }
+
+  /** Number of real point lights (quality level). Changing it recompiles lit shaders once. */
+  setPoolSize(n: number): void {
+    n = Math.max(0, Math.min(n, this.lamps.length));
+    while (this.slots.length < n) {
+      const light = new THREE.PointLight(0xffffff, 0, 1, 1.6);
+      light.name = `pool-light-${this.slots.length}`;
+      light.matrixAutoUpdate = false;
+      this.slots.push(light);
+      this.scene.add(light);
+    }
+    while (this.slots.length > n) this.scene.remove(this.slots.pop()!);
+  }
+
+  get poolSize(): number {
+    return this.slots.length;
+  }
+
+  /** Map lights currently drawn by a slot (tests / debug). */
+  activeLamps = 0;
+
+  /** Before each render: give the pool's slots to the lights that can matter in this view. */
+  private assign(camera: THREE.Camera): void {
+    this.frustum.setFromProjectionMatrix(this.pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    const cam = camera.position;
+    const ranked = this.ranked;
+    ranked.length = 0;
+    for (const l of this.lamps) {
+      if (l.intensity < 1e-3 || !this.frustum.intersectsSphere(l.sphere)) continue;
+      l.score = cam.distanceTo(l.sphere.center) - l.sphere.radius;
+      ranked.push(l);
+    }
+    ranked.sort((a, b) => a.score - b.score);
+    const k = this.slots.length;
+    this.activeLamps = Math.min(k, ranked.length);
+    for (let i = 0; i < k; i++) {
+      const slot = this.slots[i]!;
+      const l = ranked[i];
+      if (!l) {
+        slot.intensity = 0;
+        continue;
+      }
+      let fade = 1;
+      // The last slot fades as the first dropped light catches up with it, so swaps happen at zero.
+      if (i === k - 1 && ranked.length > k) fade = THREE.MathUtils.smoothstep(ranked[k]!.score - l.score, 0, POOL_FADE);
+      slot.intensity = l.intensity * fade;
+      slot.color.copy(l.color);
+      slot.distance = l.sphere.radius;
+      slot.position.copy(l.sphere.center);
+      slot.updateMatrix();
+      slot.updateMatrixWorld();
+    }
   }
 
   /** Distant thunder: a lightning flash (the sound comes from Effects, a moment later). */

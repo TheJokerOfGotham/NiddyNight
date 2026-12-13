@@ -121,6 +121,37 @@ export class PropView {
   }
 
   /** Number of prop instances drawn: originals plus current copies. */
+  /**
+   * Milestone 8 distance culling. Every prop, original or copy, is shown iff
+   * its horizontal distance from the camera is within its size class's limit.
+   * Same rule for all instances: culling can never tell a copy from an original.
+   * Returns how many instances are drawn.
+   */
+  updateCulling(cx: number, cz: number, limit: { small: number; medium: number; large: number } | null): number {
+    let shown = 0;
+    const apply = (instance: number, type: string, x: number, z: number): void => {
+      let visible = true;
+      if (limit) {
+        const d = limit[propType(type).size];
+        const dx = x - cx;
+        const dz = z - cz;
+        visible = dx * dx + dz * dz <= d * d;
+      }
+      if (this.mesh.getVisibleAt(instance) !== visible) this.mesh.setVisibleAt(instance, visible);
+      if (visible) shown++;
+    };
+    for (const inst of this.map.props) {
+      const pose = this.poses[inst.id]!;
+      apply(this.instanceOf[inst.id]!, inst.type, pose.x, pose.z);
+    }
+    for (const c of this.copies.values()) apply(c.instance, c.type, c.pose.x, c.pose.z);
+    this.shown = shown;
+    return shown;
+  }
+
+  /** Instances drawn after the last culling pass. */
+  shown = 0;
+
   get instanceCount(): number {
     return this.mesh.instanceCount;
   }

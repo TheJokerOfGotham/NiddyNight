@@ -1,0 +1,333 @@
+/**
+ * A full six-player round in real (headless) Chromium:
+ *   npm run test:browser-match     (CLIENT_URL / SERVER_URL; the server must run with TEST_HOOKS=1)
+ *
+ * Two browser players (the hunter, via the ?hunter=1 test hook, and a
+ * survivor) plus four SDK bots, in a room with the short test timings
+ * (?fast=1). Lobby -> countdown -> head start (hunter blindfolded and held) ->
+ * active round -> results -> lobby. Checks what only the real client shows:
+ * role HUD, timer and objective strip, the survivor's guidance arrow, the
+ * work bar while holding E (the real key), station lamps, the gate swinging
+ * open, the hunter's club, swing and impact effects, health and damage
+ * feedback, that the hunter's screen reveals nothing extra, the
+ * ordinary-vs-disguised view, downing, capture (hunter holds E), the cage,
+ * rescue, escape, and the results screen on both sides.
+ * Screenshots go to test-artifacts/m5/.
+ */
+import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
+import { Client, type Room } from "@colyseus/sdk";
+import { mkdirSync } from "node:fs";
+import { BALANCE, ClientMessage, FAST_TEST_TIMING, FARM_MAP, NO_PROP, initPhysics, type NetRoomState, type Vec3 } from "@niddynight/shared";
+import { BROWSER_ARGS } from "./browserArgs.js";
+import { NetBot } from "./support/netBot.js";
+
+const CLIENT_URL = process.env.CLIENT_URL ?? "http://localhost:5173";
+const SERVER_URL = process.env.SERVER_URL ?? "ws://localhost:2567";
+const OUT = process.env.OUT ?? "test-artifacts/m5";
+const T = FAST_TEST_TIMING;
+const sites = FARM_MAP.round;
+mkdirSync(OUT, { recursive: true });
+await initPhysics();
+
+let failures = 0;
+const check = (name: string, ok: boolean, detail = "") => {
+  console.log(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? `  (${detail})` : ""}`);
+  if (!ok) failures++;
+};
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+async function waitFor(fn: () => Promise<boolean>, ms: number): Promise<boolean> {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (await fn().catch(() => false)) return true;
+    await sleep(80);
+  }
+  return fn().catch(() => false);
+}
+type Snap = {
+  sessionId: string;
+  local: { x: number; y: number; z: number; prop: number } | null;
+  me: { role: string; health: number; alive: boolean; ready: boolean; status: string; action: string; actionProgress: number } | null;
+  phase: string;
+  objectives: Array<{ progress: number; done: boolean; busy: boolean }>;
+  escapeOpen: boolean;
+  gate: number;
+  results: { winner: string; escaped: number; captured: number; objectives: number; seconds: number } | null;
+  camera: { x: number; y: number; z: number };
+  crosshair: { state: string };
+  viewModelVisible: boolean;
+  effectsActive: number;
+  effectsEmitted: number;
+  remotes: Record<string, { x: number; y: number; z: number; visible: boolean; prop: number; role: string; inPlay: boolean }>;
+};
+const snap = (p: Page) => p.evaluate(() => (window as any).__niddy.snapshot()) as Promise<Snap>;
+const setLook = (p: Page, yaw: number, pitch = 0) => p.evaluate(([y, pt]) => (window as any).__niddy.setLook(y, pt), [yaw, pitch]);
+const teleport = (p: Page, x: number, y: number, z: number) => p.evaluate(([a, b, c]) => (window as any).__niddy.teleport(a, b, c), [x, y, z]);
+const click = (p: Page) => p.evaluate(() => (window as any).__niddy.click());
+const text = async (p: Page, sel: string) => ((await p.isHidden(sel)) ? "" : ((await p.textContent(sel)) ?? "").trim());
+
+async function openPlayer(browser: Browser, name: string, query = ""): Promise<{ ctx: BrowserContext; page: Page }> {
+  const ctx = await browser.newContext({ viewport: { width: 960, height: 540 }, deviceScaleFactor: 1 });
+  await ctx.addInitScript("window.__name = (f) => f;");
+  const page = await ctx.newPage();
+  page.on("pageerror", (e) => console.log(`[${name} pageerror]`, e.message));
+  page.setDefaultTimeout(60000);
+  await page.goto(`${CLIENT_URL}/?debug=1${query}`);
+  await page.fill("#name-input", name);
+  return { ctx, page };
+}
+async function lookAt(p: Page, t: { x: number; y: number; z: number }) {
+  const c = (await snap(p)).camera;
+  const dx = t.x - c.x, dy = t.y - c.y, dz = t.z - c.z;
+  await setLook(p, Math.atan2(-dx, -dz), Math.atan2(dy, Math.hypot(dx, dz)));
+  await sleep(150);
+}
+
+const browser = await chromium.launch({ headless: true, args: BROWSER_ARGS });
+const hunter = await openPlayer(browser, "Hunter", "&hunter=1&fast=1");
+await hunter.page.click("#create-btn");
+await hunter.page.waitForSelector("#hud:not([hidden])");
+const code = (await hunter.page.textContent("#room-code"))!.trim();
+const victim = await openPlayer(browser, "Victim");
+await victim.page.fill("#code-input", code);
+await victim.page.click("#join-btn");
+await victim.page.waitForSelector("#hud:not([hidden])");
+for (const p of [hunter.page, victim.page]) await p.evaluate(() => { document.getElementById("pause")!.hidden = true; });
+const bots: NetBot[] = [];
+/** A bot teleports (test hook) and waits until the server has moved it. */
+async function botTo(b: NetBot, at: Vec3, dx = 0, dz = 0) {
+  const seq = b.server.spawnSeq;
+  b.room.send(ClientMessage.TestTeleport, [at[0] + dx, at[1], at[2] + dz]);
+  const t0 = Date.now();
+  while (b.server.spawnSeq === seq && Date.now() - t0 < 3000) await b.tick(0, 0);
+  await b.settle(8);
+}
+for (const n of ["Bot1", "Bot2", "Bot3", "Bot4"]) {
+  const room = (await new Client(SERVER_URL).joinById(code, { name: n })) as Room<any, NetRoomState>;
+  const b = new NetBot(n, room);
+  await b.init();
+  bots.push(b);
+}
+await waitFor(async () => (await snap(hunter.page))?.local != null && (await snap(victim.page))?.local != null, 5000);
+
+// ---------------- lobby, ready, start ----------------
+const lobbyBanner = await text(victim.page, "#match-banner");
+check("lobby HUD: warm-up badge and how to get ready", (await text(victim.page, "#role-badge")) === "WARM-UP" && /Enter/.test(lobbyBanner), lobbyBanner);
+await victim.page.keyboard.press("Enter"); // the real key
+await hunter.page.evaluate(() => (window as any).__niddy.ready());
+bots.forEach((b) => b.setReady(true));
+await waitFor(async () => (await snap(victim.page)).phase === "countdown", 3000);
+const countdown = await text(victim.page, "#match-banner");
+check("everyone ready: the countdown shows", /Match starts in/.test(countdown), countdown);
+const prep = await waitFor(async () => (await snap(hunter.page)).phase === "preparation" && (await snap(victim.page)).phase === "preparation", 8000);
+await sleep(300);
+const hs = await snap(hunter.page), vs = await snap(victim.page);
+check("the round starts with the head start; both see their roles", prep && hs.me!.role === "hunter" && vs.me!.role === "survivor" && (await text(hunter.page, "#role-badge")) === "HUNTER" && (await text(victim.page, "#role-badge")) === "SURVIVOR");
+const vBanner = await text(victim.page, "#match-banner"), vTimer = await text(victim.page, "#round-timer");
+check("survivor HUD during the head start: hide banner and timer", /Hide!/.test(vBanner) && /Head start/.test(vTimer), `${vBanner} | ${vTimer}`);
+const blind = await text(hunter.page, "#blind-text");
+check("the hunter is blindfolded during the head start", /survivors are hiding/.test(blind), blind.replace(/\n/g, " / "));
+await hunter.page.screenshot({ path: `${OUT}/01-hunter-head-start-blindfold.png` });
+await victim.page.screenshot({ path: `${OUT}/02-survivor-head-start.png` });
+const hPos0 = (await snap(hunter.page)).local!;
+await hunter.page.keyboard.down("KeyW");
+await sleep(600);
+await hunter.page.keyboard.up("KeyW");
+await sleep(200);
+const hPos1 = (await snap(hunter.page)).local!;
+check("the hunter can't move during the head start", Math.hypot(hPos1.x - hPos0.x, hPos1.z - hPos0.z) < 0.05);
+const started = await waitFor(async () => (await snap(hunter.page)).phase === "active" && (await snap(victim.page)).phase === "active", (T.preparationTicks / 60) * 1000 + 4000);
+await sleep(300);
+check("the hunter is released: blindfold gone, round timer running", started && (await hunter.page.isHidden("#blind")) && /^\d+:\d\d$/.test(await text(hunter.page, "#round-timer")));
+const hInfo = await text(hunter.page, "#round-status");
+check("hunter HUD: objectives and survivor counts, no guidance", /Objectives 0\/3/.test(hInfo) && /survivors 5 in play/.test(hInfo) && (await hunter.page.isHidden("#guide")), hInfo);
+check("survivor HUD: own health shown", (await text(victim.page, "#health-text")) === `${BALANCE.survivor.maxHealth} / ${BALANCE.survivor.maxHealth}` && (await hunter.page.isHidden("#health")));
+check("the hunter has a first-person club; the survivor sees the hunter's model", hs.viewModelVisible && !vs.viewModelVisible && vs.remotes[hs.sessionId]!.role === "hunter");
+await hunter.page.screenshot({ path: `${OUT}/03-hunter-released.png` });
+
+// ---------------- objectives: the browser survivor holds E at the fuse box ----------------
+const [fuse, gen, auger] = sites.objectives as [typeof sites.objectives[0], typeof sites.objectives[0], typeof sites.objectives[0]];
+await teleport(victim.page, fuse.stand[0] + 2.5, fuse.stand[1], fuse.stand[2]);
+await sleep(700);
+const guideText = await text(victim.page, "#guide-text");
+check("survivor guidance points at the nearest objective", !(await victim.page.isHidden("#guide")) && /Restore the farmhouse power/.test(guideText), guideText);
+await teleport(victim.page, fuse.stand[0], fuse.stand[1], fuse.stand[2]);
+await sleep(700);
+await lookAt(victim.page, { x: fuse.point[0], y: fuse.point[1], z: fuse.point[2] });
+await victim.page.keyboard.down("KeyE");
+await sleep(1500);
+const working = await snap(victim.page);
+const actionText = await text(victim.page, "#action-text");
+const hunterSeesBusy = (await snap(hunter.page)).objectives[0]!.busy;
+await victim.page.screenshot({ path: `${OUT}/04-survivor-working-objective.png` });
+check("holding E at the fuse box works it: progress bar on screen", working.me!.action === "objective" && /Working/.test(actionText) && working.objectives[0]!.progress > 0.2, `${actionText} ${(working.objectives[0]!.progress * 100).toFixed(0)}%`);
+check("the hunter's client sees the station is busy (flashing lamp)", hunterSeesBusy);
+const fuseDone = await waitFor(async () => (await snap(victim.page)).objectives[0]!.done, (T.objectiveWorkTicks / 60) * 1000 + 3000);
+await victim.page.keyboard.up("KeyE");
+check("the objective completes for everyone", fuseDone && (await snap(hunter.page)).objectives[0]!.done && /Objectives 1\/3/.test(await text(victim.page, "#round-status")));
+
+// Two bots finish the generator and the auger: the gate opens.
+const [B1, B2, B3, B4] = bots as [NetBot, NetBot, NetBot, NetBot];
+await Promise.all([botTo(B1, gen.stand), botTo(B2, auger.stand)]);
+await Promise.all([B1.hold((T.objectiveWorkTicks / 60) * 30 + 20), B2.hold((T.objectiveWorkTicks / 60) * 30 + 20)]);
+const open = await waitFor(async () => (await snap(victim.page)).escapeOpen && (await snap(hunter.page)).escapeOpen, 4000);
+check("three objectives done: the gate opens on both screens", open && /gate OPEN/.test(await text(hunter.page, "#round-status")));
+const zone = sites.escape.zone;
+const zoneMid = { x: (zone.minX + zone.maxX) / 2, y: 0.8, z: (zone.minZ + zone.maxZ) / 2 };
+await teleport(victim.page, zoneMid.x - 7, 0, zoneMid.z + 2);
+await sleep(700);
+const gateGuide = await text(victim.page, "#guide-text");
+await lookAt(victim.page, zoneMid);
+await waitFor(async () => (await snap(victim.page)).gate >= 1, 4000);
+await sleep(200);
+await victim.page.screenshot({ path: `${OUT}/05-gate-open.png` });
+check("the gate swings open and guidance points at it", (await snap(victim.page)).gate >= 1 && /gate/i.test(gateGuide), gateGuide);
+
+// ---------------- the survivor disguises as the yard drum ----------------
+const drum = FARM_MAP.props.find((p) => p.type === "drum" && p.pos[0] === -6.5)!;
+await teleport(victim.page, -4.6, 0, 1.2);
+await sleep(700);
+await lookAt(victim.page, { x: drum.pos[0], y: 0.45, z: drum.pos[2] });
+await click(victim.page);
+const disguised = await waitFor(async () => (await snap(victim.page)).local!.prop === drum.id, 3000);
+check("the survivor transforms into a copy of the drum", disguised);
+// Move the copy 1.6 m east of the original: the two drums now stand side by side.
+await setLook(victim.page, -Math.PI / 2, -0.2);
+await victim.page.keyboard.down("KeyW");
+await waitFor(async () => (await snap(victim.page)).local!.x > drum.pos[0] + 1.6, 3000);
+await victim.page.keyboard.up("KeyW");
+await sleep(800);
+const copyAt = (await snap(victim.page)).local!;
+
+// ---------------- the hunter's view: ordinary drum vs disguised survivor ----------------
+await teleport(hunter.page, -5.7, 0, 6.2);
+await sleep(800);
+await lookAt(hunter.page, { x: (drum.pos[0] + copyAt.x) / 2, y: 0.5, z: drum.pos[2] });
+await sleep(300);
+await hunter.page.screenshot({ path: `${OUT}/06-hunter-view-ordinary-drum-and-disguised-survivor.png` });
+const hv = await snap(hunter.page);
+check("the hunter's screen shows no marker on the disguise (crosshair stays white, no label, no capsule)", hv.crosshair.state === "none" && hv.remotes[vs.sessionId]!.visible === false);
+
+// ---------------- swing at the ordinary drum: effect, no damage ----------------
+await teleport(hunter.page, drum.pos[0], 0, drum.pos[2] + 1.6);
+await sleep(800);
+await lookAt(hunter.page, { x: drum.pos[0], y: 0.45, z: drum.pos[2] });
+await click(hunter.page);
+await sleep(150);
+const plain = await snap(hunter.page);
+await sleep(500);
+check("swinging at an ordinary prop: impact effect, nobody hurt", plain.effectsActive > 0 && (await snap(victim.page)).me!.health === BALANCE.survivor.maxHealth);
+
+// ---------------- swing at the disguised survivor ----------------
+await sleep((BALANCE.melee.cooldownTicks / 60) * 1000 + 100);
+await teleport(hunter.page, copyAt.x, 0, copyAt.z + 1.6);
+await sleep(800);
+await lookAt(hunter.page, { x: copyAt.x, y: 0.45, z: copyAt.z });
+const hunterInfo = () => hunter.page.evaluate(() => ["role-badge", "match-banner", "player-list", "notice", "prompt", "health"].map((id) => { const e = document.getElementById(id)!; return `${id}:${e.hidden}:${e.innerText}`; }).join("|") + `|crosshair:${document.getElementById("crosshair")!.className}`);
+const hudBefore = await hunterInfo();
+const emittedBefore = (await snap(victim.page)).effectsEmitted as number;
+await click(hunter.page);
+await sleep(120);
+await hunter.page.screenshot({ path: `${OUT}/07-hunter-swing-hits-disguised-survivor.png` });
+const coolVisible = !(await hunter.page.isHidden("#cooldown"));
+const hit = await waitFor(async () => (await snap(victim.page)).me!.health === BALANCE.survivor.maxHealth - BALANCE.melee.damage, 2000);
+await sleep(100);
+await victim.page.screenshot({ path: `${OUT}/08-survivor-hurt-view.png` });
+const vAfter = await snap(victim.page);
+const healthText = await text(victim.page, "#health-text");
+const injured = await victim.page.evaluate(() => document.getElementById("vignette")!.className);
+check("the hunter's swing hits: the survivor loses health", hit, healthText);
+check("survivor HUD shows the injury (health bar and red edge)", healthText === `${BALANCE.survivor.maxHealth - BALANCE.melee.damage} / ${BALANCE.survivor.maxHealth}` && /injured|flash/.test(injured), injured);
+check("both screens show the impact effect", (vAfter.effectsEmitted as number) > emittedBefore, `${emittedBefore} -> ${vAfter.effectsEmitted} bursts`);
+const hudAfter = await hunterInfo();
+check("hunter HUD: swing cooldown shown; no other change reveals the hit", coolVisible && hudAfter === hudBefore, hudAfter === hudBefore ? "" : `${hudBefore}  ->  ${hudAfter}`);
+const pushed = Math.hypot(vAfter.local!.x - copyAt.x, vAfter.local!.z - copyAt.z);
+check("knockback pushes the copy away", pushed > 0.4, `${pushed.toFixed(2)} m`);
+
+// ---------------- downed ----------------
+for (let i = 0; i < 4 && (await snap(victim.page)).me!.status === "active"; i++) {
+  await sleep((BALANCE.melee.cooldownTicks / 60) * 1000 + 100);
+  const v = (await snap(victim.page)).local!;
+  await teleport(hunter.page, v.x, 0, v.z + 1.6);
+  await sleep(700);
+  await lookAt(hunter.page, { x: v.x, y: 0.45, z: v.z });
+  await click(hunter.page);
+  await sleep(600);
+}
+const isDown = await waitFor(async () => (await snap(victim.page)).me!.status === "downed", 3000);
+await sleep(400);
+const vd = await snap(victim.page);
+const downBanner = await text(victim.page, "#match-banner");
+check("three hits down the survivor: the copy stays, frozen; downed banner", isDown && vd.local!.prop === drum.id && /You are down/.test(downBanner), downBanner);
+await victim.page.screenshot({ path: `${OUT}/09-survivor-downed.png` });
+const before = (await snap(victim.page)).local!;
+await victim.page.keyboard.down("KeyW");
+await sleep(500);
+await victim.page.keyboard.up("KeyW");
+const after = (await snap(victim.page)).local!;
+check("a downed survivor can't move", Math.hypot(after.x - before.x, after.z - before.z) < 0.05);
+const hdown = await snap(hunter.page);
+const hcopies = (await hunter.page.evaluate(() => (window as any).__niddy.props().copies)) as Array<{ key: string; type: string }>;
+check("the hunter still sees the downed copy, only as an anonymous drum (no label, no marker, no player link)", hcopies.some((c) => c.key.startsWith("entity:") && c.type === "drum") && !hcopies.some((c) => c.key === vs.sessionId) && hdown.crosshair.state === "none");
+
+// ---------------- capture: the hunter holds E next to the downed copy ----------------
+const dpos = (await snap(victim.page)).local!;
+await teleport(hunter.page, dpos.x, 0, dpos.z + 1.4);
+await sleep(700);
+await lookAt(hunter.page, { x: dpos.x, y: 0.4, z: dpos.z });
+await hunter.page.keyboard.down("KeyE");
+await sleep(900);
+const capText = await text(hunter.page, "#action-text");
+await hunter.page.screenshot({ path: `${OUT}/10-hunter-capturing.png` });
+const caught = await waitFor(async () => (await snap(victim.page)).me!.status === "captured", (T.captureTicks / 60) * 1000 + 3000);
+await hunter.page.keyboard.up("KeyE");
+check("the hunter's capture bar fills while holding E", /Capturing/.test(capText), capText);
+await sleep(800);
+const vc = await snap(victim.page);
+const area = sites.holding.area;
+const capBanner = await text(victim.page, "#match-banner");
+check("captured: sent to the barn cage as a person, the copy removed", caught && vc.local!.prop === NO_PROP && vc.local!.x > area.minX && vc.local!.x < area.maxX && vc.local!.z > area.minZ && vc.local!.z < area.maxZ && /captured/.test(capBanner), capBanner);
+await victim.page.screenshot({ path: `${OUT}/11-survivor-in-cage.png` });
+const hInfo2 = await text(hunter.page, "#round-status");
+check("hunter HUD counts the capture (no positions shown)", /1 captured/.test(hInfo2), hInfo2);
+
+// ---------------- rescue by a bot ----------------
+await botTo(B3, sites.holding.lock.stand);
+await B3.hold((T.rescueTicks / 60) * 30 + 20);
+const freed = await waitFor(async () => (await snap(victim.page)).me!.status === "active", 3000);
+await sleep(500);
+check("a teammate rescues them: back in play with reduced health", freed && (await text(victim.page, "#health-text")) === `${BALANCE.rescue.health} / ${BALANCE.survivor.maxHealth}`, await text(victim.page, "#health-text"));
+await victim.page.screenshot({ path: `${OUT}/12-survivor-rescued.png` });
+
+// ---------------- escape ----------------
+await teleport(victim.page, zoneMid.x, 0, zoneMid.z);
+await sleep(400);
+const escText = await waitFor(async () => /Escaping/.test(await text(victim.page, "#action-text")), 2000);
+const gone = await waitFor(async () => (await snap(victim.page)).me!.status === "escaped", (T.escapeTicks / 60) * 1000 + 3000);
+await sleep(500);
+const escBanner = await text(victim.page, "#match-banner");
+check("standing in the open gate's zone: escaping bar, then escaped", escText && gone && /You escaped!/.test(escBanner), escBanner);
+await victim.page.screenshot({ path: `${OUT}/13-survivor-escaped-spectating.png` });
+check("the hunter no longer sees the escaped survivor", (await snap(hunter.page)).remotes[vs.sessionId]!.inPlay === false);
+
+// The bots escape too: the round ends, survivors win.
+await Promise.all([B1, B2, B3, B4].map((b, i) => botTo(b, [zoneMid.x, 0, zoneMid.z], (i % 2) * 0.8 - 0.4, Math.floor(i / 2) * 0.8 - 0.4)));
+await Promise.all([B1, B2, B3, B4].map(async (b) => { for (let i = 0; i < (T.escapeTicks / 60) * 30 + 30; i++) await b.tick(0, 0); }));
+const ended = await waitFor(async () => (await snap(victim.page)).phase === "ended" && (await snap(hunter.page)).phase === "ended", 4000);
+await sleep(500);
+const vr = await snap(victim.page);
+const vTitle = await text(victim.page, "#results-title"), hTitle = await text(hunter.page, "#results-title");
+const table = await text(victim.page, "#results-table");
+check("results screen on both: survivors win", ended && vTitle === "Survivors win!" && hTitle === "Survivors win!" && vr.results!.winner === "survivors", `${vTitle} / ${hTitle}`);
+check("results list escapes, captures, objectives and round time", vr.results!.escaped === 5 && vr.results!.captured === 0 && vr.results!.objectives === 3 && /Escaped\s*5/.test(table) && /Objectives\s*3 of 4/.test(table) && /Round time\s*\d+:\d\d/.test(table), table.replace(/\s+/g, " "));
+await victim.page.screenshot({ path: `${OUT}/14-results-survivor.png` });
+await hunter.page.screenshot({ path: `${OUT}/15-results-hunter.png` });
+const lobbyAgain = await waitFor(async () => (await snap(victim.page)).phase === "lobby" && (await snap(hunter.page)).phase === "lobby", (T.endedHoldTicks / 60) * 1000 + 4000);
+await sleep(400);
+check("back to the lobby: results closed, warm-up again", lobbyAgain && (await victim.page.isHidden("#results")) && (await text(victim.page, "#role-badge")) === "WARM-UP" && (await snap(victim.page)).me!.status === "none");
+
+for (const b of bots) await b.room.leave(true);
+await hunter.ctx.close();
+await victim.ctx.close();
+await browser.close();
+console.log(failures === 0 ? "\nAll browser round checks passed." : `\n${failures} browser round check(s) FAILED.`);
+process.exit(failures === 0 ? 0 : 1);

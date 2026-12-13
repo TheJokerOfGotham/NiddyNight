@@ -1,5 +1,7 @@
 import * as THREE from "three";
-import { PLAYER_COLORS, PLAYER_SHAPE, type NetPlayer } from "@niddynight/shared";
+import { NO_PROP, PLAYER_COLORS, PLAYER_SHAPE, type Role } from "@niddynight/shared";
+import type { SeenPlayer } from "../networking/views.js";
+import { CharacterRig } from "./CharacterRig.js";
 
 interface Snapshot {
   t: number; // server time (ms)
@@ -9,7 +11,16 @@ interface Snapshot {
   yaw: number;
   pitch: number;
   sprinting: boolean;
+  /** Form at this snapshot: prop id or NO_PROP. */
+  prop: number;
+  heading: number;
+  tiltX: number;
+  tiltZ: number;
+  /** Movement skill in progress (slam wind-up/recovery or burst), ticks left. */
+  skillTicks: number;
 }
+
+const TICK_MS = 1000 / 60;
 
 /** Keep ~1 s of history; far more than the 100 ms interpolation delay needs. */
 const MAX_SNAPSHOTS = 30;
@@ -19,16 +30,58 @@ const MAX_EXTRAPOLATION_MS = 100;
 const capsuleGeometry = new THREE.CapsuleGeometry(PLAYER_SHAPE.radius, PLAYER_SHAPE.halfHeight * 2, 4, 12);
 const visorGeometry = new THREE.BoxGeometry(0.42, 0.14, 0.12);
 const visorMaterial = new THREE.MeshBasicMaterial({ color: 0x111111 });
+// The hunter: a darker, broader figure with glowing eyes and a club.
+const hunterMaterial = new THREE.MeshLambertMaterial({ color: 0x3a1a18, flatShading: true });
+const hunterEyeMaterial = new THREE.MeshBasicMaterial({ color: 0xff3b1f });
+const clubGeometry = new THREE.BoxGeometry(0.09, 0.85, 0.09).translate(0, 0.42, 0);
+const clubHeadGeometry = new THREE.BoxGeometry(0.16, 0.22, 0.16).translate(0, 0.82, 0);
+const clubMaterial = new THREE.MeshLambertMaterial({ color: 0x4a3524, flatShading: true });
+/** Swing animation length (s). */
+export const SWING_SECONDS = 0.32;
 
 /**
  * Another player's visual representation. Never simulated locally: it renders
  * the server's history INTERPOLATION_DELAY_MS in the past, interpolating
  * between the two snapshots that bracket that moment.
+ *
+ * The form is part of that history, so a transformation appears for everyone
+ * at the same point on the timeline as the movement around it. While the
+ * player is a prop, this object renders NOTHING (no capsule, visor or name
+ * label): it only reports the interpolated pose, and GameSession moves the
+ * prop's own instance there.
  */
 export class RemotePlayer {
   readonly root = new THREE.Group();
-  private readonly body: THREE.Mesh;
-  private readonly head = new THREE.Group();
+  /** Interpolated state at the current render time. */
+  readonly renderPos = { x: 0, y: 0, z: 0 };
+  renderHeading = 0;
+  renderProp = NO_PROP;
+  /** Interpolated tip (pitch/roll) of a transformed player's copy. */
+  renderTiltX = 0;
+  renderTiltZ = 0;
+  /** Skill ticks left at the render time (drives slam / burst effects in step with the movement). */
+  renderSkillTicks = 0;
+  /** Hunter: tick of their latest scan (a change plays the pulse). */
+  scanTick = 0;
+  /** In the room and connected (a dropped player's human body is hidden; their prop stays put). */
+  private connected = true;
+  /** In play (not eliminated, not spectating). */
+  private alive = true;
+  /** Whether this client currently receives the player's body (out of sight for the hunter, etc.). */
+  private present = true;
+  role: Role = "none";
+  status = "none";
+  private spawnSeq = -1;
+  /** Holds the visible character (one rig per role, so a role change never rebuilds anything). */
+  private readonly body = new THREE.Group();
+  private readonly survivorRig: CharacterRig;
+  private readonly hunterRig: CharacterRig;
+  private rig: CharacterRig;
+  private lastPos = new THREE.Vector3();
+  private speed = 0;
+  private vy = 0;
+  private prevSkill = 0;
+  private prevScan = -1;
   private label: THREE.Sprite;
   private snapshots: Snapshot[] = [];
   private lean = 0;
@@ -40,16 +93,14 @@ export class RemotePlayer {
     name: string,
   ) {
     const color = PLAYER_COLORS[colorIndex % PLAYER_COLORS.length] ?? 0xffffff;
-    this.body = new THREE.Mesh(capsuleGeometry, new THREE.MeshLambertMaterial({ color, flatShading: true }));
-    this.body.castShadow = true;
+    // Procedural characters (feet at the rig origin; the root sits at the capsule centre).
+    this.survivorRig = new CharacterRig("survivor", color);
+    this.hunterRig = new CharacterRig("hunter", color);
+    for (const r of [this.survivorRig, this.hunterRig]) r.root.position.y = -(PLAYER_SHAPE.halfHeight + PLAYER_SHAPE.radius);
+    this.hunterRig.root.visible = false;
+    this.rig = this.survivorRig;
+    this.body.add(this.survivorRig.root, this.hunterRig.root);
     this.root.add(this.body);
-
-    // Visor shows facing direction and pitch. Model faces -Z like the camera.
-    const visor = new THREE.Mesh(visorGeometry, visorMaterial);
-    visor.position.set(0, 0, -PLAYER_SHAPE.radius + 0.03);
-    this.head.add(visor);
-    this.head.position.y = PLAYER_SHAPE.eyeOffset - 0.05;
-    this.body.add(this.head);
 
     this.label = createLabel(name);
     this.labelText = name;
@@ -58,16 +109,91 @@ export class RemotePlayer {
   }
 
   /** Record the authoritative state at server time `t`. Ignores stale/duplicate times. */
-  pushSnapshot(t: number, p: NetPlayer): void {
+  pushSnapshot(t: number, p: SeenPlayer): void {
+    if (!this.present) {
+      // Back in view (or first seen): start a fresh history, no sliding in from where we last saw them.
+      this.present = true;
+      this.snapshots = [];
+    }
+    // Teleported (match start / back to the lobby): don't slide across the map.
+    if (p.spawnSeq !== this.spawnSeq) {
+      this.spawnSeq = p.spawnSeq;
+      this.snapshots = [];
+    }
+    if (p.role !== this.role) this.setRole(p.role);
+    this.status = p.status;
+    this.scanTick = p.scanTick ?? 0;
+    if (p.alive !== this.alive) {
+      this.alive = p.alive;
+      this.applyVisibility();
+    }
     const last = this.snapshots[this.snapshots.length - 1];
     if (last && t <= last.t) return; // out-of-order or duplicate
-    this.snapshots.push({ t, x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch, sprinting: p.sprinting });
+    this.snapshots.push({ t, x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch, sprinting: p.sprinting, prop: p.prop, heading: p.heading, tiltX: p.tiltX, tiltZ: p.tiltZ, skillTicks: p.skillTicks ?? 0 });
     if (this.snapshots.length > MAX_SNAPSHOTS) this.snapshots.shift();
     if (p.name !== this.labelText) this.setName(p.name);
   }
 
-  setVisible(v: boolean): void {
-    this.root.visible = v;
+  /** Real-time shadows for this character (quality setting). */
+  setCastShadow(on: boolean): void {
+    this.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.castShadow = on; });
+  }
+
+  /** The server stopped sending this player's body (filtered out): nothing to draw. */
+  setAbsent(): void {
+    if (!this.present) return;
+    this.present = false;
+    this.snapshots = [];
+    this.renderProp = NO_PROP;
+    this.applyVisibility();
+  }
+
+  /** Public facts only (no body): role and liveness still matter for the HUD. */
+  setPublic(role: Role, alive: boolean, status: string): void {
+    if (role !== this.role) this.setRole(role);
+    this.status = status;
+    if (alive !== this.alive) {
+      this.alive = alive;
+      this.applyVisibility();
+    }
+  }
+
+  setConnected(v: boolean): void {
+    this.connected = v;
+    this.applyVisibility();
+  }
+
+  /** Whether the name label would be drawn (it is a child of root). */
+  get labelVisible(): boolean {
+    return this.root.visible && this.label.visible;
+  }
+
+  /** In play: not eliminated or spectating (their copy, if any, is gone too). */
+  get inPlay(): boolean {
+    return this.alive && this.present;
+  }
+
+  private setRole(role: Role): void {
+    this.role = role;
+    const hunter = role === "hunter";
+    this.hunterRig.root.visible = hunter;
+    this.survivorRig.root.visible = !hunter;
+    this.rig = hunter ? this.hunterRig : this.survivorRig;
+  }
+
+  /** The hunter swung: play the club animation. */
+  playSwing(): void {
+    this.rig.play("swing");
+  }
+
+  /** Current one-shot animation (tests). */
+  get animation(): string | null {
+    return this.rig.busy;
+  }
+
+  /** The human body is shown only for a connected, living player in normal form. */
+  private applyVisibility(): void {
+    this.root.visible = this.present && this.connected && this.alive && this.renderProp === NO_PROP && this.snapshots.length > 0;
   }
 
   /** Clear history, e.g. after the player reappears from a reconnect. */
@@ -79,43 +205,83 @@ export class RemotePlayer {
     const s = this.snapshots;
     if (s.length === 0) return;
 
-    let x: number, y: number, z: number, yaw: number, pitch: number, sprinting: boolean;
+    let x: number, y: number, z: number, yaw: number, pitch: number, sprinting: boolean, prop: number, heading: number, tiltX: number, tiltZ: number, skillTicks: number;
     const first = s[0]!;
     const last = s[s.length - 1]!;
 
     if (renderTime <= first.t || s.length === 1) {
-      ({ x, y, z, yaw, pitch, sprinting } = first.t >= renderTime ? first : last);
+      ({ x, y, z, yaw, pitch, sprinting, prop, heading, tiltX, tiltZ, skillTicks } = first.t >= renderTime ? first : last);
     } else if (renderTime >= last.t) {
       // Starved of updates (late packet): extrapolate briefly from the last two, then hold.
+      // Never across a form change (that is a jump, not motion).
       const prev = s[s.length - 2]!;
       const span = last.t - prev.t;
       const ahead = Math.min(renderTime - last.t, MAX_EXTRAPOLATION_MS);
-      const k = span > 0 ? ahead / span : 0;
+      const k = span > 0 && prev.prop === last.prop ? ahead / span : 0;
       x = last.x + (last.x - prev.x) * k;
       y = last.y + (last.y - prev.y) * k;
       z = last.z + (last.z - prev.z) * k;
-      ({ yaw, pitch, sprinting } = last);
+      ({ yaw, pitch, sprinting, prop, heading, tiltX, tiltZ, skillTicks } = last);
     } else {
       let i = s.length - 2;
       while (i > 0 && s[i]!.t > renderTime) i--;
       const a = s[i]!;
       const b = s[i + 1]!;
-      const k = (renderTime - a.t) / (b.t - a.t);
-      x = a.x + (b.x - a.x) * k;
-      y = a.y + (b.y - a.y) * k;
-      z = a.z + (b.z - a.z) * k;
-      yaw = lerpAngle(a.yaw, b.yaw, k);
-      pitch = a.pitch + (b.pitch - a.pitch) * k;
-      sprinting = b.sprinting;
+      if (a.prop !== b.prop) {
+        // The transform (or return to normal) happens at b: hold a's pose until then.
+        ({ x, y, z, yaw, pitch, sprinting, prop, heading, tiltX, tiltZ, skillTicks } = a);
+      } else {
+        const k = (renderTime - a.t) / (b.t - a.t);
+        x = a.x + (b.x - a.x) * k;
+        y = a.y + (b.y - a.y) * k;
+        z = a.z + (b.z - a.z) * k;
+        yaw = lerpAngle(a.yaw, b.yaw, k);
+        pitch = a.pitch + (b.pitch - a.pitch) * k;
+        heading = lerpAngle(a.heading, b.heading, k);
+        sprinting = b.sprinting;
+        prop = a.prop;
+        tiltX = a.tiltX + (b.tiltX - a.tiltX) * k;
+        tiltZ = a.tiltZ + (b.tiltZ - a.tiltZ) * k;
+        // Integer countdown, followed tick by tick. A skill that started between the
+        // two snapshots (b > a) is counted from b once the render time reaches it.
+        const r = renderTime / TICK_MS, ta = a.t / TICK_MS, tb = b.t / TICK_MS;
+        skillTicks = b.skillTicks > a.skillTicks && r >= tb - 1
+          ? Math.round(b.skillTicks + (tb - r))
+          : Math.max(0, Math.round(a.skillTicks - (r - ta)));
+      }
     }
+
+    this.renderPos.x = x;
+    this.renderPos.y = y;
+    this.renderPos.z = z;
+    this.renderHeading = heading;
+    this.renderTiltX = tiltX;
+    this.renderTiltZ = tiltZ;
+    this.renderSkillTicks = skillTicks;
+    if (prop !== this.renderProp) {
+      this.renderProp = prop;
+    }
+    this.applyVisibility();
 
     this.root.position.set(x, y, z);
     this.root.rotation.y = yaw;
-    this.head.rotation.x = pitch * 0.6;
-    // Lean forward while sprinting so sprint is readable at a glance.
-    const targetLean = sprinting ? -0.18 : 0;
-    this.lean += (targetLean - this.lean) * Math.min(1, dt * 10);
-    this.body.rotation.x = this.lean;
+    // Animation inputs from the interpolated motion (smoothed), the synced skill and scan state, and status.
+    if (dt > 0) {
+      const sp = Math.hypot(x - this.lastPos.x, z - this.lastPos.z) / dt;
+      this.speed += (Math.min(sp, 12) - this.speed) * Math.min(1, dt * 10);
+      this.vy += ((y - this.lastPos.y) / dt - this.vy) * Math.min(1, dt * 10);
+    }
+    this.lastPos.set(x, y, z);
+    if (this.role === "hunter") {
+      if (skillTicks > this.prevSkill + 10) this.rig.play("slam");
+      if (this.prevScan >= 0 && this.scanTick !== this.prevScan && this.scanTick > 0) this.rig.play("scan");
+      this.prevScan = this.scanTick;
+    }
+    this.prevSkill = skillTicks;
+    if (this.root.visible) {
+      this.rig.update(dt, sprinting ? Math.max(this.speed, 6) : this.speed, Math.abs(this.vy) > 1.2, this.status === "captured");
+      this.rig.look(pitch);
+    }
   }
 
   private setName(name: string): void {
@@ -129,7 +295,8 @@ export class RemotePlayer {
   }
 
   dispose(): void {
-    (this.body.material as THREE.Material).dispose();
+    this.survivorRig.dispose();
+    this.hunterRig.dispose();
     disposeLabel(this.label);
     this.root.removeFromParent();
   }

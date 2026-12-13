@@ -5,18 +5,124 @@ import { ALL_BUTTONS_MASK, type MoveInput } from "../types/player.js";
 /** Client -> server message types. */
 export const ClientMessage = {
   Input: "input",
+  /** Lobby: payload `true` / `false` (ready to start the match). */
+  Ready: "ready",
+  /** Test hook (server must run with TEST_HOOKS=1): payload [x, y, z] feet position. */
+  TestTeleport: "test_teleport",
 } as const;
+
+/** Server -> client message types. */
+export const ServerMessage = {
+  /** A transform/revert request was rejected; payload is a NoticeMessage. */
+  Notice: "notice",
+  /** Broadcast: the hunter swung (AttackMessage). Same for a hit, a wall or an ordinary prop. */
+  Attack: "attack",
+  /** Sent only to the survivor who was hit (HurtMessage). */
+  Hurt: "hurt",
+  /** Round events for the HUD feed (RoundEventMessage). Each kind goes only to the players it concerns. */
+  Event: "event",
+  /** The hunter's Prop Scan result (ScanResultMessage), sent to the hunter only. */
+  Scan: "scan",
+  /** The hunter's own anti-camping meters (CampMessage), sent to the hunter only. */
+  Camp: "camp",
+} as const;
+
+export interface RoundEventMessage {
+  kind:
+    | "downed" | "got_up" | "captured" | "rescued" | "eliminated" | "escaped" | "objective_done" | "escape_open" | "hunter_released"
+    // Milestone 6
+    | "scanned" // to each survivor: the hunter scanned; `detected` only for those it counted
+    | "decoy_found" // to the hunter and the decoy's owner: a capture revealed a decoy
+    | "decoy_gone" // to the owner: their decoy expired
+    | "rigged" // to the survivor who rigged a distraction (it goes off in a moment)
+    | "cage_guarded" | "cage_unguarded" | "gate_guarded" | "gate_unguarded" // to survivors (anti-camping)
+    | "thunder"; // to everyone, at the same moment
+  /** Player concerned (session id), if any. */
+  who?: string;
+  /** Objective station index, for objective_done. */
+  objective?: number;
+  /** Objectives done so far, for objective_done (events arrive before the state patch). */
+  count?: number;
+  /** scanned: you were among the detected. */
+  detected?: boolean;
+  /** thunder: drives the flash pattern and rumble so every client plays the same one. */
+  seed?: number;
+}
+
+/**
+ * Prop Scan result: how many disguised survivors were within range, and which
+ * quarters around the hunter (relative to where they faced: bit 0 front,
+ * 1 right, 2 back, 3 left) held at least one. No positions, ids or distances.
+ */
+export interface ScanResultMessage {
+  count: number;
+  quadrants: number;
+}
+
+/** The hunter's anti-camping meters, 0..1 (sent only to the hunter, when they change). */
+export interface CampMessage {
+  cage: number;
+  gate: number;
+}
+
+export interface AttackMessage {
+  by: string;
+  /** Where the swing landed, or null for a whiff (swing animation only). */
+  impact: [number, number, number] | null;
+}
+
+export interface HurtMessage {
+  damage: number;
+  health: number;
+  /** Where the blow came from (hunter position), for the damage direction indicator. */
+  fromX: number;
+  fromZ: number;
+}
+
+/** Why the server refused a prop action. Clients map these to short HUD hints. */
+export type NoticeCode =
+  | "invalid" // no such prop, or not transformable
+  | "taken" // another player is already a copy of it
+  | "out_of_range"
+  | "not_visible" // the view ray does not reach it (wall, other object in the way)
+  | "no_room" // no room for the prop copy where the player stands
+  | "cooldown"
+  | "no_exit" // no room for a standing player here
+  | "not_disguised" // decoy: only while disguised
+  | "decoy_limit" // decoy: none left this round, or one already out
+  | "decoy_spot"; // decoy: no valid spot beside you
+
+export interface NoticeMessage {
+  code: NoticeCode;
+  /** Input sequence the request arrived with, so clients can match it. */
+  seq: number;
+}
 
 /** Options sent with create/join. */
 export interface JoinOptions {
   name?: string;
+  /** Test hook, honoured only when the server runs with TEST_HOOKS=1: make this player the hunter. */
+  preferHunter?: boolean;
+  /** Test hook (TEST_HOOKS=1, room creator only): short round timings for automated end-to-end tests. */
+  fastRound?: boolean;
+  /** Test hook (TEST_HOOKS=1, with fastRound): override the round length in seconds (time-up tests). */
+  roundSeconds?: number;
+  /** Test hook (TEST_HOOKS=1, with fastRound): distant thunder every this many seconds. */
+  thunderSeconds?: number;
 }
 
 /**
- * One input frame on the wire: [seq, buttons, yaw, pitch].
+ * One input frame on the wire: [seq, buttons, yaw, pitch] or, on the tick the
+ * player clicks a prop, [seq, buttons, yaw, pitch, targetPropId].
  * A tuple keeps msgpack payloads small (no repeated keys).
+ *
+ * Carrying actions inside the input stream means the server applies them at
+ * exactly the tick the client clicked (same position, same view direction),
+ * and the existing seq dedupe discards replayed or duplicated actions.
  */
-export type InputFrame = [seq: number, buttons: number, yaw: number, pitch: number];
+export type InputFrame =
+  | [seq: number, buttons: number, yaw: number, pitch: number]
+  | [seq: number, buttons: number, yaw: number, pitch: number, target: number];
 
 /** Payload of ClientMessage.Input: frames in ascending seq order. */
 export type InputMessage = InputFrame[];
@@ -27,11 +133,15 @@ export type InputMessage = InputFrame[];
  */
 export const MAX_FRAMES_PER_MESSAGE = 8;
 
-export function encodeInputFrame(seq: number, input: MoveInput): InputFrame {
-  return [seq, input.buttons, input.yaw, input.pitch];
+/** Upper bound for a prop id on the wire (ids are small array indices). */
+export const MAX_PROP_ID = 4095;
+
+export function encodeInputFrame(seq: number, input: MoveInput, target?: number): InputFrame {
+  return target === undefined ? [seq, input.buttons, input.yaw, input.pitch] : [seq, input.buttons, input.yaw, input.pitch, target];
 }
 
-export type ParsedFrame = { seq: number; input: MoveInput };
+/** `target` is present only on a frame where the player asked to transform into that prop. */
+export type ParsedFrame = { seq: number; input: MoveInput; target?: number };
 
 /**
  * Validates an untrusted input message. Returns null if anything is malformed;
@@ -42,24 +152,27 @@ export function parseInputMessage(raw: unknown): ParsedFrame[] | null {
   const out: ParsedFrame[] = [];
   let prevSeq = -Infinity;
   for (const frame of raw) {
-    if (!Array.isArray(frame) || frame.length !== 4) return null;
-    const [seq, buttons, yaw, pitch] = frame as unknown[];
+    if (!Array.isArray(frame) || (frame.length !== 4 && frame.length !== 5)) return null;
+    const [seq, buttons, yaw, pitch, target] = frame as unknown[];
     if (!Number.isSafeInteger(seq) || (seq as number) < 0) return null;
     if (!Number.isInteger(buttons) || (buttons as number) < 0 || ((buttons as number) & ~ALL_BUTTONS_MASK) !== 0) {
       return null;
     }
     if (typeof yaw !== "number" || !Number.isFinite(yaw)) return null;
     if (typeof pitch !== "number" || !Number.isFinite(pitch)) return null;
+    if (frame.length === 5 && (!Number.isInteger(target) || (target as number) < 0 || (target as number) > MAX_PROP_ID)) return null;
     if ((seq as number) <= prevSeq) return null; // must be strictly ascending within a message
     prevSeq = seq as number;
-    out.push({
+    const parsed: ParsedFrame = {
       seq: seq as number,
       input: {
         buttons: buttons as number,
         yaw: normalizeAngle(yaw),
         pitch: clamp(pitch, -MOVEMENT.pitchLimit, MOVEMENT.pitchLimit),
       },
-    });
+    };
+    if (frame.length === 5) parsed.target = target as number;
+    out.push(parsed);
   }
   return out;
 }

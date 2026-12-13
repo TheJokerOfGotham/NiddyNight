@@ -2,9 +2,11 @@
  * Character movement tuning. Shared so client prediction and server simulation
  * produce identical results for identical inputs.
  */
+import { BALANCE } from "./balance.js";
+
 export const MOVEMENT = {
-  walkSpeed: 4.5, // m/s
-  sprintSpeed: 7.5, // m/s
+  walkSpeed: BALANCE.survivor.walkSpeed, // m/s
+  sprintSpeed: BALANCE.survivor.sprintSpeed, // m/s
   groundAccel: 60, // m/s^2 toward target velocity while grounded and pushing a key
   groundDecel: 40, // m/s^2 braking while grounded with no input
   airAccel: 12, // m/s^2 limited air control
@@ -14,6 +16,111 @@ export const MOVEMENT = {
   /** Pitch is clamped just shy of straight up/down to avoid gimbal flip. */
   pitchLimit: Math.PI / 2 - 0.01,
 } as const;
+
+/**
+ * Tunables the shared movement step reads. Humans use HUMAN_MOVE; each prop
+ * size class has its own set (see constants/props.ts), so a transformed
+ * player runs the very same step function with different numbers.
+ */
+export interface MoveParams {
+  walkSpeed: number;
+  /** Equal to walkSpeed for forms that cannot sprint. */
+  sprintSpeed: number;
+  groundAccel: number;
+  groundDecel: number;
+  airAccel: number;
+  jumpSpeed: number;
+  /** Max body turn rate (rad/s) toward the view yaw while moving. Infinity = faces the camera instantly. */
+  turnRate: number;
+  /**
+   * Ground steeper than this makes the character slide down. Props use ~90°
+   * (never slide): a wide flat-bottomed cylinder touching stair edges reports
+   * steep contact normals, and sliding on those would push it back down stairs.
+   */
+  minSlopeSlideDeg: number;
+  /**
+   * On walkable slopes, keep the intended horizontal speed instead of adopting
+   * the slightly shorter slope-projected movement. Humans re-accelerate within
+   * a tick anyway (and keep their M1 behaviour bit for bit); slowly
+   * accelerating props would otherwise crawl up ramps at a fraction of their
+   * speed. Walls still stop the velocity as before.
+   */
+  slopeKeepsSpeed: boolean;
+  /** Visual tipping (pitch/roll) dynamics; null = never tips (humans). */
+  tip: TipProfile | null;
+  /** Movement skill on Ability2 (F): props burst, the hunter slams; null = none (humans). */
+  skill: SkillParams | null;
+}
+
+/**
+ * A movement skill, simulated in the shared step (predicted like walking).
+ *  - burst: for `ticks`, the target speed is `speed` along the input (or facing) direction;
+ *  - slam: for `ticks` (wind-up + recovery) the body is held in place; the server
+ *    resolves the shockwave when the wind-up ends.
+ * Both start only on the ground and only when the cooldown is over.
+ */
+export type SkillParams =
+  | { kind: "burst"; ticks: number; cooldownTicks: number; speed: number; accel: number }
+  | { kind: "slam"; ticks: number; cooldownTicks: number; windupTicks: number };
+
+/** A prop's burst, scaled from its walk speed (same feel for every size class). */
+export function burstSkill(walkSpeed: number): SkillParams {
+  const b = BALANCE.abilities.burst;
+  return { kind: "burst", ticks: b.ticks, cooldownTicks: b.cooldownTicks, speed: walkSpeed * b.speedFactor, accel: b.accel };
+}
+
+export const SLAM_SKILL: SkillParams = {
+  kind: "slam",
+  ticks: BALANCE.abilities.slam.windupTicks + BALANCE.abilities.slam.recoveryTicks,
+  windupTicks: BALANCE.abilities.slam.windupTicks,
+  cooldownTicks: BALANCE.abilities.slam.cooldownTicks,
+};
+
+/**
+ * Pitch/roll dynamics of a transformed prop: a damped spring per world axis
+ * (tilt about X and Z). Simulated in the shared movement step, so it is
+ * deterministic, predicted and reconciled like position. Visual only: the
+ * collider stays upright. Derived from the prop's geometry in catalog.ts.
+ */
+export interface TipProfile {
+  /** Angular velocity gained per m/s of horizontal velocity change (inertia: top lags). */
+  accelGain: number;
+  /** Angular velocity kick per (m/s of fall speed × m/s of horizontal speed) on landing (top carries on). */
+  landingGain: number;
+  /** Angular velocity kick per m/s of horizontal speed on take-off (base leaves first, top tips back). */
+  takeoffGain: number;
+  /** Angular velocity kick per unit of hit strength (hunter knockback). */
+  hitGain: number;
+  /** Restoring stiffness (rad/s² per rad) on the ground; in the air only `airStiffnessFactor` of it. */
+  stiffness: number;
+  /** Damping (rad/s² per rad/s). */
+  damping: number;
+  /** Max tilt from upright (rad) and max tilt rate (rad/s). */
+  maxTilt: number;
+  maxAngVel: number;
+}
+
+export const HUMAN_MOVE: MoveParams = {
+  walkSpeed: MOVEMENT.walkSpeed,
+  sprintSpeed: MOVEMENT.sprintSpeed,
+  groundAccel: MOVEMENT.groundAccel,
+  groundDecel: MOVEMENT.groundDecel,
+  airAccel: MOVEMENT.airAccel,
+  jumpSpeed: MOVEMENT.jumpSpeed,
+  turnRate: Infinity,
+  minSlopeSlideDeg: 50,
+  slopeKeepsSpeed: false,
+  tip: null,
+  skill: null,
+};
+
+/** The hunter: same body as a human, tuned to chase (see BALANCE.hunter). */
+export const HUNTER_MOVE: MoveParams = {
+  ...HUMAN_MOVE,
+  walkSpeed: BALANCE.hunter.walkSpeed,
+  sprintSpeed: BALANCE.hunter.sprintSpeed,
+  skill: SLAM_SKILL,
+};
 
 /** Player capsule dimensions (Rapier capsules are defined by half-height + radius). */
 export const PLAYER_SHAPE = {

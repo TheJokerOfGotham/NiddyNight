@@ -2,11 +2,18 @@ import { Client, type Room } from "@colyseus/sdk";
 import {
   ClientMessage,
   ROOM_NAME,
+  ServerMessage,
   isValidRoomCode,
   normalizeRoomCode,
   type InputFrame,
   type JoinOptions,
   type NetRoomState,
+  type NoticeMessage,
+  type AttackMessage,
+  type HurtMessage,
+  type RoundEventMessage,
+  type ScanResultMessage,
+  type CampMessage,
 } from "@niddynight/shared";
 
 export type GameRoom = Room<any, NetRoomState>;
@@ -17,6 +24,15 @@ export interface ConnectionEvents {
   /** Connection lost; the SDK is retrying automatically. */
   onDrop(): void;
   onReconnect(): void;
+  /** The server refused a prop action. */
+  onNotice(msg: NoticeMessage): void;
+  onAttack(msg: AttackMessage): void;
+  onHurt(msg: HurtMessage): void;
+  onEvent(msg: RoundEventMessage): void;
+  /** Hunter only: Prop Scan result. */
+  onScan(msg: ScanResultMessage): void;
+  /** Hunter only: own anti-camping meters. */
+  onCamp(msg: CampMessage): void;
   /** Left for good: `consented` is false when kicked or reconnection failed. */
   onLeave(consented: boolean, code: number): void;
 }
@@ -39,15 +55,23 @@ export class NetworkClient {
     return this.room?.roomId ?? "";
   }
 
+  /** Test hook: ask to be the hunter (honoured only by a server running with TEST_HOOKS=1). */
+  preferHunter = false;
+
+  /** Test hook: short round timings (TEST_HOOKS=1 servers only). */
+  fastRound = false;
+  /** Test hook (?thunder=N with ?fast=1): thunder every N seconds. */
+  thunderSeconds = 0;
+
   async createRoom(name: string): Promise<GameRoom> {
-    const options: JoinOptions = { name };
+    const options: JoinOptions = { name, preferHunter: this.preferHunter, fastRound: this.fastRound, ...(this.thunderSeconds > 0 ? { thunderSeconds: this.thunderSeconds } : {}) };
     return this.adopt(await this.client.create<NetRoomState>(ROOM_NAME, options));
   }
 
   async joinRoom(rawCode: string, name: string): Promise<GameRoom> {
     const code = normalizeRoomCode(rawCode);
     if (!isValidRoomCode(code)) throw new Error("Room codes are 5 characters, e.g. K7QXM.");
-    const options: JoinOptions = { name };
+    const options: JoinOptions = { name, preferHunter: this.preferHunter };
     return this.adopt(await this.client.joinById<NetRoomState>(code, options));
   }
 
@@ -56,6 +80,12 @@ export class NetworkClient {
     const room = this.room;
     if (!room) throw new Error("Not in a room");
     room.onStateChange((state: NetRoomState) => events.onState(state));
+    room.onMessage(ServerMessage.Notice, (msg: NoticeMessage) => events.onNotice(msg));
+    room.onMessage(ServerMessage.Attack, (msg: AttackMessage) => events.onAttack(msg));
+    room.onMessage(ServerMessage.Hurt, (msg: HurtMessage) => events.onHurt(msg));
+    room.onMessage(ServerMessage.Event, (msg: RoundEventMessage) => events.onEvent(msg));
+    room.onMessage(ServerMessage.Scan, (msg: ScanResultMessage) => events.onScan(msg));
+    room.onMessage(ServerMessage.Camp, (msg: CampMessage) => events.onCamp(msg));
     room.onDrop(() => events.onDrop());
     room.onReconnect(() => events.onReconnect());
     room.onLeave((code: number) => {
@@ -69,6 +99,11 @@ export class NetworkClient {
   sendInputs(frames: InputFrame[]): void {
     if (frames.length === 0 || !this.room) return;
     this.room.send(ClientMessage.Input, frames);
+  }
+
+  /** A small control message (e.g. ready toggle). */
+  send(type: string, payload: unknown): void {
+    this.room?.send(type, payload);
   }
 
   ping(cb: (ms: number) => void): void {

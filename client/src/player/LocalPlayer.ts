@@ -1,18 +1,30 @@
 import type RAPIER from "@dimforge/rapier3d-compat";
 import {
   FIXED_DT,
+  HUMAN_FORM,
   copyMoveState,
+  createFormCollider,
   createMoveState,
   createPhysicsWorld,
-  createPlayerCollider,
+  findTransformTarget,
+  formFor,
+  setColliderForm,
   stepMovement,
-  TEST_LEVEL,
+  FARM_MAP,
+  PropColliders,
+  DoorColliders,
+  type FormSpec,
   type MoveInput,
   type MoveState,
-  type NetPlayer,
+  type NetBody,
+  type Role,
+  type NetProp,
   type PhysicsWorld,
 } from "@niddynight/shared";
 import { clientConfig } from "../core/config.js";
+
+/** What prediction needs from the server: our body, plus our role and teleport counter. */
+export type LocalSource = NetBody & { role: Role; spawnSeq: number };
 
 interface PendingInput {
   seq: number;
@@ -34,9 +46,18 @@ const MAX_PENDING = 120;
  *
  * Visible corrections are smoothed: the difference between the old and new
  * predicted position becomes a render offset that decays over ~100 ms.
+ *
+ * Form (human or a prop copy) is server-confirmed, not predicted: a transform
+ * takes effect locally when the server's state says so, at which point we
+ * adopt the prop's collider and movement tuning and replay from the server
+ * state. The prediction world contains every original prop's collider, so
+ * predicted collisions with props match the server's.
  */
 export class LocalPlayer {
-  private readonly phys: PhysicsWorld;
+  readonly phys: PhysicsWorld;
+  readonly props: PropColliders;
+  /** Door leaves (open or closed as the server says), so prediction collides with them too. */
+  readonly doors: DoorColliders;
   private readonly collider: RAPIER.Collider;
   /** Predicted state after the latest tick. */
   readonly state: MoveState;
@@ -47,21 +68,51 @@ export class LocalPlayer {
   private lastAck = 0;
   /** Render-only correction offset (metres). */
   private readonly offset = { x: 0, y: 0, z: 0 };
+  private _form: FormSpec;
+  private spawnSeq: number;
 
   /** Debug stats. */
   lastCorrection = 0;
   maxCorrection = 0;
   corrections = 0;
 
-  constructor(spawn: MoveState) {
-    this.phys = createPhysicsWorld(TEST_LEVEL);
+  constructor(spawn: LocalSource) {
+    this.phys = createPhysicsWorld(FARM_MAP);
+    this.props = new PropColliders(this.phys, FARM_MAP.props);
+    this.doors = new DoorColliders(this.phys, FARM_MAP.interactives.doors);
     this.state = copyMoveState(spawn, createMoveState());
     this.prev = copyMoveState(spawn, createMoveState());
-    this.collider = createPlayerCollider(this.phys, spawn.x, spawn.y, spawn.z);
+    this._form = formFor(FARM_MAP.props, spawn.prop, spawn.role);
+    this.spawnSeq = spawn.spawnSeq;
+    this.collider = createFormCollider(this.phys, this._form, spawn.x, spawn.y, spawn.z);
+  }
+
+  get form(): FormSpec {
+    return this._form;
   }
 
   get pendingCount(): number {
     return this.pending.length;
+  }
+
+  /** Seq the next predicted input will get. */
+  get upcomingSeq(): number {
+    return this.nextSeq;
+  }
+
+  /** Mirrors one original prop's networked resting pose into the prediction world. */
+  syncProp(id: number, p: NetProp): void {
+    this.props.setRest(id, p);
+  }
+
+  /**
+   * The prop a click would transform into right now, judged exactly like the
+   * server will judge it: from the latest simulated state (the position the
+   * server will have when it applies the click) and the given view direction.
+   */
+  transformTarget(yaw: number, pitch: number): number | null {
+    const t = findTransformTarget(this.phys, this.props, this._form, this.state, yaw, pitch);
+    return t ? t.prop : null;
   }
 
   /** Runs one predicted tick and returns the sequence number assigned to the input. */
@@ -70,19 +121,32 @@ export class LocalPlayer {
     this.pending.push({ seq, input });
     if (this.pending.length > MAX_PENDING) this.pending.shift();
     copyMoveState(this.state, this.prev);
-    stepMovement(this.phys, this.collider, this.state, input, FIXED_DT);
+    stepMovement(this.phys, this.collider, this.state, input, FIXED_DT, this._form.params, this.original());
     return seq;
   }
 
-  /** Called whenever a state patch arrives containing our authoritative player. */
-  reconcile(server: NetPlayer): void {
-    if (server.ack < this.lastAck) return; // stale (should not happen over an ordered socket)
+  /**
+   * Called whenever a state patch arrives containing our authoritative player.
+   * Returns true if the player's form changed (transform or return to normal).
+   */
+  reconcile(server: LocalSource): boolean {
+    if (server.ack < this.lastAck) return false; // stale (should not happen over an ordered socket)
     this.lastAck = server.ack;
 
     // Drop inputs the server has already simulated.
     let i = 0;
     while (i < this.pending.length && this.pending[i]!.seq <= server.ack) i++;
     if (i > 0) this.pending = this.pending.slice(i);
+
+    const next = formFor(FARM_MAP.props, server.prop, server.role);
+    const formChanged = next.key !== this._form.key;
+    if (formChanged) {
+      this._form = next;
+      setColliderForm(this.collider, this._form);
+    }
+    // A server teleport (match start / back to the lobby) is a reset, like a form change.
+    const teleported = server.spawnSeq !== this.spawnSeq;
+    this.spawnSeq = server.spawnSeq;
 
     const beforeX = this.state.x, beforeY = this.state.y, beforeZ = this.state.z;
 
@@ -94,12 +158,29 @@ export class LocalPlayer {
     this.state.vy = server.vy;
     this.state.vz = server.vz;
     this.state.grounded = server.grounded;
-    for (const p of this.pending) stepMovement(this.phys, this.collider, this.state, p.input, FIXED_DT);
+    this.state.heading = server.heading;
+    this.state.tiltX = server.tiltX;
+    this.state.tiltZ = server.tiltZ;
+    this.state.tiltVX = server.tiltVX;
+    this.state.tiltVZ = server.tiltVZ;
+    this.state.skillCd = server.skillCd;
+    this.state.skillTicks = server.skillTicks;
+    const original = this.original();
+    for (const p of this.pending) stepMovement(this.phys, this.collider, this.state, p.input, FIXED_DT, this._form.params, original);
+
+    if (formChanged || teleported) {
+      // A form change moves the player to the prop (or out of it): not a misprediction.
+      // The camera blends the jump (see GameSession); the body itself snaps.
+      copyMoveState(this.state, this.prev);
+      this.offset.x = this.offset.y = this.offset.z = 0;
+      this.lastCorrection = 0;
+      return true;
+    }
 
     const dx = beforeX - this.state.x, dy = beforeY - this.state.y, dz = beforeZ - this.state.z;
     const err = Math.hypot(dx, dy, dz);
     this.lastCorrection = err;
-    if (err < 1e-5) return;
+    if (err < 1e-5) return false;
     // Sub-millimetre corrections (float rounding while resting on the ground) are
     // applied silently but not counted as mispredictions in the debug stats.
     if (err > 1e-3) this.corrections++;
@@ -116,6 +197,7 @@ export class LocalPlayer {
       this.offset.y += dy;
       this.offset.z += dz;
     }
+    return false;
   }
 
   /**
@@ -130,6 +212,29 @@ export class LocalPlayer {
     out.x = this.prev.x + (this.state.x - this.prev.x) * alpha + this.offset.x;
     out.y = this.prev.y + (this.state.y - this.prev.y) * alpha + this.offset.y;
     out.z = this.prev.z + (this.state.z - this.prev.z) * alpha + this.offset.z;
+  }
+
+  /** The original prop our copy may pass through (it starts inside it). */
+  private original() {
+    return this._form.prop >= 0 ? this.props.collider(this._form.prop) : undefined;
+  }
+
+  /** Tip (pitch/roll) to render, interpolated between the last two ticks. */
+  renderTilt(alpha: number, out: { x: number; z: number }): void {
+    out.x = this.prev.tiltX + (this.state.tiltX - this.prev.tiltX) * alpha;
+    out.z = this.prev.tiltZ + (this.state.tiltZ - this.prev.tiltZ) * alpha;
+  }
+
+  /** Body heading to render, interpolated like the position. */
+  renderHeading(alpha: number): number {
+    let d = this.state.heading - this.prev.heading;
+    if (d > Math.PI) d -= Math.PI * 2;
+    else if (d < -Math.PI) d += Math.PI * 2;
+    return this.prev.heading + d * alpha;
+  }
+
+  get isHuman(): boolean {
+    return this._form === HUMAN_FORM;
   }
 
   dispose(): void {

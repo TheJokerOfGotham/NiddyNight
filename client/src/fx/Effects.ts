@@ -1,0 +1,616 @@
+import * as THREE from "three";
+
+/** Pre-allocated bursts; the oldest is reused when all are busy. */
+const BURSTS = 10;
+const PARTICLES = 16;
+const BURST_SECONDS = 0.55;
+const VOLUME_KEY = "niddynight.volume";
+const AUDIO_KEY = "niddynight.audio";
+/** Most sounds playing at once; more one-shots are dropped (no pile-ups when everything happens together). */
+const MAX_VOICES = 24;
+
+type BurstKind = "dust" | "spark" | "smoke" | "ring";
+const BURST_COLOR: Record<BurstKind, number> = { dust: 0xc8b48a, spark: 0xffd166, smoke: 0x8a8f96, ring: 0xb9a27a };
+
+/**
+ * Particles and sound, everything allocated up front:
+ *  - pooled particle bursts (dust where a swing lands, sparks at a worked
+ *    station, smoke from the tractor, a dust ring from the slam, a puff for a
+ *    burst), one draw call per active burst;
+ *  - synthesised WebAudio sounds (no asset files) through one master gain
+ *    (volume slider / mute, remembered per browser): combat, abilities, doors,
+ *    switches, devices, a quiet wind bed with crickets, distant thunder and a
+ *    low machinery hum near finished generators. Volume falls off with
+ *    distance from the camera.
+ *
+ * A swing that hits a disguised player looks and sounds exactly like one that
+ * hits a wall, an ordinary prop or a decoy: the effect itself reveals nothing.
+ */
+export class Effects {
+  private readonly bursts: Array<{ points: THREE.Points; vel: Float32Array; age: number; life: number; gravity: number }> = [];
+  private next = 0;
+  /** Bursts emitted so far (tests). */
+  emitted = 0;
+  private audio: AudioContext | null = null;
+  private master: GainNode | null = null;
+  /** Mix buses under the master: ambience (wind, insects, animals, weather, machinery) and effects (everything else). */
+  private ambBus: GainNode | null = null;
+  private fxBus: GainNode | null = null;
+  private _ambient = 0.8;
+  private _effects = 1;
+  /** Pan and bus for the next sound (set by `at()` / `ambience()` just before playing). */
+  private nextPan = 0;
+  private nextBus: "fx" | "amb" = "fx";
+  private voices = 0;
+  /** Listener's right-hand direction (for stereo panning). */
+  private readonly right = new THREE.Vector3(1, 0, 0);
+  private animalAt = 20;
+  private creakAt = 5;
+  private indoors = false;
+  private noise: AudioBuffer | null = null;
+  private readonly listener = new THREE.Vector3();
+  private _volume = 0.8;
+  private _muted = false;
+  private wind: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
+  private cricketAt = 0;
+  private readonly hums: Array<{ osc: OscillatorNode; gain: GainNode } | null> = [null, null];
+  private time = 0;
+
+  constructor(scene: THREE.Scene) {
+    for (let i = 0; i < BURSTS; i++) {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(PARTICLES * 3), 3));
+      const mat = new THREE.PointsMaterial({ color: BURST_COLOR.dust, size: 0.07, transparent: true, opacity: 0, depthWrite: false });
+      const points = new THREE.Points(geo, mat);
+      points.frustumCulled = false;
+      points.visible = false;
+      points.name = "impact-burst";
+      scene.add(points);
+      this.bursts.push({ points, vel: new Float32Array(PARTICLES * 3), age: BURST_SECONDS, life: BURST_SECONDS, gravity: 6 });
+    }
+    try {
+      const a = window.localStorage.getItem(AUDIO_KEY);
+      if (a !== null) {
+        const v = JSON.parse(a) as { master?: number; ambient?: number; effects?: number; muted?: boolean };
+        const ok = (n: unknown, d: number) => (typeof n === "number" && Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : d);
+        this._volume = ok(v.master, this._volume);
+        this._ambient = ok(v.ambient, this._ambient);
+        this._effects = ok(v.effects, this._effects);
+        this._muted = v.muted === true;
+      } else {
+        // Milestone 6 setting: "volume:muted".
+        const v = window.localStorage.getItem(VOLUME_KEY);
+        if (v !== null) {
+          const [vol, muted] = v.split(":");
+          const n = Number(vol);
+          if (Number.isFinite(n)) this._volume = Math.min(1, Math.max(0, n));
+          this._muted = muted === "1";
+        }
+      }
+    } catch {
+      /* storage unavailable or corrupt: defaults */
+    }
+  }
+
+  /** Call from a user gesture once (browsers start audio suspended). */
+  unlockAudio(): void {
+    if (!this.audio) {
+      try {
+        this.audio = new AudioContext();
+        this.master = this.audio.createGain();
+        this.master.connect(this.audio.destination);
+        this.ambBus = this.audio.createGain();
+        this.fxBus = this.audio.createGain();
+        this.ambBus.connect(this.master);
+        this.fxBus.connect(this.master);
+        this.applyVolume();
+        const len = this.audio.sampleRate * 2;
+        this.noise = this.audio.createBuffer(1, len, this.audio.sampleRate);
+        const data = this.noise.getChannelData(0);
+        let seed = 7;
+        for (let i = 0; i < len; i++) data[i] = ((seed = (seed * 16807) % 2147483647) / 2147483647) * 2 - 1;
+        this.startWind();
+      } catch {
+        return;
+      }
+    }
+    void this.audio.resume().catch(() => {});
+  }
+
+  // ------------------------------------------------------------------ volume
+
+  get volume(): number {
+    return this._volume;
+  }
+
+  get muted(): boolean {
+    return this._muted;
+  }
+
+  get ambientVolume(): number {
+    return this._ambient;
+  }
+
+  get effectsVolume(): number {
+    return this._effects;
+  }
+
+  setVolume(v: number): void {
+    this._volume = Math.min(1, Math.max(0, v));
+    this.applyVolume();
+    this.save();
+  }
+
+  setAmbientVolume(v: number): void {
+    this._ambient = Math.min(1, Math.max(0, v));
+    this.applyVolume();
+    this.save();
+  }
+
+  setEffectsVolume(v: number): void {
+    this._effects = Math.min(1, Math.max(0, v));
+    this.applyVolume();
+    this.save();
+  }
+
+  /** Under a roof: wind and rain hush, the building creaks now and then. */
+  setIndoors(v: boolean): void {
+    this.indoors = v;
+  }
+
+  toggleMute(): boolean {
+    this._muted = !this._muted;
+    this.applyVolume();
+    this.save();
+    return this._muted;
+  }
+
+  private applyVolume(): void {
+    if (!this.master || !this.audio) return;
+    const t = this.audio.currentTime;
+    this.master.gain.setTargetAtTime(this._muted ? 0 : this._volume, t, 0.05);
+    this.ambBus?.gain.setTargetAtTime(this._ambient, t, 0.05);
+    this.fxBus?.gain.setTargetAtTime(this._effects, t, 0.05);
+  }
+
+  private save(): void {
+    try {
+      window.localStorage.setItem(AUDIO_KEY, JSON.stringify({ master: this._volume, ambient: this._ambient, effects: this._effects, muted: this._muted }));
+    } catch {
+      /* ignore */
+    }
+  }
+
+  /** Where sounds are heard from (the camera), and which way it faces (yaw) for stereo panning. */
+  setListener(p: THREE.Vector3, yaw = 0): void {
+    this.listener.copy(p);
+    this.right.set(Math.cos(yaw), 0, -Math.sin(yaw));
+  }
+
+  // ------------------------------------------------------------------ particles
+
+  private emit(kind: BurstKind, x: number, y: number, z: number, speed: number, up: number, life: number, gravity: number, size = 0.07): void {
+    const b = this.bursts[this.next]!;
+    this.next = (this.next + 1) % BURSTS;
+    const pos = b.points.geometry.attributes.position!.array as Float32Array;
+    for (let i = 0; i < PARTICLES; i++) {
+      pos[i * 3] = x;
+      pos[i * 3 + 1] = y;
+      pos[i * 3 + 2] = z;
+      const a = (i / PARTICLES) * Math.PI * 2;
+      const jitter = 0.7 + ((i * 7) % 5) * 0.15;
+      b.vel[i * 3] = Math.cos(a) * speed * jitter;
+      b.vel[i * 3 + 1] = up * (0.6 + ((i * 3) % 4) * 0.25);
+      b.vel[i * 3 + 2] = Math.sin(a) * speed * jitter;
+    }
+    b.points.geometry.attributes.position!.needsUpdate = true;
+    const mat = b.points.material as THREE.PointsMaterial;
+    mat.color.setHex(BURST_COLOR[kind]);
+    mat.size = size;
+    b.age = 0;
+    b.life = life;
+    b.gravity = gravity;
+    b.points.visible = true;
+    this.emitted++;
+  }
+
+  /** Dust and splinters at a swing's impact point. */
+  impact(x: number, y: number, z: number): void {
+    this.emit("dust", x, y, z, 1.6, 1.6, BURST_SECONDS, 6);
+    this.thud(x, y, z);
+  }
+
+  update(dt: number): void {
+    this.time += dt;
+    for (const b of this.bursts) {
+      if (b.age >= b.life) continue;
+      b.age += dt;
+      const pos = b.points.geometry.attributes.position!.array as Float32Array;
+      for (let i = 0; i < PARTICLES; i++) {
+        b.vel[i * 3 + 1]! -= b.gravity * dt;
+        pos[i * 3]! += b.vel[i * 3]! * dt;
+        pos[i * 3 + 1]! += b.vel[i * 3 + 1]! * dt;
+        pos[i * 3 + 2]! += b.vel[i * 3 + 2]! * dt;
+      }
+      b.points.geometry.attributes.position!.needsUpdate = true;
+      (b.points.material as THREE.PointsMaterial).opacity = Math.max(0, 1 - b.age / b.life);
+      if (b.age >= b.life) b.points.visible = false;
+    }
+    if (!this.running) return;
+    const rnd = () => ((Math.sin(this.time * 12.9898 + this.emitted) * 43758.5453) % 1 + 1) % 1;
+    // Ambience: insects, wind in gusts (hushed indoors), a distant animal now and then, creaks indoors.
+    if (this.time > this.cricketAt) {
+      this.cricketAt = this.time + 2.5 + rnd() * 5;
+      this.cricket();
+    }
+    if (this.wind && this.audio) {
+      const gust = 0.5 + 0.5 * Math.sin(this.time * 0.37) * Math.sin(this.time * 0.11 + 1.7);
+      this.wind.gain.gain.setTargetAtTime((this.indoors ? 0.012 : 0.03) + gust * (this.indoors ? 0.01 : 0.04), this.audio.currentTime, 0.4);
+    }
+    if (this.time > this.animalAt) {
+      this.animalAt = this.time + 18 + rnd() * 35;
+      const a = rnd() * Math.PI * 2, d = 70 + rnd() * 50;
+      const x = this.listener.x + Math.cos(a) * d, z = this.listener.z + Math.sin(a) * d;
+      const pick = rnd();
+      if (pick < 0.45) this.owl(x, z);
+      else if (pick < 0.75) this.dog(x, z);
+      else this.cow(x, z);
+    }
+    if (this.indoors && this.time > this.creakAt) {
+      this.creakAt = this.time + 6 + rnd() * 12;
+      this.ambience();
+      this.playTone(0.03, 180 + rnd() * 120, 150, 0.6, "sawtooth");
+    }
+  }
+
+  // ------------------------------------------------------------------ ambience and gameplay sounds
+
+  private owl(x: number, z: number): void {
+    const v = this.at(x, 2, z, 0.012) * 0.12;
+    this.ambience();
+    this.playTone(v, 420, 380, 0.35, "sine");
+    this.at(x, 2, z, 0.012);
+    this.ambience();
+    this.playTone(v * 0.8, 400, 360, 0.5, "sine", 0.45);
+  }
+
+  private dog(x: number, z: number): void {
+    for (let k = 0; k < 3; k++) {
+      const v = this.at(x, 1, z, 0.012) * 0.16;
+      this.ambience();
+      this.playNoise(v, 900, 500, 0.12, k * 0.32);
+    }
+  }
+
+  private cow(x: number, z: number): void {
+    const v = this.at(x, 1, z, 0.012) * 0.14;
+    this.ambience();
+    this.playTone(v, 150, 120, 1.4, "sawtooth");
+  }
+
+  /** A footstep (grass, dirt, wooden floor, stone). `loud` for a sprint or the hunter's heavy boots. */
+  footstep(x: number, y: number, z: number, surface: "grass" | "wood" | "stone", loud = false): void {
+    const v = this.at(x, y, z, 0.35) * (loud ? 0.2 : 0.12);
+    const [f0, f1, len] = surface === "wood" ? [500, 220, 0.07] : surface === "stone" ? [1800, 900, 0.05] : [2600, 1400, 0.06];
+    this.playNoise(v, f0, f1, len);
+    if (surface === "wood") {
+      this.at(x, y, z, 0.35);
+      this.playTone(v * 0.6, 110, 70, 0.06, "triangle");
+    }
+  }
+
+  /** Becoming a prop, or returning to normal: a soft whoosh and pop. */
+  transformPop(x: number, y: number, z: number): void {
+    this.emit("dust", x, y + 0.3, z, 0.9, 1.0, 0.4, 3, 0.06);
+    const v = this.at(x, y, z, 0.2);
+    this.playNoise(v * 0.2, 1500, 400, 0.2);
+    this.at(x, y, z, 0.2);
+    this.playTone(v * 0.15, 300, 600, 0.1, "sine", 0.12);
+  }
+
+  /** The cage shutting on a captured survivor. */
+  captureClank(x: number, y: number, z: number): void {
+    for (let k = 0; k < 2; k++) {
+      const v = this.at(x, y, z, 0.06);
+      this.playTone(v * 0.35, 900 - k * 200, 700, 0.35, "square", k * 0.12);
+    }
+  }
+
+  /** The cage lock opening (a rescue). */
+  rescueUnlock(x: number, y: number, z: number): void {
+    const v = this.at(x, y, z, 0.06);
+    this.playNoise(v * 0.4, 3000, 2000, 0.05);
+    this.at(x, y, z, 0.06);
+    this.playTone(v * 0.25, 600, 900, 0.25, "triangle", 0.08);
+  }
+
+  /** The escape gate swinging open (heard across the farm). */
+  gateCreak(x: number, y: number, z: number): void {
+    const v = this.at(x, y, z, 0.03);
+    this.playTone(v * 0.25, 240, 130, 1.6, "sawtooth");
+    this.at(x, y, z, 0.03);
+    this.playNoise(v * 0.2, 400, 200, 1.2);
+  }
+
+  /** Sounds playing right now (tests). */
+  get voiceCount(): number {
+    return this.voices;
+  }
+
+  /** Small sparks and a quiet rattle at an objective someone is working on (everyone sees and hears it). */
+  work(x: number, y: number, z: number): void {
+    this.emit("spark", x, y, z, 0.8, 1.6, BURST_SECONDS, 6);
+    this.playNoise(this.volumeAt(x, y, z) * 0.18, 2500, 1200, 0.12);
+  }
+
+  /** A short chime for round events (objective done, gate open, rescue). */
+  chime(up = true): void {
+    this.nextPan = 0;
+    this.playTone(0.25, up ? 520 : 330, up ? 880 : 220, 0.35);
+  }
+
+  /** Whoosh of a club swing at a world position. */
+  swing(x: number, y: number, z: number): void {
+    this.playNoise(this.volumeAt(x, y, z) * 0.35, 900, 2400, 0.22);
+  }
+
+  /** Dull thump of a blow landing. */
+  private thud(x: number, y: number, z: number): void {
+    const v = this.volumeAt(x, y, z);
+    this.playNoise(v * 0.6, 600, 200, 0.18);
+    this.playTone(v * 0.5, 110, 55, 0.2);
+  }
+
+  /** You were hit (local player only). */
+  hurt(): void {
+    this.nextPan = 0;
+    this.playTone(0.35, 300, 120, 0.25);
+  }
+
+  // ------------------------------------------------------------------ abilities
+
+  /** Prop Scan: a sonar ping from the hunter. */
+  scanPing(x: number, y: number, z: number): void {
+    const v = this.volumeAt(x, y, z);
+    this.playTone(v * 0.22, 1300, 700, 0.5, "sine");
+    this.playTone(v * 0.08, 1300, 700, 0.5, "sine", 0.28);
+  }
+
+  /** Ground Slam wind-up: a rising groan. */
+  slamWindup(x: number, y: number, z: number): void {
+    const v = this.volumeAt(x, y, z);
+    this.playTone(v * 0.25, 60, 140, 0.6, "sawtooth");
+  }
+
+  /** Ground Slam impact: a heavy thump and a ring of dust. */
+  slamImpact(x: number, y: number, z: number): void {
+    this.emit("ring", x, y + 0.1, z, 5.5, 1.2, 0.7, 4, 0.11);
+    this.emit("dust", x, y + 0.1, z, 2.5, 2.8, 0.8, 5, 0.09);
+    const v = this.volumeAt(x, y, z);
+    this.playNoise(v * 0.9, 400, 60, 0.5);
+    this.playTone(v * 0.8, 70, 30, 0.5);
+  }
+
+  /** Burst: a puff at the prop's base and a short whoosh. */
+  burst(x: number, y: number, z: number): void {
+    this.emit("dust", x, y + 0.05, z, 1.4, 0.6, 0.45, 3, 0.06);
+    this.playNoise(this.volumeAt(x, y, z) * 0.25, 600, 3000, 0.18);
+  }
+
+  /** You placed a decoy (heard by you only). */
+  decoyPlaced(): void {
+    this.nextPan = 0;
+    this.playTone(0.2, 240, 160, 0.12, "triangle");
+    this.playNoise(0.12, 800, 400, 0.08);
+  }
+
+  /** A decoy crumbles (the hunter found it). */
+  decoyCrumble(x: number, y: number, z: number): void {
+    this.emit("dust", x, y + 0.3, z, 1.2, 1.4, 0.6, 5, 0.09);
+  }
+
+  // ------------------------------------------------------------------ environment
+
+  door(x: number, y: number, z: number, open: boolean): void {
+    const v = this.volumeAt(x, y, z);
+    this.playNoise(v * 0.18, open ? 500 : 900, open ? 1400 : 300, 0.35);
+    if (!open) this.playTone(v * 0.35, 120, 70, 0.12, "triangle", 0.25);
+  }
+
+  switchClick(x: number, y: number, z: number): void {
+    const v = this.volumeAt(x, y, z);
+    this.playNoise(v * 0.3, 3500, 2500, 0.03);
+    this.playTone(v * 0.15, 90, 50, 0.15, "square", 0.02);
+  }
+
+  /** The farm bell: three strikes of a few inharmonic partials. */
+  bell(x: number, y: number, z: number): void {
+    const v = this.volumeAt(x, y, z, 0.05);
+    for (let k = 0; k < 3; k++) {
+      for (const [f, g] of [[520, 0.3], [1240, 0.12], [1870, 0.06]] as const) this.playTone(v * g, f, f * 0.995, 1.6, "sine", k * 0.9);
+    }
+  }
+
+  /** Tractor engine sputter (called repeatedly while it runs). */
+  tractorChug(x: number, y: number, z: number): void {
+    this.emit("smoke", x, y, z, 0.25, 1.2, 1.2, -0.3, 0.12);
+    const v = this.volumeAt(x, y, z, 0.08);
+    this.playTone(v * 0.35, 46, 38, 0.28, "sawtooth");
+    this.playNoise(v * 0.25, 300, 120, 0.25);
+  }
+
+  /** A crate stack toppling. */
+  crash(x: number, y: number, z: number): void {
+    const v = this.volumeAt(x, y, z, 0.08);
+    this.emit("dust", x, y, z, 1.8, 1.4, 0.7, 5, 0.09);
+    for (let k = 0; k < 4; k++) {
+      this.playNoise(v * (0.6 - k * 0.1), 700, 180, 0.15, k * 0.13);
+      this.playTone(v * 0.3, 140 - k * 15, 60, 0.12, "triangle", k * 0.13);
+    }
+  }
+
+  /** Distant thunder: a long low rumble, 0.6–1.8 s after the flash. */
+  thunder(seed: number): void {
+    const delay = 0.6 + (seed % 1000) / 1000 * 1.2;
+    // From the direction of the flash (same angle LightView uses), far away.
+    const a = ((seed % 360) * Math.PI) / 180;
+    this.at(this.listener.x + Math.cos(a) * 60, 40, this.listener.z + Math.sin(a) * 60, 0);
+    this.ambience();
+    this.playNoise(0.35, 140, 40, 3.2, delay);
+    this.at(this.listener.x + Math.cos(a) * 60, 40, this.listener.z + Math.sin(a) * 60, 0);
+    this.ambience();
+    this.playNoise(0.2, 300, 60, 1.2, delay + 0.1);
+  }
+
+  /**
+   * Low machinery hum at up to two points (finished generator / auger),
+   * attenuated with distance; pass null to silence a slot.
+   */
+  setHum(slot: number, at: { x: number; y: number; z: number } | null): void {
+    const ctx = this.audio;
+    if (!ctx || !this.master || ctx.state !== "running") return;
+    let h = this.hums[slot];
+    if (!at) {
+      if (h) h.gain.gain.setTargetAtTime(0, ctx.currentTime, 0.2);
+      return;
+    }
+    if (!h) {
+      const osc = ctx.createOscillator();
+      osc.type = "sawtooth";
+      osc.frequency.value = 55 + slot * 7;
+      const filter = ctx.createBiquadFilter();
+      filter.type = "lowpass";
+      filter.frequency.value = 180;
+      const gain = ctx.createGain();
+      gain.gain.value = 0;
+      osc.connect(filter).connect(gain).connect(this.ambBus ?? this.master);
+      osc.start();
+      this.hums[slot] = h = { osc, gain };
+    }
+    const d = Math.hypot(at.x - this.listener.x, at.y - this.listener.y, at.z - this.listener.z);
+    h.gain.gain.setTargetAtTime(d > 25 ? 0 : 0.05 * (1 - d / 25), ctx.currentTime, 0.2);
+  }
+
+  private startWind(): void {
+    const ctx = this.audio!;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise;
+    src.loop = true;
+    const filter = ctx.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.frequency.value = 380;
+    const gain = ctx.createGain();
+    gain.gain.value = 0.035;
+    src.connect(filter).connect(gain).connect(this.ambBus ?? this.master!);
+    src.start();
+    this.wind = { src, gain };
+  }
+
+  private cricket(): void {
+    const pan = Math.sin(this.time * 3.1) * 0.7;
+    for (let k = 0; k < 3; k++) {
+      this.nextPan = pan;
+      this.ambience();
+      this.playTone(this.indoors ? 0.006 : 0.015, 4200, 4100, 0.05, "sine", k * 0.09);
+    }
+  }
+
+  /** The next sound goes to the ambience bus. */
+  private ambience(): void {
+    this.nextBus = "amb";
+  }
+
+  private get running(): boolean {
+    return !!this.audio && this.audio.state === "running";
+  }
+
+  /**
+   * Distance attenuation from the listener (`falloff` per metre), and sets the
+   * stereo pan of the next sound from where it is relative to the camera.
+   */
+  private volumeAt(x: number, y: number, z: number, falloff = 0.15): number {
+    return this.at(x, y, z, falloff);
+  }
+
+  private at(x: number, y: number, z: number, falloff: number): number {
+    const dx = x - this.listener.x, dz = z - this.listener.z;
+    const d = Math.hypot(dx, y - this.listener.y, dz);
+    const h = Math.hypot(dx, dz);
+    this.nextPan = h > 0.5 ? Math.max(-1, Math.min(1, (dx * this.right.x + dz * this.right.z) / h)) * 0.75 : 0;
+    return 1 / (1 + d * falloff);
+  }
+
+  /** Where a new sound goes: through a stereo panner (if off-centre) into its bus. Null when too many are playing. */
+  private route(source: AudioScheduledSourceNode, last: AudioNode): boolean {
+    const ctx = this.audio!;
+    const bus = this.nextBus === "amb" ? this.ambBus : this.fxBus;
+    const pan = this.nextPan;
+    this.nextBus = "fx";
+    if (this.voices >= MAX_VOICES) return false;
+    let out: AudioNode = last;
+    if (pan !== 0) {
+      const p = ctx.createStereoPanner();
+      p.pan.value = pan;
+      out = out.connect(p);
+    }
+    out.connect(bus ?? this.master!);
+    this.voices++;
+    source.onended = () => { this.voices--; };
+    return true;
+  }
+
+  private playNoise(gain: number, f0: number, f1: number, seconds: number, delay = 0): void {
+    const ctx = this.audio;
+    if (!ctx || !this.noise || !this.master || ctx.state !== "running" || gain < 0.003) { this.nextBus = "fx"; return; }
+    const t0 = ctx.currentTime + delay;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise;
+    const filter = ctx.createBiquadFilter();
+    filter.type = "bandpass";
+    filter.frequency.setValueAtTime(f0, t0);
+    filter.frequency.exponentialRampToValueAtTime(f1, t0 + seconds);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(gain, t0);
+    g.gain.exponentialRampToValueAtTime(0.001, t0 + seconds);
+    src.connect(filter).connect(g);
+    if (!this.route(src, g)) return;
+    src.start(t0);
+    src.stop(t0 + seconds);
+  }
+
+  private playTone(gain: number, f0: number, f1: number, seconds: number, type: OscillatorType = "sine", delay = 0): void {
+    const ctx = this.audio;
+    if (!ctx || !this.master || ctx.state !== "running" || gain < 0.003) { this.nextBus = "fx"; return; }
+    const t0 = ctx.currentTime + delay;
+    const osc = ctx.createOscillator();
+    osc.type = type;
+    osc.frequency.setValueAtTime(f0, t0);
+    osc.frequency.exponentialRampToValueAtTime(f1, t0 + seconds);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(gain, t0);
+    g.gain.exponentialRampToValueAtTime(0.001, t0 + seconds);
+    osc.connect(g);
+    if (!this.route(osc, g)) return;
+    osc.start(t0);
+    osc.stop(t0 + seconds);
+  }
+
+  /** Number of bursts currently playing (tests). */
+  get active(): number {
+    return this.bursts.filter((b) => b.age < b.life).length;
+  }
+
+  dispose(): void {
+    for (const b of this.bursts) {
+      b.points.removeFromParent();
+      b.points.geometry.dispose();
+      (b.points.material as THREE.Material).dispose();
+    }
+    try {
+      this.wind?.src.stop();
+    } catch {
+      /* already stopped */
+    }
+    void this.audio?.close().catch(() => {});
+  }
+}

@@ -13,4 +13,6 @@ export const config = {
   host: process.env.HOST ?? "0.0.0.0",
   /** Artificial latency (ms) for testing prediction/interpolation. 0 disables. */
   simulatedLatencyMs: intFromEnv("SIMULATED_LATENCY_MS", 0),
+  /** Enables test-only join options (e.g. choosing the hunter). Never set in production. */
+  testHooks: process.env.TEST_HOOKS === "1",
 } as const;

@@ -18,7 +18,8 @@ export class Lobby {
   private readonly errorText = el("lobby-error");
   private readonly statusText = el("lobby-status");
 
-  constructor(private readonly actions: LobbyActions) {
+  constructor(private readonly actions: LobbyActions, private readonly serverUrl = "") {
+    void this.probe();
     this.nameInput.value = safeStorageGet(NAME_KEY) ?? "";
     // Support invite links: ?room=CODE prefills the code field.
     const invited = new URLSearchParams(window.location.search).get("room");
@@ -34,7 +35,26 @@ export class Lobby {
     });
   }
 
+  /** Is the game server reachable? (A plain HTTP request to its host; any answer means it's up.) */
+  private async probe(): Promise<void> {
+    const dot = el("server-dot"), text = el("server-status");
+    if (!this.serverUrl) return;
+    const http = this.serverUrl.replace(/^ws/, "http");
+    try {
+      const ctrl = new AbortController();
+      const timer = window.setTimeout(() => ctrl.abort(), 4000);
+      await fetch(http, { mode: "no-cors", signal: ctrl.signal });
+      window.clearTimeout(timer);
+      dot.className = "dot-status ok";
+      text.textContent = "Server online";
+    } catch {
+      dot.className = "dot-status bad";
+      text.textContent = `Can't reach the game server (${this.serverUrl})`;
+    }
+  }
+
   show(error = ""): void {
+    void this.probe();
     this.root.hidden = false;
     this.setBusy(false);
     this.errorText.textContent = error;

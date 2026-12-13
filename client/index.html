@@ -9,12 +9,14 @@
   <body>
     <div id="app"></div>
 
-    <!-- Lobby: create or join a private room -->
-    <section id="lobby" class="overlay">
-      <div class="panel">
-        <h1>NiddyNight</h1>
-        <p class="subtitle">Milestone 1 &middot; multiplayer test field</p>
-
+    <!-- Title screen: create or join a private room -->
+    <section id="lobby" class="overlay title-screen">
+      <div class="title-block">
+        <div class="moon-glyph" aria-hidden="true"></div>
+        <h1 class="logo">Niddy<span>Night</span></h1>
+        <p class="tagline">A prop hunt on a farm, after dark.</p>
+      </div>
+      <div class="panel title-panel">
         <label class="field">
           <span>Your name</span>
           <input id="name-input" maxlength="16" autocomplete="off" placeholder="Player" />
@@ -31,7 +33,9 @@
 
         <p id="lobby-error" class="error" role="alert"></p>
         <p id="lobby-status" class="status"></p>
+        <p class="server-line"><span id="server-dot" class="dot-status"></span><span id="server-status">Checking the server…</span></p>
       </div>
+      <p class="credits">4–6 players · one hunter · survivors hide as props · Milestone 7</p>
     </section>
 
     <!-- In-game HUD -->
@@ -45,29 +49,83 @@
         <div class="muted"><span id="player-count">0</span>/6 players</div>
         <ul id="player-list"></ul>
       </div>
-      <div class="hud-card net-card"><span id="ping">-- ms</span></div>
+      <div class="hud-card net-card"><span id="net-dot" class="dot-status ok"></span><span id="ping">-- ms</span></div>
+      <!-- In-room lobby (warm-up and countdown): who's here, who's ready, the code to share -->
+      <div id="lobby-panel" class="panel lobby-panel" hidden>
+        <div class="lp-code"><span class="muted">Room code</span><strong id="lp-code">-----</strong><button id="lp-copy" class="small">Copy invite link</button></div>
+        <ul id="lp-roster"></ul>
+        <div id="lp-countdown" hidden></div>
+        <button id="lp-ready" class="primary">Ready</button>
+        <p class="muted lp-hint">Press <b>Enter</b> to toggle ready. Warm up meanwhile: walk around, try becoming props. The match starts when 4+ players are ready.</p>
+      </div>
+      <div id="vignette"></div>
+      <div id="role-badge" hidden></div>
+      <div id="match-banner" hidden></div>
+      <div id="round-info" hidden><span id="round-timer"></span><span id="round-status"></span></div>
+      <div id="guide" hidden><span id="guide-arrow">▲</span><span id="guide-text"></span></div>
+      <div id="feed"></div>
+      <div id="action" hidden><div id="action-fill"></div><span id="action-text"></span></div>
+      <div id="blind" hidden><p id="blind-text"></p></div>
+      <div id="results" class="overlay" hidden><div class="panel results-panel"><h2 id="results-title"></h2><table class="controls" id="results-table"></table><ul id="results-players"></ul><p class="muted" id="results-foot"></p></div></div>
+      <div id="alert" hidden></div>
+      <div id="abilities" hidden>
+        <div class="ab" id="ab1"><b>Q</b><span class="ab-name"></span><span class="ab-cd"></span></div>
+        <div class="ab" id="ab2"><b>F</b><span class="ab-name"></span><span class="ab-cd"></span></div>
+      </div>
+      <div id="scan" hidden><div class="q q0"></div><div class="q q1"></div><div class="q q2"></div><div class="q q3"></div><span id="scan-text"></span></div>
+      <div id="camp" hidden><div id="camp-fill"></div><span id="camp-text"></span></div>
+      <div id="cooldown" hidden></div>
       <div id="crosshair"></div>
+      <div id="health" hidden><div id="health-fill"></div><span id="health-text"></span></div>
+      <div id="notice" hidden></div>
+      <div id="prompt" hidden></div>
       <div id="debug-overlay" hidden></div>
     </section>
 
     <!-- Shown while the pointer is not locked -->
     <section id="pause" class="overlay" hidden>
       <div class="panel">
-        <h2>Click to play</h2>
-        <table class="controls">
-          <tr><td>W A S D</td><td>Move</td></tr>
-          <tr><td>Mouse</td><td>Look</td></tr>
-          <tr><td>Space</td><td>Jump</td></tr>
-          <tr><td>Shift</td><td>Sprint</td></tr>
-          <tr><td>Esc</td><td>Release mouse</td></tr>
-          <tr><td>F3</td><td>Network stats</td></tr>
-        </table>
+        <h2>Paused</h2>
+        <div class="tabs" role="tablist">
+          <button class="tab active" data-tab="controls" role="tab">Controls</button>
+          <button class="tab" data-tab="audio" role="tab">Audio</button>
+          <button class="tab" data-tab="graphics" role="tab">Graphics</button>
+        </div>
+        <div class="tab-page" data-page="controls">
+          <table class="controls">
+            <tr><td>W A S D · Mouse</td><td>Move · look</td></tr>
+            <tr><td>Space · Shift</td><td>Jump · sprint (normal form)</td></tr>
+            <tr><td>Enter</td><td>Ready / not ready (lobby)</td></tr>
+            <tr><td>Left click</td><td>Survivor: become the prop under the crosshair<br>Hunter: swing</td></tr>
+            <tr><td>R</td><td>Return to normal form</td></tr>
+            <tr><td>E (hold)</td><td>Survivor: work on an objective, rescue at the cage lock<br>Hunter: capture a downed survivor</td></tr>
+            <tr><td>E (press)</td><td>Doors, light switches · survivor: rig a distraction</td></tr>
+            <tr><td>Q · F</td><td>Hunter: Prop Scan · Ground Slam<br>Survivor (disguised): decoy · burst</td></tr>
+            <tr><td>M · Esc · F3</td><td>Mute · release mouse · network stats</td></tr>
+          </table>
+        </div>
+        <div class="tab-page" data-page="audio" hidden>
+          <div class="volume-row"><label for="volume">Master</label><input id="volume" type="range" min="0" max="100" step="5" /><button id="mute-btn" class="small">Mute</button></div>
+          <div class="volume-row"><label for="vol-ambient">Ambience</label><input id="vol-ambient" type="range" min="0" max="100" step="5" /></div>
+          <div class="volume-row"><label for="vol-effects">Effects</label><input id="vol-effects" type="range" min="0" max="100" step="5" /></div>
+          <p class="muted">Settings are remembered on this computer.</p>
+        </div>
+        <div class="tab-page" data-page="graphics" hidden>
+          <div class="volume-row"><label for="quality">Quality</label><select id="quality"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></div>
+          <p class="muted" id="quality-note">Low: no post-processing, blob shadows, thinner vegetation (best for integrated graphics). Medium: height fog, colour grading, rain. High: real-time shadows for everything, bloom, full vegetation.</p>
+        </div>
+        <p class="muted conn-line"><span id="pause-dot" class="dot-status ok"></span><span id="pause-conn">Connected</span></p>
         <button id="resume-btn" class="primary">Play</button>
         <button id="leave-btn" class="danger">Leave room</button>
       </div>
     </section>
 
     <div id="banner" hidden></div>
+
+    <!-- Connection lost: the client reconnects by itself within the grace period -->
+    <section id="reconnect" class="overlay" hidden>
+      <div class="panel reconnect-panel"><div class="spinner" aria-hidden="true"></div><h2>Connection lost</h2><p class="muted" id="reconnect-text">Reconnecting… your place is held for a few seconds.</p></div>
+    </section>
 
     <script type="module" src="/src/main.ts"></script>
   </body>

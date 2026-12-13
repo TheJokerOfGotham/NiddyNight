@@ -13,6 +13,10 @@ const KEY_TO_BUTTON: Record<string, number> = {
   Space: Button.Jump,
   ShiftLeft: Button.Sprint,
   ShiftRight: Button.Sprint,
+  KeyR: Button.Revert,
+  KeyE: Button.Interact,
+  KeyQ: Button.Ability1,
+  KeyF: Button.Ability2,
 };
 
 /**

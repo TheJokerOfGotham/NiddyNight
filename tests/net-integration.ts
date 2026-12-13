@@ -4,6 +4,9 @@
  *   npm run test:net
  *
  * Uses the real Colyseus SDK, so it exercises the same protocol as the browser client.
+ * Scope: rooms and codes, capacity, server-side input validation and rate
+ * limiting, leaving and abrupt disconnects. Prop transformation over the
+ * network is in tests/net-props.ts.
  */
 import { Client, type Room } from "@colyseus/sdk";
 import { spawn } from "node:child_process";
@@ -17,6 +20,7 @@ import {
   type InputFrame,
   type NetRoomState,
 } from "@niddynight/shared";
+import { seenIn } from "./support/netBot.js";
 
 const ENDPOINT = process.env.SERVER_URL ?? "ws://localhost:2567";
 let failures = 0;
@@ -81,7 +85,7 @@ async function main() {
 
   // --- Test 3: server-simulated movement from inputs ---
   const mover = rooms[1]!;
-  const me = () => players(host).get(mover.sessionId)!;
+  const me = () => seenIn(host, mover.sessionId)!;
   const start = { x: me().x, z: me().z };
   let seq = 0;
   // 1 s of "forward" (yaw PI => +Z) at 30 msgs/s, 2 frames each.
@@ -96,7 +100,7 @@ async function main() {
   await waitFor(() => me().ack === seq, 2000);
   const dz = me().z - start.z;
   check("movement simulated by server", dz > 3 && dz < 5, `dz=${dz.toFixed(2)} m for 60 walk ticks, ack=${me().ack}`);
-  check("other clients see the move", Math.abs(players(rooms[3]!).get(mover.sessionId)!.z - me().z) < 0.5);
+  // (Every client seeing the same positions is checked by explore-bots and net-props.)
 
   // Speed hack: 120 frames in 4 messages instantly must NOT move ~4x faster.
   const before = me().z;
@@ -122,20 +126,7 @@ async function main() {
   check("invalid/duplicate inputs ignored", drift < 0.05, `drift=${drift.toFixed(3)}`);
   check("player still connected after bad input", me().connected === true);
 
-  // Jump: y rises above standing height then returns.
-  const standY = me().y;
-  let maxY = standY;
-  for (let i = 0; i < 30; i++) {
-    mover.send(ClientMessage.Input, [
-      [++seq, i === 0 ? Button.Jump : 0, Math.PI, 0],
-      [++seq, 0, Math.PI, 0],
-    ]);
-    await sleep(1000 / 30);
-    maxY = Math.max(maxY, me().y);
-  }
-  await sleep(300);
-  check("jump visible to others", maxY - standY > 0.6, `apex +${(maxY - standY).toFixed(2)} m`);
-  check("landed after jump", Math.abs(me().y - standY) < 0.05 && me().grounded);
+  // (Jump height/landing: physics-sanity; a jump seen by other players: browser-multiplayer T3.)
 
   // --- Test 5a: consented leave removes immediately ---
   const leaver = rooms.pop()!;

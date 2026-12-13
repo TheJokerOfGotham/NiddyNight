@@ -77,6 +77,16 @@ export class InputQueue {
     return true;
   }
 
+  /** Drops queued frames (they belong to a body that was just teleported or is no longer simulated). */
+  discardPending(): void {
+    const last = this.frames[this.frames.length - 1];
+    if (last) {
+      this.lastProcessedSeq = last.seq;
+      this.lastInput = last.input;
+    }
+    this.frames.length = 0;
+  }
+
   get pending(): number {
     return this.frames.length;
   }

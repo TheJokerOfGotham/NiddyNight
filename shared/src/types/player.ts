@@ -6,10 +6,35 @@ export const Button = {
   Right: 1 << 3,
   Jump: 1 << 4,
   Sprint: 1 << 5,
+  /** Return to normal form (R). Held: retried every tick until it succeeds or the key is released. */
+  Revert: 1 << 6,
+  /** Hunter melee swing (left click). The server judges the swing from this frame's position and view. */
+  Attack: 1 << 7,
+  /** Hold to interact (E): work on an objective, rescue from the cage, or (hunter) capture a downed survivor. */
+  Interact: 1 << 8,
+  /** Q: hunter Prop Scan / survivor Decoy (server-resolved). */
+  Ability1: 1 << 9,
+  /** F: hunter Ground Slam / survivor Burst (part of the shared movement step, so it is predicted). */
+  Ability2: 1 << 10,
 } as const;
 
 export const ALL_BUTTONS_MASK =
-  Button.Forward | Button.Back | Button.Left | Button.Right | Button.Jump | Button.Sprint;
+  Button.Forward | Button.Back | Button.Left | Button.Right | Button.Jump | Button.Sprint | Button.Revert | Button.Attack | Button.Interact |
+  Button.Ability1 | Button.Ability2;
+
+/**
+ * A survivor's state in the round ("none" outside a round and for the hunter).
+ * active → downed (0 health) → captured (in the barn cage) → active (rescued)
+ *                         └→ active (got up)     └→ eliminated (second capture / cage timeout)
+ * active → escaped (through the open gate).
+ */
+export type SurvivorStatus = "none" | "active" | "downed" | "captured" | "escaped" | "eliminated";
+/** What a player is channelling right now (shown as a progress bar). */
+export type ActionKind = "" | "objective" | "capture" | "rescue" | "escape";
+
+/** "none" in the lobby; "spectator" for someone who joined a match in progress. */
+export type Role = "none" | "hunter" | "survivor" | "spectator";
+export type MatchPhase = "lobby" | "countdown" | "preparation" | "active" | "ended";
 
 /** One fixed-timestep worth of player intent. */
 export interface MoveInput {
@@ -29,23 +54,133 @@ export interface MoveState {
   vy: number;
   vz: number;
   grounded: boolean;
+  /**
+   * Body facing (radians, same convention as yaw). Humans face the camera
+   * instantly; a transformed prop turns toward the camera at a limited rate.
+   */
+  heading: number;
+  /** Visual tip of a transformed prop: tilt about world X and Z (rad) and their rates (rad/s). 0 for humans. */
+  tiltX: number;
+  tiltZ: number;
+  tiltVX: number;
+  tiltVZ: number;
+  /**
+   * Movement skill (F): ticks until it can be used again, and ticks left of
+   * the one in progress (prop burst, or the hunter's slam wind-up + recovery).
+   * Integers; part of the shared step so prediction matches the server.
+   */
+  skillCd: number;
+  skillTicks: number;
+}
+
+/** Coarse public status of a player (never "downed": that could tell a decoy from a survivor). */
+export type PublicStatus = "none" | "in_play" | "captured" | "escaped" | "eliminated" | "spectator";
+
+/**
+ * Public facts about a networked player (everyone receives these). The client
+ * decodes state via reflection, so it types it through these interfaces instead
+ * of importing the server schema classes.
+ */
+export interface NetPlayer {
+  name: string;
+  colorIndex: number;
+  /** False while the player is in the reconnection grace window. */
+  connected: boolean;
+  role: Role;
+  /** False once escaped / out (or while spectating): not simulated, not drawn. */
+  alive: boolean;
+  /** Lobby: ready to start. */
+  ready: boolean;
+  /** Bumped when the server teleports the player (match start/reset). */
+  spawnSeq: number;
+  publicStatus: PublicStatus;
+  /** Rounds hunted in this room. */
+  hunts: number;
 }
 
 /**
- * Read-only view of a networked player, matching the server's PlayerState schema.
- * The client decodes state via reflection, so it types it through this interface
- * instead of importing the server schema class.
+ * A player's movement (state.bodies, keyed by session id). Only sent to clients
+ * allowed to know where the player is (and what they are disguised as).
  */
-export interface NetPlayer extends MoveState {
-  name: string;
-  colorIndex: number;
+export interface NetBody extends MoveState {
   yaw: number;
   pitch: number;
   sprinting: boolean;
-  /** False while the player is in the reconnection grace window. */
-  connected: boolean;
   /** Highest input sequence number the server has simulated for this player. */
   ack: number;
+  /** Prop instance id this player has become, or NO_PROP (-1) in normal form. */
+  prop: number;
+  /** Hunter: tick of their latest scan (a change plays the pulse). */
+  scanTick: number;
+}
+
+/** Round details only the player and their team receive (state.teams, keyed by session id). */
+export interface NetTeam {
+  health: number;
+  status: SurvivorStatus;
+  /** Times captured this round. */
+  captures: number;
+  /** Current channel and its progress 0..1 (objective work shows the station's total progress). */
+  action: ActionKind;
+  actionProgress: number;
+  /** Rescued survivors can't be hurt until this tick. */
+  protectedUntil: number;
+  /** Ability 1 (scan / decoy) can be used again from this server tick. */
+  abilityReadyTick: number;
+  /** Survivor: decoys left this round. */
+  decoysLeft: number;
+}
+
+/**
+ * A moving prop that is not an original: a disguised player's copy or a decoy
+ * (state.entities, random keys). Identical fields for both, no owner.
+ */
+export interface NetEntity {
+  type: string;
+  x: number;
+  y: number;
+  z: number;
+  heading: number;
+  tiltX: number;
+  tiltZ: number;
+}
+
+export interface NetDoor {
+  open: boolean;
+}
+
+export interface NetLightGroup {
+  on: boolean;
+  /** Server tick until which the group flickers (restoring, or an event). */
+  flickerUntil: number;
+}
+
+export interface NetDevice {
+  /** Server tick the distraction last went off (0 = never). */
+  firedTick: number;
+}
+
+/** A survivor objective station's networked state (index = station index in the map). */
+export interface NetObjective {
+  progress: number;
+  done: boolean;
+  /** Someone is working on it right now (visible to everyone: sparks and noise). */
+  busy: boolean;
+}
+
+/** Networked prop instance, matching the server's PropState schema. Index = prop instance id. */
+export interface NetProp {
+  /** Resting pose: base centre (feet) and yaw. Originals never move. (No owner: that is never synced.) */
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+}
+
+export interface NetMap<T> {
+  get(key: string): T | undefined;
+  forEach(cb: (value: T, key: string) => void): void;
+  readonly size: number;
 }
 
 export interface NetRoomState {
@@ -56,10 +191,44 @@ export interface NetRoomState {
     forEach(cb: (player: NetPlayer, sessionId: string) => void): void;
     readonly size: number;
   };
+  phase: MatchPhase;
+  /** Server tick at which the countdown ends (phase "countdown") or the room returns to the lobby (phase "ended"). */
+  phaseEndsTick: number;
+  round: number;
+  /** Why the last round ended ("escaped", "all_captured", "time_up", "hunter_left", "not_enough_players"), "" otherwise. */
+  result: string;
+  /** Results of the last round. */
+  winner: string;
+  escapedCount: number;
+  capturedCount: number;
+  objectivesDone: number;
+  roundSeconds: number;
+  /** The escape gate is open (enough objectives done). */
+  escapeOpen: boolean;
+  objectives: {
+    at(index: number): NetObjective | undefined;
+    forEach(cb: (o: NetObjective, index: number) => void): void;
+    readonly length: number;
+  };
+  props: {
+    at(index: number): NetProp | undefined;
+    forEach(cb: (prop: NetProp, index: number) => void): void;
+    readonly length: number;
+  };
+  /** Gated maps: present (and holding entries) only for what this client may receive. */
+  bodies?: NetMap<NetBody>;
+  teams?: NetMap<NetTeam>;
+  entities?: NetMap<NetEntity>;
+  doors: { at(i: number): NetDoor | undefined; forEach(cb: (d: NetDoor, i: number) => void): void; readonly length: number };
+  lights: { at(i: number): NetLightGroup | undefined; forEach(cb: (l: NetLightGroup, i: number) => void): void; readonly length: number };
+  devices: { at(i: number): NetDevice | undefined; forEach(cb: (d: NetDevice, i: number) => void): void; readonly length: number };
+  /** Anti-camping: the hunter has lingered at the cage / the open gate (survivors are told). */
+  cageGuarded: boolean;
+  gateGuarded: boolean;
 }
 
 export function createMoveState(x = 0, y = 0, z = 0): MoveState {
-  return { x, y, z, vx: 0, vy: 0, vz: 0, grounded: false };
+  return { x, y, z, vx: 0, vy: 0, vz: 0, grounded: false, heading: 0, tiltX: 0, tiltZ: 0, tiltVX: 0, tiltVZ: 0, skillCd: 0, skillTicks: 0 };
 }
 
 export function copyMoveState(from: MoveState, to: MoveState): MoveState {
@@ -70,5 +239,12 @@ export function copyMoveState(from: MoveState, to: MoveState): MoveState {
   to.vy = from.vy;
   to.vz = from.vz;
   to.grounded = from.grounded;
+  to.heading = from.heading;
+  to.tiltX = from.tiltX;
+  to.tiltZ = from.tiltZ;
+  to.tiltVX = from.tiltVX;
+  to.tiltVZ = from.tiltVZ;
+  to.skillCd = from.skillCd;
+  to.skillTicks = from.skillTicks;
   return to;
 }

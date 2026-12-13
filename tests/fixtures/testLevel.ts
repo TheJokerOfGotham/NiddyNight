@@ -1,39 +1,8 @@
 /**
- * Milestone-1 test environment. A single data description consumed by both
- * the client (to build meshes) and the server/client physics (to build colliders),
- * so the visuals and the collision geometry can never drift apart.
- *
- * Coordinates: metres, +Y up. `pos` is the shape centre.
+ * The Milestone-1 test field, kept as a small fixture for the physics unit
+ * tests (walls, stairs, ramp, fence at known coordinates).
  */
-export type Vec3 = readonly [number, number, number];
-
-export interface BoxShape {
-  kind: "box";
-  pos: Vec3;
-  /** Full extents (width, height, depth). */
-  size: Vec3;
-  /** Euler rotation in radians, XYZ order (matches Three.js default). */
-  rot?: Vec3;
-  color: number;
-}
-
-export interface CylinderShape {
-  kind: "cylinder";
-  pos: Vec3;
-  radius: number;
-  height: number;
-  color: number;
-}
-
-export type LevelShape = BoxShape | CylinderShape;
-
-export interface LevelDefinition {
-  groundSize: number;
-  groundColor: number;
-  shapes: LevelShape[];
-  /** Feet positions on the ground; capsule centre is offset upward at spawn. */
-  spawnPoints: Vec3[];
-}
+import type { BoxShape, CylinderShape, MapDefinition, MapShape, Vec3 } from "@niddynight/shared";
 
 const HALF = 40; // playable half-extent
 const WALL_H = 4;
@@ -59,10 +28,14 @@ const barrel = (x: number, z: number): CylinderShape => ({
   pos: [x, 0.6, z],
   radius: 0.45,
   height: 1.2,
+  segments: 10,
   color: 0x6b3f22,
 });
 
-const shapes: LevelShape[] = [
+const shapes: MapShape[] = [
+  // Ground: thick box with its top at y = 0.
+  { kind: "box", pos: [0, -5, 0], size: [HALF * 2 + 40, 10, HALF * 2 + 40], color: 0x2f4a2a },
+
   // Perimeter walls (keep players on the map; also a long collision surface to test sliding).
   { kind: "box", pos: [0, WALL_H / 2, -HALF], size: [HALF * 2, WALL_H, 1], color: 0x3b2f2a },
   { kind: "box", pos: [0, WALL_H / 2, HALF], size: [HALF * 2, WALL_H, 1], color: 0x3b2f2a },
@@ -105,30 +78,21 @@ const shapes: LevelShape[] = [
   { kind: "box", pos: [0, 0.45, 22], size: [24, 0.9, 0.2], color: 0x9c7a54 },
 ];
 
-export const TEST_LEVEL: LevelDefinition = {
-  groundSize: HALF * 2 + 40,
-  groundColor: 0x2f4a2a,
+export const TEST_LEVEL: MapDefinition = {
+  name: "Test field",
+  bounds: { minX: -HALF, maxX: HALF, minZ: -HALF, maxZ: HALF },
   shapes,
-  spawnPoints: [
-    [0, 0, 3],
-    [2.6, 0, 1.5],
-    [2.6, 0, -1.5],
-    [0, 0, -3],
-    [-2.6, 0, -1.5],
-    [-2.6, 0, 1.5],
-  ],
+  lights: [],
+  decor: { corn: [], cornHeight: 0, grassAreas: [], grassCount: 0, treeRing: { outer: { minX: 0, maxX: 0, minZ: 0, maxZ: 0 }, inner: { minX: 0, maxX: 0, minZ: 0, maxZ: 0 }, count: 0 }, dirtPaths: [], groundPatches: [], grassExclusions: [] },
+  props: [],
+  spawnPoints: [[0, 0, 3]] as Vec3[],
+  roleSpawns: { hunter: [[0, 0, -5]], survivor: [[0, 0, 3]] },
+  round: {
+    objectives: [],
+    holding: { area: { minX: 30, maxX: 32, minZ: 30, maxZ: 32 }, lock: { stand: [29, 0, 31], point: [30, 1, 31] }, slots: [[31, 0, 31]], release: [28, 0, 31], lamp: [30, 1.4, 31] },
+    escape: { zone: { minX: -32, maxX: -30, minZ: 30, maxZ: 32 }, hinges: [], leafLength: 1, lamp: [-31, 2, 31] },
+  },
+  interactives: { doors: [], lightGroups: [], switches: [], devices: [] },
+  areas: [],
+  killY: -20,
 };
-
-/** Euler (XYZ order) to quaternion, identical to THREE.Quaternion.setFromEuler. */
-export function eulerToQuat(rot: Vec3 | undefined): { x: number; y: number; z: number; w: number } {
-  if (!rot) return { x: 0, y: 0, z: 0, w: 1 };
-  const [x, y, z] = rot;
-  const c1 = Math.cos(x / 2), c2 = Math.cos(y / 2), c3 = Math.cos(z / 2);
-  const s1 = Math.sin(x / 2), s2 = Math.sin(y / 2), s3 = Math.sin(z / 2);
-  return {
-    x: s1 * c2 * c3 + c1 * s2 * s3,
-    y: c1 * s2 * c3 - s1 * c2 * s3,
-    z: c1 * c2 * s3 + s1 * s2 * c3,
-    w: c1 * c2 * c3 - s1 * s2 * s3,
-  };
-}

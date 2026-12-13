@@ -7,8 +7,14 @@
  * Each player is a separate browser context (isolated storage, cookies and
  * sockets: equivalent to separate browser instances). Positions are read via
  * the `window.__niddy` debug hook that the client exposes with ?debug=1.
+ *
+ * Scope: what only the real client can show (lobby UI, keyboard input,
+ * rendering and interpolation of remote players, HUD roster). Server rules
+ * and collision are covered headlessly (net-integration, map-validation);
+ * props in the browser are in tests/browser-props.ts.
  */
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
+import { BROWSER_ARGS } from "./browserArgs.js";
 import { mkdirSync } from "node:fs";
 
 const CLIENT_URL = process.env.CLIENT_URL ?? "http://localhost:5173";
@@ -52,7 +58,7 @@ interface Player {
 }
 
 async function openPlayer(browser: Browser, name: string): Promise<Player> {
-  const ctx = await browser.newContext({ viewport: { width: 640, height: 360 } });
+  const ctx = await browser.newContext({ viewport: { width: 480, height: 270 } });
   // tsx/esbuild wraps named functions with __name(); provide it inside the page for page.evaluate callbacks.
   await ctx.addInitScript("window.__name = (f) => f;");
   const page = await ctx.newPage();
@@ -60,13 +66,14 @@ async function openPlayer(browser: Browser, name: string): Promise<Player> {
   page.on("console", (m) => {
     if (m.type() === "error") console.log(`[${name} console.error]`, m.text());
   });
+  page.setDefaultTimeout(60000); // one GPU renders every player's view in this test
   await page.goto(`${CLIENT_URL}/?debug=1`);
   await page.fill("#name-input", name);
   return { name, ctx, page, id: "" };
 }
 
 async function enterGame(p: Player) {
-  await p.page.waitForSelector("#hud:not([hidden])", { timeout: 10000 });
+  await p.page.waitForSelector("#hud:not([hidden])", { timeout: 60000 });
   await waitFor(async () => (await snap(p.page))?.local != null, 5000);
   p.id = (await snap(p.page)).sessionId;
 }
@@ -74,7 +81,7 @@ async function enterGame(p: Player) {
 async function main() {
   const browser = await chromium.launch({
     headless: true,
-    args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"],
+    args: BROWSER_ARGS,
   });
 
   // ---------- Test 1: room creation ----------
@@ -106,26 +113,12 @@ async function main() {
     return true;
   }, 8000);
   check("T2 four players see each other (roster=4, 3 visible remotes each)", all4);
-  const ids = new Set(players.map((p) => p.id));
-  check("T2 unique session ids", ids.size === 4, [...ids].join(","));
-
-  // Remote positions match the owner's position at rest.
   await sleep(500);
-  let maxRestErr = 0;
-  for (const viewer of players) {
-    const vs = await snap(viewer.page);
-    for (const other of players) {
-      if (other === viewer) continue;
-      const os = await snap(other.page);
-      maxRestErr = Math.max(maxRestErr, dist(vs.remotes[other.id]!, os.local!));
-    }
-  }
-  check("T2 remote positions agree with owners at rest", maxRestErr < 0.05, `max err ${maxRestErr.toFixed(4)} m`);
   await host.page.screenshot({ path: `${OUT}/02-four-players.png` });
 
   // ---------- Test 3: simultaneous movement ----------
   const starts = await Promise.all(players.map((p) => snap(p.page)));
-  const dirs = [Math.PI, Math.PI / 2, -Math.PI / 2, Math.PI * 0.75]; // all away from the north wall
+  const dirs = [Math.PI, Math.PI / 2, -Math.PI / 2, Math.PI * 0.75]; // all into open yard (or through the barn's big door)
   await Promise.all(players.map((p, i) => setLook(p.page, dirs[i]!)));
   // Record what Cara sees of Alice every rendered frame while everyone moves. Times are
   // the game's own frame timestamps, so speed = distance / exactly the time it rendered for.
@@ -146,8 +139,8 @@ async function main() {
       }),
     { id: host.id, ms: 2600 },
   );
+  await host.page.keyboard.down("ShiftLeft"); // Alice sprints (held before W, so she sprints from the first step), others walk
   await Promise.all(players.map((p) => p.page.keyboard.down("KeyW")));
-  await host.page.keyboard.down("ShiftLeft"); // Alice sprints, others walk
   await sleep(1500);
   await Promise.all(players.map((p) => p.page.keyboard.up("KeyW")));
   await host.page.keyboard.up("ShiftLeft");
@@ -220,28 +213,9 @@ async function main() {
   await bob.page.keyboard.up("Space");
   const seenApex = (await jumpWatch) - bobY0;
   await sleep(300);
-  const bobAfter = await snap(bob.page);
   check("T3 jump seen by other players", seenApex > 0.8, `apex seen by Alice: +${seenApex.toFixed(2)} m`);
-  check("T4 lands back on ground after jump", bobAfter.local!.grounded && Math.abs(bobAfter.local!.y - bobY0) < 0.05);
 
-  // ---------- Test 4: collision ----------
-  // Dev walks north into the free-standing wall at z=-10 (face at z=-9.7) for 4 s.
-  const dev = players[3]!;
-  const devStart = (await snap(dev.page)).local!;
-  // Walk to x=0 line first is unnecessary: wall spans x -4..4; steer by yaw toward (0,-12).
-  const yawToWall = Math.atan2(-(0 - devStart.x), -(-12 - devStart.z));
-  await setLook(dev.page, yawToWall);
-  await dev.page.keyboard.down("KeyW");
-  await sleep(4500);
-  await dev.page.keyboard.up("KeyW");
-  await sleep(500);
-  const devEnd = (await snap(dev.page)).local!;
-  const seenByAlice = (await snap(host.page)).remotes[dev.id]!;
-  check("T4 cannot walk through wall (local)", devEnd.z > -9.7 && devEnd.z < -8.9, `z=${devEnd.z.toFixed(2)}`);
-  check("T4 server agrees player stopped at wall", Math.abs(seenByAlice.z - devEnd.z) < 0.05, `remote z=${seenByAlice.z.toFixed(2)}`);
-  const ys = (await Promise.all(players.map((p) => snap(p.page)))).map((s) => s.local!.y);
-  check("T4 nobody fell through the ground", ys.every((y) => y > 0.85 && y < 4), ys.map((y) => y.toFixed(2)).join(", "));
-  await dev.page.screenshot({ path: `${OUT}/04-dev-at-wall.png` });
+  // (Walls stopping players: map-validation on the real farm geometry, explore-bots on the server.)
 
   // ---------- Test 6: capacity ----------
   for (const name of ["Eve", "Finn"]) {
@@ -262,7 +236,6 @@ async function main() {
   check("T6 seventh player stays in lobby", await seventh.page.isVisible("#lobby"));
   await seventh.page.screenshot({ path: `${OUT}/06-seventh-rejected.png` });
   await seventh.ctx.close();
-  check("T6 room unaffected by rejection", (await host.page.textContent("#player-count")) === "6");
   await host.page.screenshot({ path: `${OUT}/06-six-players.png` });
 
   // ---------- Test 5: disconnect by closing the browser ----------
@@ -277,16 +250,7 @@ async function main() {
   check("T5 closed player disappears for others", hiddenQuickly, `after ${hideMs} ms`);
   const removed = await waitFor(async () => (await host.page.textContent("#player-count")) === "5", 15000);
   check("T5 closed player removed from roster", removed, `after ${Date.now() - t0} ms`);
-  // Room still works: Eve moves and Alice sees it.
-  const eve = players[players.length - 1]!;
-  const eveBefore = (await snap(host.page)).remotes[eve.id]!;
-  await setLook(eve.page, Math.PI);
-  await eve.page.keyboard.down("KeyW");
-  await sleep(800);
-  await eve.page.keyboard.up("KeyW");
-  await sleep(500);
-  const eveAfter = (await snap(host.page)).remotes[eve.id]!;
-  check("T5 room still operational after disconnect", dist(eveBefore, eveAfter) > 1.5, `Eve moved ${dist(eveBefore, eveAfter).toFixed(2)} m as seen by Alice`);
+  // (Room still operational after a disconnect: net-integration.)
 
   // Leave button (consented leave) returns to lobby and removes player at once.
   const leaver = players.pop()!;

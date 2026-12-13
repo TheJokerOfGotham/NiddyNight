@@ -1,7 +1,19 @@
 import { Room, type Client, CloseCode } from "@colyseus/core";
+import { StateView } from "@colyseus/schema";
+import { randomBytes } from "node:crypto";
 import {
+  BALANCE,
+  Button,
+  DEFAULT_TIMING,
+  FAST_TEST_TIMING,
+  allowedButtons,
+  findFreeSpot,
   ClientMessage,
   FIXED_DT,
+  HUMAN_FORM,
+  HUNTER_FORM,
+  NO_PROP,
+  ServerMessage,
   MAX_PLAYERS,
   PATCH_RATE_MS,
   PLAYER_COLORS,
@@ -11,11 +23,32 @@ import {
   parseInputMessage,
   sanitizePlayerName,
   type JoinOptions,
+  type AttackMessage,
+  type HurtMessage,
   type MoveState,
+  type NoticeMessage,
+  type ParsedFrame,
+  type Role,
+  type RoundEventMessage,
+  type SurvivorStatus,
+  type CampMessage,
+  type ScanResultMessage,
+  SLAM_SKILL,
 } from "@niddynight/shared";
+import { AbilitySystem, type DecoyRecord } from "../systems/AbilitySystem.js";
+import { InteractionSystem } from "../systems/InteractionSystem.js";
+import { CampingSystem } from "../systems/CampingSystem.js";
+import type { Combatant } from "../systems/CombatSystem.js";
+import { RoundSystem, type RoundEffects, type RoundPlayer } from "../systems/RoundSystem.js";
+import { config } from "../config.js";
+import { CombatSystem } from "../systems/CombatSystem.js";
+import { MatchSystem, type MatchPlayer } from "../systems/MatchSystem.js";
 import { PlayerBodies } from "../physics/PlayerBodies.js";
-import { NiddyRoomState, PlayerState } from "../schemas/RoomState.js";
+import { BodyState, DeviceState, DoorState, EntityState, LightState, NiddyRoomState, ObjectiveState, PlayerState, PropState, TeamState } from "../schemas/RoomState.js";
+import { PlayerRecord } from "./PlayerRecord.js";
+import { VisibilitySystem, type EntitySource } from "../systems/VisibilitySystem.js";
 import { InputQueue } from "../systems/InputQueue.js";
+import { PropSystem, type ActionResult } from "../systems/PropSystem.js";
 import { allocateRoomCode, releaseRoomCode } from "../systems/roomCodes.js";
 
 /** Max buffered input frames per player (~0.5 s at 60 Hz). */
@@ -36,20 +69,78 @@ const TARGET_BUFFERED_INPUTS = 2;
  * resumes, so idling earlier would only cause mispredictions.
  */
 const STARVATION_TICKS = 15;
+/** Swings are heard (and so broadcast) this far from the hunter even when out of sight. */
+const ATTACK_HEARING_RADIUS = 25;
+
+const BODY_FIELDS = ["x", "y", "z", "vx", "vy", "vz", "yaw", "pitch", "grounded", "sprinting", "ack", "prop", "heading", "tiltX", "tiltZ", "tiltVX", "tiltVZ", "skillCd", "skillTicks", "scanTick"] as const;
+
+/** Assigns only when the value changed (keeps patches small). */
+function set<T extends object, K extends keyof T>(o: T, k: K, v: T[K]): void {
+  if (o[k] !== v) o[k] = v;
+}
+
+/** A random, never-reused key for an anonymous entity. */
+function entityKey(): string {
+  return randomBytes(6).toString("base64url");
+}
+
 /** Malformed messages tolerated before the client is disconnected. */
 const MAX_VIOLATIONS = 20;
 
+/** Log simulation cost every this many ticks (30 s at 60 Hz) while players are present. */
+const TICK_STATS_INTERVAL = SIM_HZ * 30;
+
 interface PlayerRuntime {
+  client: Client;
   queue: InputQueue;
   violations: number;
+  /** Buttons of the previous simulated frame (to report a refused revert once per key press). */
+  prevButtons: number;
+  /** Test hook (TEST_HOOKS=1 only). */
+  preferHunter: boolean;
+  /** E was pressed (rising edge) in a frame simulated this tick: a door / switch / device, unless a channel took it. */
+  pressedInteract: boolean;
+  /** Last anti-camping meters sent to this (hunter) client. */
+  campSent: { cage: number; gate: number };
 }
 
 export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
   private bodies!: PlayerBodies;
+  private propSystem!: PropSystem;
+  private combat!: CombatSystem;
+  private match!: MatchSystem;
+  private roundSys!: RoundSystem;
+  private abilities!: AbilitySystem;
+  private interactions!: InteractionSystem;
+  private camping!: CampingSystem;
+  private nextThunderTick = 0;
+  /** Test hook: fixed thunder interval (ticks), 0 = random per BALANCE.atmosphere. */
+  private thunderEvery = 0;
+  private fx!: RoundEffects;
   private readonly runtime = new Map<string, PlayerRuntime>();
+  /** Authoritative player records (game rules work on these; the schema mirrors them, filtered per client). */
+  private readonly players = new Map<string, PlayerRecord>();
+  private visibility!: VisibilitySystem;
+  /** Anonymous entity keys: a disguised player's copy (re-keyed on every transform), and decoys. */
+  private readonly copyKeys = new Map<string, { key: string; prop: number }>();
+  private readonly decoyKeys = new Map<string, string>();
   private code = "";
+  private tickTimeTotal = 0;
+  /** Time spent mirroring state and applying per-client visibility (part of the tick). */
+  private syncTimeTotal = 0;
+  private tickTimeMax = 0;
+  private tickSamples = 0;
 
-  override onCreate(): void {
+  override onCreate(options?: JoinOptions): void {
+    // Test hook: short round timings for automated end-to-end tests.
+    let timing = config.testHooks && options?.fastRound === true ? FAST_TEST_TIMING : DEFAULT_TIMING;
+    const secs = options?.roundSeconds;
+    if (timing === FAST_TEST_TIMING && typeof secs === "number" && Number.isFinite(secs) && secs >= 5 && secs <= 600) {
+      timing = { ...timing, roundTicks: Math.round(secs * 60) };
+    }
+    this.match = new MatchSystem(Math.random, timing);
+    const th = options?.thunderSeconds;
+    if (timing !== DEFAULT_TIMING && typeof th === "number" && Number.isFinite(th) && th >= 2 && th <= 600) this.thunderEvery = Math.round(th * 60);
     // The room code IS the room id, so joining by code is just joinById().
     this.code = allocateRoomCode();
     this.roomId = this.code;
@@ -60,11 +151,46 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     this.maxMessagesPerSecond = 120;
     this.state = new NiddyRoomState();
     this.bodies = new PlayerBodies();
+    this.propSystem = new PropSystem(this.bodies);
+    this.combat = new CombatSystem(this.bodies);
+    this.roundSys = new RoundSystem(this.bodies, this.bodies.map.round, timing);
+    for (let i = 0; i < this.bodies.map.round.objectives.length; i++) this.state.objectives.push(new ObjectiveState());
+    this.abilities = new AbilitySystem(this.bodies, this.bodies.map);
+    this.visibility = new VisibilitySystem(this.bodies);
+    this.interactions = new InteractionSystem(this.bodies, this.bodies.map.interactives);
+    this.camping = new CampingSystem(this.bodies.map.round);
+    const ix = this.bodies.map.interactives;
+    for (let i = 0; i < ix.doors.length; i++) this.state.doors.push(new DoorState());
+    for (let i = 0; i < ix.lightGroups.length; i++) this.state.lights.push(new LightState());
+    for (let i = 0; i < ix.devices.length; i++) this.state.devices.push(new DeviceState());
+    this.fx = this.roundEffects();
+    for (const rec of this.propSystem.records) {
+      const prop = new PropState();
+      this.writeProp(prop, rec.pose);
+      this.state.props.push(prop);
+    }
 
     // Private rooms are not listed for matchmaking but can be joined by id (code).
     void this.setPrivate(true);
 
     this.onMessage(ClientMessage.Input, (client: Client, raw: unknown) => this.handleInput(client, raw));
+    if (config.testHooks) {
+      // Test-only: put a player somewhere (browser tests set up scenes quickly). Never enabled in production.
+      this.onMessage(ClientMessage.TestTeleport, (client: Client, raw: unknown) => {
+        if (!Array.isArray(raw) || raw.length !== 3 || !raw.every((v) => typeof v === "number" && Number.isFinite(v))) return;
+        const p = this.players.get(client.sessionId);
+        const body = this.bodies.get(client.sessionId);
+        if (!p || !body) return;
+        this.bodies.placeAt(client.sessionId, raw as [number, number, number], body.state.heading);
+        this.runtime.get(client.sessionId)?.queue.discardPending();
+        p.spawnSeq = (p.spawnSeq + 1) & 0xff;
+        this.writeMove(p, body.state);
+      });
+    }
+    this.onMessage(ClientMessage.Ready, (client: Client, raw: unknown) => {
+      const p = this.players.get(client.sessionId);
+      if (p && (this.match.phase === "lobby" || this.match.phase === "countdown")) p.ready = raw === true;
+    });
 
     // Framework-owned accumulator: runs tick() a whole number of times per frame
     // with a constant dt, which is what client prediction assumes.
@@ -78,24 +204,39 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     const name = sanitizePlayerName(options?.name, `Player ${colorIndex + 1}`);
     const move = this.bodies.spawn(client.sessionId, colorIndex);
 
-    const player = new PlayerState();
+    const player = new PlayerRecord();
     player.name = name;
     player.colorIndex = colorIndex;
     player.connected = true;
+    player.role = this.match.roleForNewcomer();
+    player.alive = player.role !== "spectator";
+    player.health = BALANCE.survivor.maxHealth;
     this.writeMove(player, move);
-    this.state.players.set(client.sessionId, player);
+    this.players.set(client.sessionId, player);
+    this.state.players.set(client.sessionId, new PlayerState());
+    this.state.bodies.set(client.sessionId, new BodyState());
+    this.state.teams.set(client.sessionId, new TeamState());
+    // Per-client filtered state: this client only receives what its view holds.
+    client.view = new StateView();
 
     this.runtime.set(client.sessionId, {
+      client,
       queue: new InputQueue(MAX_QUEUED_INPUTS, MAX_CATCHUP_BUDGET),
       violations: 0,
+      prevButtons: 0,
+      preferHunter: config.testHooks && options?.preferHunter === true,
+      pressedInteract: false,
+      campSent: { cage: -1, gate: -1 },
     });
 
+    this.flushPlayers();
+    this.updateVisibility();
     console.log(`[room ${this.code}] ${name} (${client.sessionId}) joined, ${this.clients.length}/${MAX_PLAYERS}`);
   }
 
   /** Non-consented disconnect (tab crash, network loss): hold the slot for a while. */
   override onDrop(client: Client, code?: number): void {
-    const player = this.state.players.get(client.sessionId);
+    const player = this.players.get(client.sessionId);
     if (player) player.connected = false;
     console.log(`[room ${this.code}] ${client.sessionId} dropped (code ${code}), holding slot ${RECONNECT_GRACE_SECONDS}s`);
     // If this times out, Colyseus calls onLeave() for us.
@@ -103,8 +244,16 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
   }
 
   override onReconnect(client: Client): void {
-    const player = this.state.players.get(client.sessionId);
+    const player = this.players.get(client.sessionId);
     if (player) player.connected = true;
+    // Same session, same body, same prop (if transformed): nothing to rebuild.
+    const rt = this.runtime.get(client.sessionId);
+    if (rt) rt.client = client;
+    // A fresh view: everything this client may see is re-sent.
+    client.view = new StateView();
+    this.visibility.reset(client.sessionId);
+    this.flushPlayers();
+    this.updateVisibility();
     console.log(`[room ${this.code}] ${client.sessionId} reconnected`);
   }
 
@@ -112,10 +261,25 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
   override onLeave(client: Client, code?: number): void {
     const q = this.runtime.get(client.sessionId)?.queue;
     if (q) console.log(`[room ${this.code}] ${client.sessionId} input stats: idle steps ${q.idleSteps}, dropped frames ${q.droppedFrames}`);
+    // A transformed player's prop becomes an ordinary object again, where it was left.
+    this.propSystem.forceRelease(client.sessionId, this.state.tick);
+    this.flushProps();
+    this.match.forget(client.sessionId);
+    this.roundSys.forget(client.sessionId);
+    this.abilities.removeOwner(client.sessionId);
+    this.interactions.forget(client.sessionId);
+    this.flushEntities();
+    this.visibility.forget(client.sessionId);
+    this.players.delete(client.sessionId);
     this.state.players.delete(client.sessionId);
+    this.state.bodies.delete(client.sessionId);
+    this.state.teams.delete(client.sessionId);
+    const copy = this.copyKeys.get(client.sessionId);
+    if (copy) this.state.entities.delete(copy.key);
+    this.copyKeys.delete(client.sessionId);
     this.runtime.delete(client.sessionId);
     this.bodies.despawn(client.sessionId);
-    console.log(`[room ${this.code}] ${client.sessionId} left (code ${code}), ${this.state.players.size} remaining`);
+    console.log(`[room ${this.code}] ${client.sessionId} left (code ${code}), ${this.players.size} remaining`);
   }
 
   override onDispose(): void {
@@ -140,11 +304,29 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
   }
 
   private tick(): void {
+    const t0 = performance.now();
+    this.simulate();
+    const ms = performance.now() - t0;
+    this.tickTimeTotal += ms;
+    this.tickTimeMax = Math.max(this.tickTimeMax, ms);
+    if (++this.tickSamples >= TICK_STATS_INTERVAL) {
+      if (this.runtime.size > 0) {
+        console.log(`[room ${this.code}] tick cost avg ${(this.tickTimeTotal / this.tickSamples).toFixed(3)} ms (state sync + visibility ${(this.syncTimeTotal / this.tickSamples).toFixed(3)} ms), max ${this.tickTimeMax.toFixed(3)} ms, ${this.runtime.size} players`);
+      }
+      this.tickTimeTotal = this.tickTimeMax = this.tickSamples = this.syncTimeTotal = 0;
+    }
+  }
+
+  private simulate(): void {
     this.state.tick++;
 
     for (const [id, rt] of this.runtime) {
-      const player = this.state.players.get(id);
-      if (!player || !player.connected) continue; // frozen while awaiting reconnection
+      const player = this.players.get(id);
+      // Frozen while awaiting reconnection; caged, escaped and eliminated players and spectators are not simulated.
+      if (!player || !player.connected || !player.alive || player.status === "captured") {
+        if (player && (!player.alive || player.status === "captured")) rt.queue.discardPending();
+        continue;
+      }
 
       const q = rt.queue;
       q.beginTick();
@@ -152,10 +334,10 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
       let move: MoveState | undefined;
       let frame = q.take();
       if (frame) {
-        move = this.bodies.step(id, frame.input, FIXED_DT);
+        move = this.simulateFrame(id, rt, frame);
         // Drain a backlog (bursty arrival) a little faster, bounded by the budget.
         while (q.pending > TARGET_BUFFERED_INPUTS && (frame = q.take())) {
-          move = this.bodies.step(id, frame.input, FIXED_DT);
+          move = this.simulateFrame(id, rt, frame);
         }
       } else {
         q.starvedTicks++;
@@ -163,19 +345,504 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
         // and decelerates. Jump is cleared so a held jump cannot repeat.
         if (q.starvedTicks > STARVATION_TICKS && q.spendIdle()) {
           const idle = { buttons: 0, yaw: q.lastInput.yaw, pitch: q.lastInput.pitch };
-          move = this.bodies.step(id, idle, FIXED_DT);
+          move = this.stepBody(id, idle);
         }
+        // A silent client is not holding anything.
+        if (q.starvedTicks > STARVATION_TICKS) q.lastInput = { ...q.lastInput, buttons: 0 };
       }
 
       if (move) this.writeMove(player, move);
+      const prop = this.propSystem.propOf(id);
+      player.prop = prop;
       player.yaw = q.lastInput.yaw;
       player.pitch = q.lastInput.pitch;
-      player.sprinting = isSprinting(q.lastInput) && q.starvedTicks <= STARVATION_TICKS;
+      player.sprinting = prop === NO_PROP && isSprinting(q.lastInput) && q.starvedTicks <= STARVATION_TICKS;
       player.ack = q.lastProcessedSeq;
+    }
+    this.flushProps();
+    const tick = this.state.tick;
+    // Decoys: prop bodies with no input (they settle, and react to hits and slams like a disguised player).
+    for (const id of this.abilities.decoys.keys()) {
+      const move = this.bodies.step(id, { buttons: 0, yaw: 0, pitch: 0 }, FIXED_DT);
+      if (move && move.y < this.bodies.map.killY) this.abilities.remove(id);
+    }
+    for (const d of this.abilities.update(tick)) this.sendTo([d.owner], { kind: "decoy_gone" });
+    this.flushEntities();
+
+    // Anti-camping consequences feed the round rules.
+    this.roundSys.modifiers = {
+      rescueScale: this.camping.cageGuarded ? BALANCE.camping.cage.rescueScale : 1,
+      escapeScale: this.camping.gateGuarded ? BALANCE.camping.gate.escapeScale : 1,
+      cagePaused: this.camping.cageGuarded,
+    };
+    const actors = this.actorMap();
+    this.roundSys.update(tick, actors, (pid) => this.holdingInteract(pid), this.match.active, this.fx);
+
+    // Press-E interactions (doors, switches, devices), unless E started a channel.
+    for (const [id, rt] of this.runtime) {
+      if (!rt.pressedInteract) continue;
+      rt.pressedInteract = false;
+      const p = this.players.get(id);
+      if (!p || !p.alive || !p.connected || p.status === "captured" || p.status === "downed" || p.action !== "" || this.match.phase === "ended") continue;
+      const out = this.interactions.press(id, tick, p.role === "survivor" && this.match.inRound);
+      if (out.ok) {
+        this.roundSys.consume(id);
+        if (out.kind === "device") this.sendTo([id], { kind: "rigged" });
+      }
+    }
+    this.interactions.update(tick);
+    this.flushInteractions();
+
+    if (this.match.active) this.updateCamping(tick);
+    if (this.match.active && tick >= this.nextThunderTick) {
+      this.nextThunderTick = tick + this.thunderGap();
+      this.sendEvent({ kind: "thunder", seed: Math.floor(Math.random() * 1e9) });
+    }
+    this.flushRound();
+    this.updateMatch();
+    const s0 = performance.now();
+    this.flushPlayers();
+    this.flushEntities();
+    this.updateVisibility();
+    this.syncTimeTotal += performance.now() - s0;
+  }
+
+  /** Mirrors the server's player records into the public / team / body maps (only changed values). */
+  private flushPlayers(): void {
+    for (const [id, r] of this.players) {
+      const p = this.state.players.get(id), t = this.state.teams.get(id), b = this.state.bodies.get(id);
+      if (!p || !t || !b) continue;
+      set(p, "name", r.name); set(p, "colorIndex", r.colorIndex); set(p, "connected", r.connected); set(p, "role", r.role);
+      set(p, "alive", r.alive); set(p, "ready", r.ready); set(p, "spawnSeq", r.spawnSeq); set(p, "publicStatus", r.publicStatus);
+      set(p, "hunts", this.match.huntsOf(id));
+      set(t, "health", r.health); set(t, "status", r.status); set(t, "captures", r.captures); set(t, "action", r.action);
+      set(t, "actionProgress", r.actionProgress); set(t, "protectedUntil", r.protectedUntil); set(t, "abilityReadyTick", r.abilityReadyTick);
+      set(t, "decoysLeft", r.decoysLeft);
+      for (const k of BODY_FIELDS) set(b, k, r[k]);
     }
   }
 
-  private writeMove(player: PlayerState, m: MoveState): void {
+  /**
+   * Copies of disguised survivors (during a round) and decoys, as identical
+   * anonymous entities. A copy gets a new random key on every transform, so an
+   * entity can't be followed across disguises; decoys get their own keys.
+   */
+  private flushEntities(): void {
+    const inRound = this.match.inRound;
+    for (const [id, r] of this.players) {
+      const want = inRound && r.role === "survivor" && r.alive && r.prop !== NO_PROP && (r.status === "active" || r.status === "downed");
+      let c = this.copyKeys.get(id);
+      if (c && (!want || c.prop !== r.prop)) {
+        this.state.entities.delete(c.key);
+        this.copyKeys.delete(id);
+        c = undefined;
+      }
+      if (!want) continue;
+      if (!c) {
+        c = { key: entityKey(), prop: r.prop };
+        this.copyKeys.set(id, c);
+        const e = new EntityState();
+        e.type = this.bodies.map.props[r.prop]!.type;
+        this.state.entities.set(c.key, e);
+      }
+      this.writeEntity(c.key, this.bodies.get(id)?.state);
+    }
+    for (const [id, d] of this.abilities.decoys) {
+      let key = this.decoyKeys.get(id);
+      if (!key) {
+        key = entityKey();
+        this.decoyKeys.set(id, key);
+        const e = new EntityState();
+        e.type = d.type;
+        this.state.entities.set(key, e);
+      }
+      this.writeEntity(key, this.bodies.get(id)?.state);
+    }
+    for (const [id, key] of this.decoyKeys) {
+      if (this.abilities.decoys.has(id)) continue;
+      this.state.entities.delete(key);
+      this.decoyKeys.delete(id);
+    }
+  }
+
+  private writeEntity(key: string, m: MoveState | undefined): void {
+    const e = this.state.entities.get(key);
+    if (!e || !m) return;
+    set(e, "x", m.x); set(e, "y", m.y); set(e, "z", m.z); set(e, "heading", m.heading); set(e, "tiltX", m.tiltX); set(e, "tiltZ", m.tiltZ);
+  }
+
+  /** Applies the per-client visibility rules to every client's StateView. */
+  private updateVisibility(): void {
+    const views = new Map<string, StateView>();
+    for (const [id, rt] of this.runtime) if (rt.client.view) views.set(id, rt.client.view);
+    const sources: EntitySource[] = [];
+    for (const [id, c] of this.copyKeys) sources.push({ key: c.key, bodyId: id, decoy: false });
+    for (const [id, key] of this.decoyKeys) sources.push({ key, bodyId: id, decoy: true });
+    this.visibility.update(this.state.tick, this.match.phase, this.players, sources, views, this.state);
+  }
+
+  /** Players plus decoys, as the round and combat rules see them. */
+  private actorMap(): Map<string, RoundPlayer & Combatant> {
+    const m = new Map<string, RoundPlayer & Combatant>();
+    this.players.forEach((p, id) => m.set(id, p));
+    for (const [id, d] of this.abilities.decoys) m.set(id, d);
+    return m;
+  }
+
+  private thunderGap(): number {
+    if (this.thunderEvery > 0) return this.thunderEvery;
+    const a = BALANCE.atmosphere;
+    return a.thunderMinTicks + Math.floor(Math.random() * (a.thunderMaxTicks - a.thunderMinTicks));
+  }
+
+  /** Watch meters around the cage and the open gate; alerts and the hunter's own meter. */
+  private updateCamping(tick: number): void {
+    let hunterId: string | null = null;
+    this.players.forEach((p, id) => { if (p.role === "hunter" && p.alive) hunterId = id; });
+    const hb = hunterId ? this.bodies.get(hunterId) : undefined;
+    let caged = false;
+    this.players.forEach((p) => { if (p.status === "captured") caged = true; });
+    const ev = this.camping.update(hb ? { x: hb.state.x, z: hb.state.z } : null, caged, this.roundSys.escapeOpen);
+    if (ev.cage) this.sendEvent({ kind: ev.cage === "guarded" ? "cage_guarded" : "cage_unguarded" }, true);
+    if (ev.gate) this.sendEvent({ kind: ev.gate === "guarded" ? "gate_guarded" : "gate_unguarded" }, true);
+    this.state.cageGuarded = this.camping.cageGuarded;
+    this.state.gateGuarded = this.camping.gateGuarded;
+    if (!hunterId) return;
+    const hunter = this.players.get(hunterId)!;
+    // Guarding the open gate: the scan doesn't recharge.
+    if (this.camping.gateGuarded && hunter.abilityReadyTick > tick) hunter.abilityReadyTick++;
+    const rt = this.runtime.get(hunterId);
+    if (rt && tick % 15 === 0) {
+      const cage = Math.round(this.camping.cage * 50) / 50, gate = Math.round(this.camping.gate * 50) / 50;
+      if (cage !== rt.campSent.cage || gate !== rt.campSent.gate) {
+        rt.campSent = { cage, gate };
+        const msg: CampMessage = { cage, gate };
+        rt.client.send(ServerMessage.Camp, msg);
+      }
+    }
+  }
+
+  /** Doors, light groups and devices into the synchronised state. */
+  private flushInteractions(): void {
+    this.state.doors.forEach((d, i) => {
+      const open = this.interactions.doorOpen(i);
+      if (d.open !== open) d.open = open;
+    });
+    this.state.lights.forEach((l, i) => {
+      const r = this.interactions.lights[i]!;
+      if (l.on !== r.on) l.on = r.on;
+      if (l.flickerUntil !== r.flickerUntil) l.flickerUntil = r.flickerUntil;
+    });
+    this.state.devices.forEach((d, i) => {
+      const r = this.interactions.devices[i]!;
+      if (d.firedTick !== r.firedTick) d.firedTick = r.firedTick;
+    });
+  }
+
+  /** Sends an event to some players only. */
+  private sendTo(ids: string[], e: RoundEventMessage): void {
+    for (const id of ids) this.runtime.get(id)?.client.send(ServerMessage.Event, e);
+  }
+
+  /** Whether a player's latest simulated input holds Interact (after the role/state button rules). */
+  private holdingInteract(id: string): boolean {
+    const p = this.players.get(id);
+    const q = this.runtime.get(id)?.queue;
+    if (!p || !q) return false;
+    const buttons = q.lastInput.buttons & allowedButtons(p.role as Role, p.status as SurvivorStatus, this.match.phase);
+    return (buttons & Button.Interact) !== 0;
+  }
+
+  /** Mirrors objective stations and the gate into the synchronised state. */
+  private flushRound(): void {
+    this.roundSys.objectives.forEach((o, i) => {
+      const s = this.state.objectives.at(i);
+      if (!s) return;
+      const progress = Math.min(1, o.work / this.roundSys.timing.objectiveWorkTicks);
+      if (s.progress !== progress) s.progress = progress;
+      if (s.done !== o.done) s.done = o.done;
+      const busy = o.busyBy !== null;
+      if (s.busy !== busy) s.busy = busy;
+    });
+    this.state.objectivesDone = this.roundSys.objectivesDone;
+    this.state.escapeOpen = this.roundSys.escapeOpen;
+  }
+
+  /** How round state changes act on the world and reach clients. */
+  private roundEffects(): RoundEffects {
+    return {
+      capture: (id, slot) => {
+        this.respawnAs(id, "survivor", slot);
+        const p = this.players.get(id);
+        if (p) p.status = "captured";
+      },
+      release: (id, near) => {
+        const body = this.bodies.get(id);
+        if (!body) return;
+        const spot = findFreeSpot(this.bodies.phys, HUMAN_FORM, { x: near[0], y: near[1], z: near[2] }, Math.PI / 2);
+        this.respawnAs(id, "survivor", spot ? [spot.x, spot.y + HUMAN_FORM.centerToBase, spot.z] : near);
+      },
+      remove: (id) => {
+        const p = this.players.get(id);
+        this.propSystem.forceRelease(id, this.state.tick);
+        if (p) p.prop = NO_PROP;
+        this.runtime.get(id)?.queue.discardPending();
+        this.flushProps();
+      },
+      event: (e, survivorsOnly) => {
+        this.sendEvent(e, survivorsOnly);
+        // Brief light disturbances on the big moments.
+        const tick = this.state.tick;
+        const L = BALANCE.environment.lights;
+        const map = this.bodies.map;
+        if (e.kind === "objective_done" && e.objective !== undefined) {
+          const pt = map.round.objectives[e.objective]!.point;
+          this.interactions.flicker(tick, L.flickerObjectiveTicks, this.interactions.groupsNear(map.lights, pt, 15));
+        } else if (e.kind === "escape_open") {
+          this.interactions.flicker(tick, L.flickerGateTicks);
+        } else if (e.kind === "captured") {
+          this.interactions.flicker(tick, L.flickerCaptureTicks, [map.interactives.lightGroups.indexOf("barn")]);
+        }
+      },
+      decoyFound: (id) => {
+        const d = this.abilities.decoys.get(id);
+        if (!d) return;
+        const hunters: string[] = [];
+        this.players.forEach((p, pid) => { if (p.role === "hunter") hunters.push(pid); });
+        this.abilities.remove(id);
+        this.flushEntities();
+        this.sendTo([...hunters, d.owner], { kind: "decoy_found" });
+      },
+    };
+  }
+
+  private sendEvent(e: RoundEventMessage, survivorsOnly = false): void {
+    for (const [id, rt] of this.runtime) {
+      // Team-only events go to survivors alone: never the hunter, never a mid-round spectator.
+      if (survivorsOnly && this.players.get(id)?.role !== "survivor") continue;
+      rt.client.send(ServerMessage.Event, e);
+    }
+  }
+
+  /** Match lifecycle: countdown, role assignment and spawns, end conditions, return to the lobby. */
+  private updateMatch(): void {
+    const tick = this.state.tick;
+    const preferred = [...this.runtime].find(([, rt]) => rt.preferHunter)?.[0];
+    for (const ev of this.match.tick(tick, this.playerMap() as unknown as Map<string, MatchPlayer>, preferred)) {
+      if (ev.kind === "start") {
+        this.combat.reset();
+        this.roundSys.reset();
+        this.resetChaos();
+        this.nextThunderTick = tick + this.thunderGap();
+        this.players.forEach((p) => {
+          p.action = ""; p.actionProgress = 0; p.protectedUntil = 0;
+          p.abilityReadyTick = 0; p.scanTick = 0;
+          p.decoysLeft = BALANCE.abilities.decoy.maxPerSurvivorPerRound;
+        });
+        const survivorSpawns = this.bodies.map.roleSpawns.survivor;
+        const hunterSpawn = this.bodies.map.roleSpawns.hunter[0]!;
+        ev.survivors.forEach((id, i) => this.respawnAs(id, "survivor", survivorSpawns[i % survivorSpawns.length]!));
+        this.respawnAs(ev.hunter, "hunter", hunterSpawn);
+        console.log(`[room ${this.code}] round ${this.match.round} started, hunter ${ev.hunter}`);
+      } else if (ev.kind === "released") {
+        this.sendEvent({ kind: "hunter_released" });
+      } else if (ev.kind === "end") {
+        // Effects in flight end with the round: decoys vanish, meters reset.
+        this.abilities.reset();
+        this.flushEntities();
+        this.camping.reset();
+        this.state.cageGuarded = this.state.gateGuarded = false;
+        this.state.winner = ev.winner;
+        this.state.escapedCount = this.match.escapedCount;
+        this.state.capturedCount = this.match.capturedCount;
+        this.state.roundSeconds = this.match.roundSeconds;
+        this.state.objectivesDone = this.roundSys.objectivesDone;
+        console.log(`[room ${this.code}] round ${this.match.round} ended: ${ev.result}, ${ev.winner} win`);
+      } else if (ev.kind === "reset") {
+        this.roundSys.reset();
+        this.resetChaos();
+        this.flushRound();
+        this.state.winner = "";
+        this.players.forEach((p, id) => {
+          const pts = this.bodies.map.spawnPoints;
+          this.respawnAs(id, "none", pts[p.colorIndex % pts.length]!);
+        });
+      }
+    }
+    this.state.phase = this.match.phase;
+    this.state.phaseEndsTick = this.match.phaseEndsTick;
+    this.state.round = this.match.round;
+    this.state.result = this.match.result;
+  }
+
+  /** Decoys, doors, lights, devices and camping back to a fresh round. */
+  private resetChaos(): void {
+    this.abilities.reset();
+    this.interactions.reset();
+    this.camping.reset();
+    this.state.cageGuarded = this.state.gateGuarded = false;
+    this.flushEntities();
+    this.flushInteractions();
+  }
+
+  /** The synchronised players as a plain Map (the systems take ReadonlyMap views and mutate fields). */
+  private playerMap(): Map<string, PlayerRecord> {
+    return this.players;
+  }
+
+  /** Ends any transformation, sets the role's body, and teleports to a spawn. */
+  private respawnAs(id: string, role: Role, feet: readonly [number, number, number]): void {
+    const player = this.players.get(id);
+    const body = this.bodies.get(id);
+    if (!player || !body) return;
+    this.propSystem.forceRelease(id, this.state.tick);
+    this.bodies.setForm(id, role === "hunter" ? HUNTER_FORM : HUMAN_FORM, body.state, this.state.tick - 10_000);
+    body.state.skillCd = 0;
+    body.state.skillTicks = 0;
+    // Face the middle of the farm.
+    this.bodies.placeAt(id, feet, Math.atan2(-(-4 - feet[0]), -(-6 - feet[2])));
+    this.runtime.get(id)?.queue.discardPending();
+    player.prop = NO_PROP;
+    player.spawnSeq = (player.spawnSeq + 1) & 0xff;
+    this.writeMove(player, body.state);
+    this.flushProps();
+  }
+
+  /**
+   * One input frame: prop actions first (validated against the state the
+   * client was in when it pressed), then movement in the resulting form.
+   */
+  private simulateFrame(id: string, rt: PlayerRuntime, frame: ParsedFrame): MoveState | undefined {
+    const tick = this.state.tick;
+    const player = this.players.get(id)!;
+    const phase = this.match.phase;
+    // The role/state rules mask the input exactly like client prediction does (held hunter, downed survivor).
+    const input = { ...frame.input, buttons: frame.input.buttons & allowedButtons(player.role as Role, player.status as SurvivorStatus, phase) };
+    // Active survivors (and everyone in the lobby, as warm-up) may transform; the hunter never.
+    const mayTransform = player.alive && (this.match.inRound ? player.role === "survivor" && player.status === "active" : phase !== "ended" && player.role === "none");
+    if ((input.buttons & Button.Attack) !== 0 && (rt.prevButtons & Button.Attack) === 0) this.swing(id, input, tick);
+    if ((input.buttons & Button.Ability1) !== 0 && (rt.prevButtons & Button.Ability1) === 0) this.ability1(id, rt, frame.seq, input, tick);
+    if ((input.buttons & Button.Interact) !== 0 && (rt.prevButtons & Button.Interact) === 0) rt.pressedInteract = true;
+    if (frame.target !== undefined) {
+      if (mayTransform) this.report(rt, frame.seq, this.propSystem.transform(id, frame.target, input, tick));
+      else this.report(rt, frame.seq, { ok: false, code: "invalid" });
+    } else if ((input.buttons & Button.Revert) !== 0) {
+      const result = this.propSystem.revert(id, input, tick);
+      // Holding R retries every frame (e.g. until a mid-air prop lands); only a fresh press reports a refusal.
+      if ((rt.prevButtons & Button.Revert) === 0) this.report(rt, frame.seq, result);
+    }
+    rt.prevButtons = input.buttons;
+    return this.stepBody(id, input);
+  }
+
+  /** A hunter swing (rising edge of the Attack button), fully validated and resolved here. */
+  private swing(id: string, input: { buttons: number; yaw: number; pitch: number }, tick: number): void {
+    const actors = this.actorMap();
+    const result = this.combat.swing(id, input, tick, actors, this.match.active);
+    if (!result.ok) return;
+    // Identical for a wall, an ordinary prop, a decoy or a disguised player.
+    const msg: AttackMessage = { by: id, impact: result.impact ? [result.impact.x, result.impact.y, result.impact.z] : null };
+    // Only to those who can see the hunter (or are close enough to hear the swing).
+    const hb = this.bodies.get(id)!.state;
+    for (const [rid, rt] of this.runtime) {
+      const rb = this.bodies.get(rid)?.state;
+      const near = !!rb && Math.hypot(rb.x - hb.x, rb.y - hb.y, rb.z - hb.z) <= ATTACK_HEARING_RADIUS;
+      if (rid === id || near || this.visibility.seesBody(rid, id) || !this.match.inRound) rt.client.send(ServerMessage.Attack, msg);
+    }
+    if (!result.victim) return;
+    this.hurt(id, result.victim, result.damage, actors.get(result.victim)!, tick);
+    if (result.downed) this.roundSys.down(result.victim, actors.get(result.victim)!, tick, this.fx);
+  }
+
+  /** After a hit (swing or slam): tell the victim (players only), sync the push, interrupt channels. */
+  private hurt(hunterId: string, victimId: string, damage: number, victim: RoundPlayer & Combatant, _tick: number): void {
+    const hunterBody = this.bodies.get(hunterId)!;
+    const vb = this.bodies.get(victimId);
+    const player = this.players.get(victimId);
+    if (player) {
+      const hurt: HurtMessage = { damage, health: player.health, fromX: hunterBody.state.x, fromZ: hunterBody.state.z };
+      this.runtime.get(victimId)?.client.send(ServerMessage.Hurt, hurt);
+      if (vb) this.writeMove(player, vb.state);
+    } else {
+      this.flushEntities();
+    }
+    this.roundSys.interrupt(victimId, victim);
+  }
+
+  /** Q: the hunter scans, a survivor drops a decoy. */
+  private ability1(id: string, rt: PlayerRuntime, seq: number, input: { yaw: number }, tick: number): void {
+    const p = this.players.get(id);
+    if (!p) return;
+    if (p.role === "hunter") {
+      const players = this.playerMap();
+      const r = this.abilities.scan(id, p, input.yaw, tick, players, this.match.active);
+      if (!r.ok) return;
+      const msg: ScanResultMessage = { count: r.count, quadrants: r.quadrants };
+      rt.client.send(ServerMessage.Scan, msg);
+      const detected = new Set(r.detected);
+      players.forEach((q, qid) => {
+        if (q.role === "survivor") this.sendTo([qid], { kind: "scanned", detected: detected.has(qid) });
+      });
+      return;
+    }
+    const r = this.abilities.placeDecoy(id, p, tick, this.match.inRound);
+    if (!r.ok) {
+      this.report(rt, seq, { ok: false, code: r.code });
+      return;
+    }
+    p.decoysLeft = this.abilities.decoysLeft(id);
+    this.flushEntities();
+  }
+
+  private stepBody(id: string, input: { buttons: number; yaw: number; pitch: number }): MoveState | undefined {
+    const before = this.bodies.get(id)?.state.skillTicks ?? 0;
+    const move = this.bodies.step(id, input, FIXED_DT);
+    // The slam's wind-up just ended: resolve the shockwave (the movement step owns the timing).
+    const impactAt = SLAM_SKILL.ticks - (SLAM_SKILL as { windupTicks: number }).windupTicks;
+    if (move && this.bodies.get(id)?.form.params.skill?.kind === "slam" && before === impactAt + 1 && move.skillTicks === impactAt) this.slam(id);
+    // Safety net: anyone who somehow leaves the world goes back to spawn (a prop goes back to its own spot).
+    if (move && move.y < this.bodies.map.killY) {
+      this.propSystem.forceRelease(id, this.state.tick);
+      this.bodies.respawn(id);
+    }
+    return move;
+  }
+
+  /** Ground Slam shockwave: knockback, a little damage, a nearby light flicker. */
+  private slam(id: string): void {
+    const tick = this.state.tick;
+    if (!this.match.active) return;
+    const actors = this.actorMap();
+    for (const hit of this.abilities.slam(id, tick, actors)) this.hurt(id, hit.id, hit.damage, actors.get(hit.id)!, tick);
+    const b = this.bodies.get(id)!;
+    const L = BALANCE.environment.lights;
+    this.interactions.flicker(tick, L.flickerSlamTicks, this.interactions.groupsNear(this.bodies.map.lights, [b.state.x, b.state.y, b.state.z], L.slamFlickerRadius));
+  }
+
+  private report(rt: PlayerRuntime, seq: number, result: ActionResult): void {
+    if (result.ok) return;
+    const msg: NoticeMessage = { code: result.code, seq };
+    rt.client.send(ServerMessage.Notice, msg);
+  }
+
+  /** Mirrors changed prop records into the synchronised state. */
+  private flushProps(): void {
+    for (const id of this.propSystem.dirty) {
+      const rec = this.propSystem.records[id]!;
+      const prop = this.state.props.at(id);
+      if (prop) this.writeProp(prop, rec.pose);
+    }
+    this.propSystem.dirty.clear();
+  }
+
+  private writeProp(prop: PropState, pose: { x: number; y: number; z: number; yaw: number }): void {
+    prop.x = pose.x;
+    prop.y = pose.y;
+    prop.z = pose.z;
+    prop.yaw = pose.yaw;
+  }
+
+  private writeMove(player: PlayerRecord, m: MoveState): void {
     player.x = m.x;
     player.y = m.y;
     player.z = m.z;
@@ -183,11 +850,18 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     player.vy = m.vy;
     player.vz = m.vz;
     player.grounded = m.grounded;
+    player.heading = m.heading;
+    player.tiltX = m.tiltX;
+    player.tiltZ = m.tiltZ;
+    player.tiltVX = m.tiltVX;
+    player.tiltVZ = m.tiltVZ;
+    player.skillCd = m.skillCd;
+    player.skillTicks = m.skillTicks;
   }
 
   private lowestFreeColorIndex(): number {
     const used = new Set<number>();
-    this.state.players.forEach((p) => used.add(p.colorIndex));
+    this.players.forEach((p) => used.add(p.colorIndex));
     for (let i = 0; i < PLAYER_COLORS.length; i++) if (!used.has(i)) return i;
     return 0;
   }

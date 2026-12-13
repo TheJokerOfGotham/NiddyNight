@@ -1,41 +1,66 @@
 import type RAPIER from "@dimforge/rapier3d-compat";
 import {
+  HUMAN_FORM,
+  createFormCollider,
   createMoveState,
   createPhysicsWorld,
-  createPlayerCollider,
   removePlayerCollider,
+  setColliderForm,
   stepMovement,
-  TEST_LEVEL,
+  FARM_MAP,
   PLAYER_CENTER_HEIGHT,
+  PLAYER_SHAPE,
+  PropColliders,
+  DoorColliders,
+  type FormSpec,
+  type MapDefinition,
   type MoveInput,
   type MoveState,
   type PhysicsWorld,
 } from "@niddynight/shared";
 
-interface Body {
+export interface Body {
   collider: RAPIER.Collider;
   state: MoveState;
+  spawnIndex: number;
+  /** Human or the controlled prop: decides collider shape, movement tuning and camera height. */
+  form: FormSpec;
+  /** Server tick of the last form change (transform cooldown). */
+  lastFormChange: number;
 }
 
 /**
- * Owns the room's Rapier world and each player's capsule + movement state.
- * Knows nothing about networking: the room feeds it inputs and copies results
- * into the synchronised schema.
+ * Owns the room's Rapier world (static map + every prop's resting collider)
+ * and each player's collider + movement state. Knows nothing about
+ * networking: the room feeds it inputs and copies results into the schema.
  */
 export class PlayerBodies {
-  private readonly phys: PhysicsWorld;
+  readonly phys: PhysicsWorld;
+  readonly props: PropColliders;
+  readonly doors: DoorColliders;
   private readonly bodies = new Map<string, Body>();
 
-  constructor() {
-    this.phys = createPhysicsWorld(TEST_LEVEL);
+  constructor(readonly map: MapDefinition = FARM_MAP) {
+    this.phys = createPhysicsWorld(map);
+    this.props = new PropColliders(this.phys, map.props);
+    this.doors = new DoorColliders(this.phys, map.interactives.doors);
+  }
+
+  /** A body with a given form at a collider-centre position (decoys: a prop copy nobody controls). */
+  spawnForm(id: string, form: FormSpec, center: { x: number; y: number; z: number }, heading: number): Body {
+    const state = createMoveState(Math.fround(center.x), Math.fround(center.y), Math.fround(center.z));
+    state.heading = Math.fround(heading);
+    const collider = createFormCollider(this.phys, form, state.x, state.y, state.z);
+    const body: Body = { collider, state, spawnIndex: 0, form, lastFormChange: -Infinity };
+    this.bodies.set(id, body);
+    return body;
   }
 
   spawn(id: string, spawnIndex: number): MoveState {
-    const points = TEST_LEVEL.spawnPoints;
-    const p = points[spawnIndex % points.length] ?? [0, 0, 0];
-    const state = createMoveState(p[0], p[1] + PLAYER_CENTER_HEIGHT, p[2]);
-    const collider = createPlayerCollider(this.phys, state.x, state.y, state.z);
-    this.bodies.set(id, { collider, state });
+    const state = createMoveState();
+    this.placeAtSpawn(state, spawnIndex);
+    const collider = createFormCollider(this.phys, HUMAN_FORM, state.x, state.y, state.z);
+    this.bodies.set(id, { collider, state, spawnIndex, form: HUMAN_FORM, lastFormChange: -Infinity });
     return state;
   }
 
@@ -46,15 +71,71 @@ export class PlayerBodies {
     this.bodies.delete(id);
   }
 
+  get(id: string): Body | undefined {
+    return this.bodies.get(id);
+  }
+
+  entries(): IterableIterator<[string, Body]> {
+    return this.bodies.entries();
+  }
+
+  /** Switches the body's form (collider shape + movement) and moves it to `state`. */
+  setForm(id: string, form: FormSpec, state: MoveState, tick: number): void {
+    const body = this.bodies.get(id);
+    if (!body) return;
+    body.form = form;
+    body.lastFormChange = tick;
+    setColliderForm(body.collider, form);
+    const skillCd = body.state.skillCd;
+    Object.assign(body.state, state);
+    // The skill cooldown survives a form change (transforming must not reset it); a skill in progress ends.
+    body.state.skillCd = skillCd;
+    body.state.skillTicks = 0;
+    body.collider.setTranslation({ x: state.x, y: state.y, z: state.z });
+  }
+
   step(id: string, input: MoveInput, dt: number): MoveState | undefined {
     const body = this.bodies.get(id);
     if (!body) return undefined;
-    stepMovement(this.phys, body.collider, body.state, input, dt);
+    // A copy starts inside the original it copies, and may always pass through it.
+    const original = body.form.prop >= 0 ? this.props.collider(body.form.prop) : undefined;
+    stepMovement(this.phys, body.collider, body.state, input, dt, body.form.params, original);
     return body.state;
+  }
+
+  /** Puts a body at one of the map's spawn points for a role (feet position given). */
+  placeAt(id: string, feet: readonly [number, number, number], heading: number): void {
+    const body = this.bodies.get(id);
+    if (!body) return;
+    const s = body.state;
+    s.x = Math.fround(feet[0]);
+    s.y = Math.fround(feet[1] - body.form.centerToBase + PLAYER_SHAPE.skin);
+    s.z = Math.fround(feet[2]);
+    s.vx = s.vy = s.vz = 0;
+    s.tiltX = s.tiltZ = s.tiltVX = s.tiltVZ = 0;
+    s.heading = Math.fround(heading);
+    s.grounded = false;
+    body.collider.setTranslation({ x: s.x, y: s.y, z: s.z });
+  }
+
+  /** Puts a (human) body back at its spawn point. */
+  respawn(id: string): void {
+    const body = this.bodies.get(id);
+    if (body) this.placeAtSpawn(body.state, body.spawnIndex);
   }
 
   dispose(): void {
     this.bodies.clear();
     this.phys.dispose();
+  }
+
+  private placeAtSpawn(state: MoveState, spawnIndex: number): void {
+    const points = this.map.spawnPoints;
+    const p = points[spawnIndex % points.length] ?? [0, 0, 0];
+    state.x = Math.fround(p[0]);
+    state.y = Math.fround(p[1] + PLAYER_CENTER_HEIGHT);
+    state.z = Math.fround(p[2]);
+    state.vx = state.vy = state.vz = 0;
+    state.grounded = false;
   }
 }

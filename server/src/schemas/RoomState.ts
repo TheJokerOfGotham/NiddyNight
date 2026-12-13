@@ -1,16 +1,18 @@
 import { schema, t, type SchemaType } from "@colyseus/schema";
 
 /**
- * Networked per-player state. Field names mirror the shared `NetPlayer` interface,
- * which is how the client types the reflected (schema-less) state it decodes.
+ * Synchronised state. Since Milestone 7 every client gets its own filtered
+ * view (Colyseus StateView, see systems/VisibilitySystem.ts): fields and
+ * collections marked `.view()` are only encoded for clients whose view holds
+ * them. Unauthorised data is never sent, not merely hidden by the UI.
  *
  * Positions/velocities are float32 on the wire; the shared movement step quantises
  * to float32 too, so the client's reconciliation baseline is bit-identical.
  */
-export const PlayerState = schema(
+
+/** A player's movement state: only for clients allowed to know where (and what) they are. */
+export const BodyState = schema(
   {
-    name: t.string().default(""),
-    colorIndex: t.uint8().default(0),
     x: t.float32().default(0),
     y: t.float32().default(0),
     z: t.float32().default(0),
@@ -21,17 +23,153 @@ export const PlayerState = schema(
     pitch: t.float32().default(0),
     grounded: t.boolean().default(false),
     sprinting: t.boolean().default(false),
-    connected: t.boolean().default(true),
+    /** Highest input sequence the server has simulated for this player (reconciliation). */
     ack: t.uint32().default(0),
+    /** Prop instance id the player has become, -1 in normal form. */
+    prop: t.int16().default(-1),
+    /** Body facing; differs from yaw while a prop turns toward the camera. */
+    heading: t.float32().default(0),
+    /** Transformed prop's tip (pitch/roll) state. */
+    tiltX: t.float32().default(0),
+    tiltZ: t.float32().default(0),
+    tiltVX: t.float32().default(0),
+    tiltVZ: t.float32().default(0),
+    /** Movement skill (F): cooldown and remaining ticks (part of the predicted move state). */
+    skillCd: t.uint16().default(0),
+    skillTicks: t.uint16().default(0),
+    /** Hunter: tick of the latest Prop Scan (drives the pulse others see). */
+    scanTick: t.uint32().default(0),
+  },
+  "BodyState",
+);
+export type BodyState = SchemaType<typeof BodyState>;
+
+/** Round details only the player and their team may know. */
+export const TeamState = schema(
+  {
+    health: t.uint8().default(100),
+    /** Exact survivor state: none / active / downed / captured / escaped / eliminated. */
+    status: t.string().default("none"),
+    captures: t.uint8().default(0),
+    /** Current channel ("objective", "capture", "rescue", "escape" or "") and its progress 0..1. */
+    action: t.string().default(""),
+    actionProgress: t.float32().default(0),
+    /** Rescued survivors can't be hurt until this tick. */
+    protectedUntil: t.uint32().default(0),
+    /** Ability 1 (Q: scan / decoy) is ready again at this tick. */
+    abilityReadyTick: t.uint32().default(0),
+    decoysLeft: t.uint8().default(0),
+  },
+  "TeamState",
+);
+export type TeamState = SchemaType<typeof TeamState>;
+
+/** Public facts about a player. Their body and team details live in the gated `bodies` / `teams` maps. */
+export const PlayerState = schema(
+  {
+    name: t.string().default(""),
+    colorIndex: t.uint8().default(0),
+    connected: t.boolean().default(true),
+    role: t.string().default("none"),
+    alive: t.boolean().default(true),
+    ready: t.boolean().default(false),
+    /** Bumped whenever the server teleports the player (match start/reset): clients snap instead of smoothing. */
+    spawnSeq: t.uint8().default(0),
+    /** Coarse, public: none / in_play / captured / escaped / eliminated (never "downed": that could reveal a decoy). */
+    publicStatus: t.string().default("none"),
+    /** Rounds hunted in this room (lobby roster). */
+    hunts: t.uint8().default(0),
   },
   "PlayerState",
 );
 export type PlayerState = SchemaType<typeof PlayerState>;
 
+/**
+ * Original map props: resting pose only. Ownership is deliberately not synced
+ * (survivors work it out from their teammates' bodies).
+ */
+export const PropState = schema(
+  {
+    x: t.float32().default(0),
+    y: t.float32().default(0),
+    z: t.float32().default(0),
+    yaw: t.float32().default(0),
+  },
+  "PropState",
+);
+export type PropState = SchemaType<typeof PropState>;
+
+/**
+ * A moving prop that isn't an original: a disguised player's copy or a decoy.
+ * Identical fields for both, an opaque random key, no owner: the data never
+ * says which is which or whose it is.
+ */
+export const EntityState = schema(
+  {
+    type: t.string().default(""),
+    x: t.float32().default(0),
+    y: t.float32().default(0),
+    z: t.float32().default(0),
+    heading: t.float32().default(0),
+    tiltX: t.float32().default(0),
+    tiltZ: t.float32().default(0),
+  },
+  "EntityState",
+);
+export type EntityState = SchemaType<typeof EntityState>;
+
+/** One objective station: progress 0..1, done, and whether someone is working on it right now. */
+export const ObjectiveState = schema(
+  {
+    progress: t.float32().default(0),
+    done: t.boolean().default(false),
+    busy: t.boolean().default(false),
+  },
+  "ObjectiveState",
+);
+export type ObjectiveState = SchemaType<typeof ObjectiveState>;
+
+export const DoorState = schema({ open: t.boolean().default(true) }, "DoorState");
+export type DoorState = SchemaType<typeof DoorState>;
+
+/** A switchable light group: on/off, and a flicker window (restoring, or an event). */
+export const LightState = schema({ on: t.boolean().default(true), flickerUntil: t.uint32().default(0) }, "LightState");
+export type LightState = SchemaType<typeof LightState>;
+
+/** A distraction device: the tick it last went off. */
+export const DeviceState = schema({ firedTick: t.uint32().default(0) }, "DeviceState");
+export type DeviceState = SchemaType<typeof DeviceState>;
+
 export const NiddyRoomState = schema(
   {
     tick: t.uint32().default(0),
+    phase: t.string().default("lobby"),
+    phaseEndsTick: t.uint32().default(0),
+    round: t.uint16().default(0),
+    result: t.string().default(""),
+    winner: t.string().default(""),
+    escapedCount: t.uint8().default(0),
+    capturedCount: t.uint8().default(0),
+    objectivesDone: t.uint8().default(0),
+    roundSeconds: t.uint16().default(0),
+    escapeOpen: t.boolean().default(false),
+    objectives: t.array(ObjectiveState),
     players: t.map(PlayerState),
+    /**
+     * Per-player movement (key = session id) and team details, each entry sent
+     * only to clients whose view holds it. (Gated map entries, not child refs:
+     * removing an entry from a view deletes it on that client.)
+     */
+    bodies: t.map(BodyState).view(),
+    teams: t.map(TeamState).view(),
+    props: t.array(PropState),
+    /** Copies and decoys; each entry is sent only to clients whose view holds it. */
+    entities: t.map(EntityState).view(),
+    doors: t.array(DoorState),
+    lights: t.array(LightState),
+    devices: t.array(DeviceState),
+    cageGuarded: t.boolean().default(false),
+    gateGuarded: t.boolean().default(false),
   },
   "NiddyRoomState",
 );

@@ -1,6 +1,7 @@
 import RAPIER from "@dimforge/rapier3d-compat";
 import { PLAYER_SHAPE } from "../constants/movement.js";
-import { eulerToQuat, type LevelDefinition } from "../level/testLevel.js";
+import { cylinderPoints, eulerToQuat, prismPoints } from "../map/geometry.js";
+import type { MapDefinition, MapShape } from "../map/types.js";
 
 export type Rapier = typeof RAPIER;
 
@@ -13,13 +14,12 @@ export function initPhysics(): Promise<void> {
 }
 
 /**
- * A static level world plus a character controller.
+ * A static map world plus a character controller.
  *
- * There are no dynamic rigid bodies in Milestone 1: players are moved with
- * Rapier's KinematicCharacterController, which performs shape casts against the
- * static colliders. We never call world.step() during gameplay; we only step once
- * after building the level so the broad-phase acceleration structure used by
- * scene queries contains the static colliders.
+ * There are no dynamic rigid bodies: players are moved with Rapier's
+ * KinematicCharacterController, which shape-casts against the static colliders.
+ * We step the world once after building so the broad-phase acceleration
+ * structure used by scene queries contains the map.
  */
 export interface PhysicsWorld {
   rapier: Rapier;
@@ -28,23 +28,35 @@ export interface PhysicsWorld {
   dispose(): void;
 }
 
-export function createPhysicsWorld(level: LevelDefinition): PhysicsWorld {
+/**
+ * Collider for one map shape, built from exactly the same local geometry the
+ * client renders (boxes are exact; cylinders/cones/prisms are convex hulls of
+ * the rendered polygon), so collision cannot drift from visuals.
+ */
+export function colliderDescForShape(shape: MapShape): RAPIER.ColliderDesc | null {
+  let desc: RAPIER.ColliderDesc | null;
+  switch (shape.kind) {
+    case "box":
+      desc = RAPIER.ColliderDesc.cuboid(shape.size[0] / 2, shape.size[1] / 2, shape.size[2] / 2);
+      break;
+    case "cylinder":
+      desc = RAPIER.ColliderDesc.convexHull(new Float32Array(cylinderPoints(shape)));
+      break;
+    case "prism":
+      desc = RAPIER.ColliderDesc.convexHull(new Float32Array(prismPoints(shape)));
+      break;
+  }
+  if (!desc) return null;
+  return desc.setTranslation(shape.pos[0], shape.pos[1], shape.pos[2]).setRotation(eulerToQuat(shape.rot));
+}
+
+export function createPhysicsWorld(map: MapDefinition): PhysicsWorld {
   const world = new RAPIER.World({ x: 0, y: 0, z: 0 });
 
-  // Ground: a thick box whose top face is y = 0 (thick so fast falls cannot tunnel).
-  const g = level.groundSize / 2;
-  world.createCollider(RAPIER.ColliderDesc.cuboid(g, 5, g).setTranslation(0, -5, 0));
-
-  for (const shape of level.shapes) {
-    let desc: RAPIER.ColliderDesc;
-    if (shape.kind === "box") {
-      desc = RAPIER.ColliderDesc.cuboid(shape.size[0] / 2, shape.size[1] / 2, shape.size[2] / 2).setRotation(
-        eulerToQuat(shape.rot),
-      );
-    } else {
-      desc = RAPIER.ColliderDesc.cylinder(shape.height / 2, shape.radius);
-    }
-    desc.setTranslation(shape.pos[0], shape.pos[1], shape.pos[2]);
+  for (const shape of map.shapes) {
+    if (shape.collide === false) continue;
+    const desc = colliderDescForShape(shape);
+    if (!desc) throw new Error(`Degenerate collider for ${shape.kind} at ${shape.pos.join(",")}`);
     world.createCollider(desc);
   }
 
@@ -73,7 +85,7 @@ export function createPhysicsWorld(level: LevelDefinition): PhysicsWorld {
 /**
  * Creates a player capsule collider. Player colliders are sensors so character
  * controllers (which exclude sensors) never collide with other players.
- * Player-vs-player blocking is deliberately out of scope for M1: it would make
+ * Player-vs-player blocking is deliberately out of scope: it would make
  * client prediction depend on remote players' (interpolated, i.e. past) positions.
  */
 export function createPlayerCollider(phys: PhysicsWorld, x: number, y: number, z: number): RAPIER.Collider {
@@ -85,4 +97,29 @@ export function createPlayerCollider(phys: PhysicsWorld, x: number, y: number, z
 
 export function removePlayerCollider(phys: PhysicsWorld, collider: RAPIER.Collider): void {
   phys.world.removeCollider(collider, false);
+}
+
+/**
+ * Hash of every number that goes into building a map's colliders (static
+ * shapes as Rapier receives them, prop collision cylinders and placements).
+ * Client and server must produce the same value; tests compare the browser's
+ * fingerprint with Node's to catch engine-specific float differences.
+ */
+export function collisionFingerprint(map: MapDefinition, propCollision: (type: string) => { radius: number; height: number }): string {
+  const values: number[] = [];
+  for (const s of map.shapes) {
+    if (s.collide === false) continue;
+    const q = eulerToQuat(s.rot);
+    values.push(s.pos[0], s.pos[1], s.pos[2], q.x, q.y, q.z, q.w);
+    if (s.kind === "box") values.push(...s.size);
+    else values.push(...(s.kind === "cylinder" ? cylinderPoints(s) : prismPoints(s)));
+  }
+  for (const p of map.props) {
+    const c = propCollision(p.type);
+    values.push(p.id, p.pos[0], p.pos[1], p.pos[2], p.yaw, c.radius, c.height);
+  }
+  const bytes = new Uint8Array(new Float64Array(values).buffer);
+  let h = 0x811c9dc5;
+  for (const b of bytes) h = Math.imul(h ^ b, 16777619);
+  return `${(h >>> 0).toString(16).padStart(8, "0")}/${values.length}`;
 }

@@ -1,5 +1,5 @@
-import { block, box, cylinder } from "../builders.js";
-import { C } from "../furniture.js";
+import { block, cylinder, place } from "../builders.js";
+import { C, scarecrow, scarecrowArms } from "../furniture.js";
 import type { MapShape, Rect } from "../types.js";
 import { CORNFIELD } from "./layout.js";
 
@@ -87,14 +87,10 @@ export function buildCornfield(): { shapes: MapShape[]; cornCells: Rect[] } {
     const row = CORN_GRID.findIndex((l) => l.includes(ch));
     return cornCellCenter(CORN_GRID[row]!.indexOf(ch), row);
   };
-  // Scarecrow with a glowing jack-o'-lantern head in the north-east clearing.
+  // The old scarecrow in the north-east clearing: the same model as the scarecrow prop,
+  // so a disguised survivor standing beside it looks like its twin.
   const s = find("S");
-  shapes.push(
-    cylinder(s.x, 1.2, s.z, 0.08, 2.4, C.plankDark, { segments: 6 }),
-    box(s.x, 1.85, s.z, 1.6, 0.1, 0.1, C.plankDark, { collide: false }),
-    box(s.x, 1.4, s.z, 0.6, 0.9, 0.35, C.fabricRed),
-    cylinder(s.x, 2.45, s.z, 0.26, 0.42, 0xd2691e, { segments: 8, emissive: true, collide: false }),
-  );
+  shapes.push(...place([...scarecrow(), ...scarecrowArms().map((a) => ({ ...a, collide: false }))], s.x, 0, s.z, 0));
   // Broken cart in the south-west clearing.
   const k = find("K");
   shapes.push(

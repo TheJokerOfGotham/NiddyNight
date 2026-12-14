@@ -1,5 +1,5 @@
 import RAPIER from "@dimforge/rapier3d-compat";
-import { BALANCE, doorCenter, type DeviceDef, type DoorDef, type Interactives, type Vec3 } from "@niddynight/shared";
+import { BALANCE, doorCenter, type DeviceDef, type DoorDef, type Interactives, type Vec3, eyePoint } from "@niddynight/shared";
 import type { Body, PlayerBodies } from "../physics/PlayerBodies.js";
 
 type V3 = { x: number; y: number; z: number };
@@ -78,7 +78,7 @@ export class InteractionSystem {
   press(id: string, tick: number, survivor: boolean): PressOutcome {
     const body = this.bodies.get(id);
     if (!body) return { ok: false, kind: "none", reason: "nothing" };
-    const eye = { x: body.state.x, y: body.state.y + body.form.centerToEye, z: body.state.z };
+    const eye = eyePoint(body.form, body.state);
     const feet = body.state.y + body.form.centerToBase;
     type Cand = { kind: "door" | "switch" | "device"; index: number; d: number };
     const cands: Cand[] = [];
@@ -204,7 +204,7 @@ export class InteractionSystem {
     const feet = s.y + body.form.centerToBase;
     const d = Math.hypot(s.x - stand[0], s.z - stand[2]);
     if (d > range || Math.abs(feet - stand[1]) > 0.6) return null;
-    const eye = { x: s.x, y: s.y + body.form.centerToEye, z: s.z };
+    const eye = eyePoint(body.form, s);
     return this.clear(eye, { x: point[0], y: point[1], z: point[2] }, false) ? d : null;
   }
 

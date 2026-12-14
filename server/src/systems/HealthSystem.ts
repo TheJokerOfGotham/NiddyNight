@@ -1,0 +1,98 @@
+import { BALANCE, type PropSize, type Role, type SurvivorStatus } from "@niddynight/shared";
+
+/** What the health rules read and write on a player (PlayerRecord implements it). */
+export interface HealthPlayer {
+  role: Role;
+  alive: boolean;
+  status: SurvivorStatus;
+  /** Human health: kept through every transformation and return to normal form. */
+  health: number;
+  /** Health of the current disguise (0 in human form). */
+  propHealth: number;
+  lastHurtTick: number;
+  regenCarry: number;
+  disguiseLockedUntil: number;
+  breakPending: boolean;
+}
+
+const PH = BALANCE.propHealth;
+const REGEN = BALANCE.survivor.regen;
+
+/** Full disguise pool of a prop size class. */
+export function propHealthMax(size: PropSize): number {
+  return PH[size];
+}
+
+/**
+ * Server-side health rules of the prop-physics update (the room calls these;
+ * nothing here is trusted from a client):
+ *  - a disguise has its own pool, below the human maximum; a hit on a disguised
+ *    survivor costs human health as before and wears the disguise down too;
+ *  - an empty disguise forces the survivor back to human form (unless the same
+ *    hit downed them: a downed survivor keeps the copy where it fell), and
+ *    they can't disguise again for a few seconds;
+ *  - human health is never reset or refilled by transforming or reverting;
+ *  - human health regenerates slowly, only for active survivors in a round and
+ *    only well after the last damage.
+ */
+export const HealthRules = {
+  /**
+   * A new disguise. From human form it starts full; switching straight from
+   * another disguise keeps the same fraction (switching props is no repair).
+   */
+  disguise(p: HealthPlayer, size: PropSize, fromSize: PropSize | null): void {
+    const max = PH[size];
+    p.propHealth = fromSize === null ? max : Math.max(1, Math.min(max, Math.round((p.propHealth / PH[fromSize]) * max)));
+    p.breakPending = false;
+  },
+
+  /** Back to human form (by choice, or broken): no disguise pool. Human health untouched. */
+  undisguise(p: HealthPlayer): void {
+    p.propHealth = 0;
+    p.breakPending = false;
+  },
+
+  /**
+   * After damage was applied to `p.health` (swing or slam): restart the regen
+   * wait and wear down the disguise. Returns true if the disguise just broke.
+   */
+  hurt(p: HealthPlayer, damage: number, tick: number, disguised: boolean, downed: boolean): boolean {
+    p.lastHurtTick = tick;
+    p.regenCarry = 0;
+    if (!disguised || damage <= 0) return false;
+    p.propHealth = Math.max(0, p.propHealth - damage);
+    if (p.propHealth > 0 || downed) return false;
+    p.disguiseLockedUntil = tick + PH.breakLockoutTicks;
+    p.breakPending = true;
+    return true;
+  },
+
+  /** Rescued from a prison or back up after being downed: the regen wait starts again. */
+  restored(p: HealthPlayer, tick: number): void {
+    p.lastHurtTick = tick;
+    p.regenCarry = 0;
+  },
+
+  /** May this survivor put on a disguise now? */
+  mayDisguise(p: HealthPlayer, tick: number): boolean {
+    return tick >= p.disguiseLockedUntil;
+  },
+
+  /** One tick of natural recovery. Returns true if health changed. */
+  regen(p: HealthPlayer, tick: number, roundActive: boolean): boolean {
+    if (!roundActive || p.role !== "survivor" || !p.alive || p.status !== "active") {
+      p.regenCarry = 0;
+      return false;
+    }
+    if (p.health <= 0 || p.health >= BALANCE.survivor.maxHealth || tick - p.lastHurtTick < REGEN.delayTicks) {
+      p.regenCarry = 0;
+      return false;
+    }
+    p.regenCarry += REGEN.perSecond / 60;
+    if (p.regenCarry < 1) return false;
+    const whole = Math.floor(p.regenCarry);
+    p.regenCarry -= whole;
+    p.health = Math.min(BALANCE.survivor.maxHealth, p.health + whole);
+    return true;
+  },
+};

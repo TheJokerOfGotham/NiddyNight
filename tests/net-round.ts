@@ -20,7 +20,7 @@
 import { Client, type Room } from "@colyseus/sdk";
 import { spawn, type ChildProcess } from "node:child_process";
 import {
-  BALANCE, Button, ClientMessage, DoorColliders, FAST_TEST_TIMING, FARM_MAP, NO_PROP, PropColliders, ROOM_NAME, createPhysicsWorld, generatePropLayout, initPhysics, propType, type NetRoomState, type Vec3,
+  BALANCE, Button, ClientMessage, DoorColliders, FAST_TEST_TIMING, FARM_MAP, NO_PROP, PROP_RULES, PropColliders, ROOM_NAME, createPhysicsWorld, generatePropLayout, initPhysics, propType, type NetRoomState, type Vec3,
 } from "@niddynight/shared";
 import { NetBot, prisonAt, sleep } from "./support/netBot.js";
 
@@ -85,7 +85,7 @@ async function tp(b: NetBot, at: Vec3, dx = 0, dz = 0): Promise<void> {
 }
 /** A status as each client knows it: exact for the team, the coarse public one for the hunter. */
 const statusOn = (bots: NetBot[], id: string) => bots.map((b) => { const v = b.seen(id); return !v ? "gone" : v.hasTeam ? v.status : `public:${v.publicStatus}`; });
-const coarse = (s: string) => `public:${s === "active" || s === "downed" ? "in_play" : s}`;
+const coarse = (s: string) => `public:${s === "active" || s === "downed" || s === "carried" ? "in_play" : s}`;
 /** Everyone agrees on a status: survivors see it exactly, the hunter sees only its public form (downed = "in play"). */
 const everyone = (bots: NetBot[], id: string, s: string) => statusOn(bots, id).every((x) => x === s || x === coarse(s));
 
@@ -98,13 +98,43 @@ async function down(h: NetBot, v: NetBot): Promise<void> {
     await sleep((BALANCE.melee.cooldownTicks / 60) * 1000 + 120);
   }
 }
-/** Hunter captures a downed survivor (hold E next to them). */
-async function capture(h: NetBot, v: NetBot): Promise<boolean> {
+/** Hunter picks a downed survivor up (hold E next to them): they're carried. */
+async function pickUp(h: NetBot, v: NetBot): Promise<boolean> {
+  // A bowled-over drum or barrel may still be rolling to a stop: step up once it is at rest.
+  await waitFor(() => Math.hypot(v.server.vx, v.server.vz) < 0.05, 5000);
   await tp(h, [v.server.x, 0, v.server.z + 1.4]);
   const aim = h.aimAtPlayer(v.id);
   for (let i = 0; i < ((T.captureTicks / 60) * 30 + 15) && v.server.status === "downed"; i++) await h.tick(Button.Interact, aim.yaw, aim.pitch);
   await h.tick(0, aim.yaw);
+  return waitFor(() => v.server.status === "carried", 2000);
+}
+/** Prison with room nearest to a point. */
+function nearestFreePrison(h: NetBot, x: number, z: number): number {
+  let best = 0, bd = Infinity;
+  sites.prisons.forEach((p, i) => {
+    if ((h.room.state.prisons.at(i)?.count ?? 0) >= p.slots.length) return;
+    const d = Math.hypot(p.lock.stand[0] - x, p.lock.stand[2] - z);
+    if (d < bd) { bd = d; best = i; }
+  });
+  return best;
+}
+/** Hunter, carrying someone, goes to a prison's lock and holds E there until they're locked in. */
+async function lockUp(h: NetBot, v: NetBot, prison: number): Promise<boolean> {
+  await tp(h, sites.prisons[prison]!.lock.stand);
+  for (let i = 0; i < ((T.imprisonTicks / 60) * 30 + 15) && v.server.status === "carried"; i++) await h.tick(Button.Interact, 0, 0);
+  await h.tick(0, 0);
   return waitFor(() => v.server.status === "captured" || v.server.status === "eliminated", 2000);
+}
+/** Hunter captures a downed survivor: picks them up and locks them in a prison (by default the nearest with room). */
+async function capture(h: NetBot, v: NetBot, prison?: number): Promise<boolean> {
+  if (!(await pickUp(h, v))) return false;
+  return lockUp(h, v, prison ?? nearestFreePrison(h, v.server.x, v.server.z));
+}
+/** A survivor opens an escape gate at its switch (the gates must have power). */
+async function openGate(s: NetBot, gate: number): Promise<boolean> {
+  await tp(s, sites.escapes[gate]!.lever.stand);
+  await s.hold((T.gateWorkTicks / 60) * 30 + 20);
+  return waitFor(() => !!s.room.state.gates.at(gate)?.done, 2000);
 }
 /** A survivor disguises as the nearest copyable prop of a type. */
 async function disguise(s: NetBot, type: string, near: [number, number]): Promise<boolean> {
@@ -180,19 +210,28 @@ try {
   const [m4, m5] = [sites.objectives[3]!, sites.objectives[4]!];
   await Promise.all([tp(S1, m4.stand), tp(S2, m5.stand)]);
   await workUntil([[S1, 3], [S2, 4]], cap);
-  const opened = await waitFor(() => all.every((b) => b.room.state.escapeOpen && b.room.state.objectivesDone === BALANCE.objectives.required), 3000);
-  check(`${BALANCE.objectives.required} of ${sites.objectives.length} machines done: both doors open for everyone, survivors are told`, opened && survivors.every((s) => s.events.some((e) => e.kind === "escape_open")), `machines ${H.room.state.objectivesDone}/${BALANCE.objectives.required}`);
+  const powered = await waitFor(() => all.every((b) => b.room.state.gatesPowered && b.room.state.objectivesDone === BALANCE.objectives.required), 3000);
+  check(`${BALANCE.objectives.required} of ${sites.objectives.length} machines done: the gate switches get power for everyone (gates still shut), everyone is told`, powered && all.every((b) => !b.room.state.escapeOpen && b.events.some((e) => e.kind === "gates_powered")), `machines ${H.room.state.objectivesDone}/${BALANCE.objectives.required}`);
 
-  // S1: disguised, downed, captured.
+  // S1: disguised, downed, picked up, carried, locked up.
   await disguise(S1, "barrel", [13.4, 5.2]);
   await down(H, S1);
   const downed = await waitFor(() => everyone(all, S1.id, "downed"), 2000);
   check("three hits down the survivor for everyone; the copy stays", downed && S1.server.prop !== NO_PROP);
   check("teammates are told someone is down (the hunter isn't)", S3.events.some((e) => e.kind === "downed" && e.who === S1.id) && !H.events.some((e) => e.kind === "downed"));
-  const captured = await capture(H, S1);
+  const picked = await pickUp(H, S1);
+  check("the hunter picks them up: carried for everyone, the hunter knows, everyone is told", picked && everyone(all, S1.id, "carried") && !!H.server.carrying && all.every((b) => b.events.some((e) => e.kind === "picked_up" && e.who === S1.id)));
+  // Carried: the body rides on the hunter's shoulder as the hunter walks.
+  for (let i = 0; i < 30; i++) await H.tick(Button.Forward, 0, 0);
+  await sleep(200);
+  const ride = Math.hypot(S1.server.x - H.server.x, S1.server.z - H.server.z);
+  const above = S1.server.y - H.server.y;
+  check("the carried survivor rides on the hunter's shoulder as they walk", ride < 1.2 && above > 0.3 && S1.server.prop !== NO_PROP, `${ride.toFixed(2)} m behind, ${above.toFixed(2)} m above`);
+  const pi = nearestFreePrison(H, H.server.x, H.server.z);
+  const captured = await lockUp(H, S1, pi);
   const sp = S1.server;
   const prison = prisonAt(sp.x, sp.z);
-  check("the hunter captures them: into a prison, copy removed", captured && everyone(all, S1.id, "captured") && sp.prop === NO_PROP && !!prison, prison?.site.id ?? `at ${sp.x.toFixed(1)}, ${sp.z.toFixed(1)}`);
+  check("the hunter locks them in a prison at its lock: captured, copy removed", captured && everyone(all, S1.id, "captured") && sp.prop === NO_PROP && prison?.index === pi && !H.server.carrying, prison?.site.id ?? `at ${sp.x.toFixed(1)}, ${sp.z.toFixed(1)}`);
   // Reconnect while captured.
   void S1.room.leave(false);
   const dropped = await waitFor(() => H.seen(S1.id)?.connected === false, 4000);
@@ -211,8 +250,32 @@ try {
   const aim = H.aimAtPlayer(S1.id);
   await H.swing(aim.yaw, aim.pitch);
   await sleep(300);
-  check("the rescued survivor is protected for a moment", S1.server.health === hp);
+  check("the rescued survivor is protected for a moment", S1.server.health === hp, `${hp} -> ${S1.server.health}`);
 
+  // Prop physics update: a small disguise (60) breaks on the second hit. The survivor is back in human form for
+  // everyone at once, keeps the human health they had left, and can't disguise again straight away.
+  const smallOk = await disguise(S2, "bucket", [0, 0]);
+  const s2hp = S2.server.health;
+  for (let i = 0; i < 4 && S2.server.prop !== NO_PROP; i++) {
+    await tp(H, [S2.server.x, 0, S2.server.z + 1.6]);
+    const a2 = H.aimAtPlayer(S2.id);
+    await H.swing(a2.yaw, a2.pitch);
+    await sleep((BALANCE.melee.cooldownTicks / 60) * 1000 + 150);
+  }
+  const brokeAll = await waitFor(() => [S1, S3, S4, S5].every((b) => b.seen(S2.id)?.prop === NO_PROP), 2000);
+  const lastHurt = S2.hurts.at(-1);
+  check("a small disguise breaks on the second hit: human form for everyone, human health kept (not reset)", smallOk && brokeAll && S2.server.prop === NO_PROP && S2.server.status === "active" &&
+    S2.server.health === s2hp - 2 * BALANCE.melee.damage && S2.server.propHealth === 0 && S2.hurts.length >= 2 && !!lastHurt?.disguiseBroken,
+    `health ${s2hp} -> ${S2.server.health}, hits ${S2.hurts.length}`);
+  const again = await S2.transform(FARM_MAP.props.filter((q) => q.type === "bucket").sort((a, b) => Math.hypot(a.pos[0] - S2.server.x, a.pos[2] - S2.server.z) - Math.hypot(b.pos[0] - S2.server.x, b.pos[2] - S2.server.z))[0]!.id, { force: true });
+  check("...and can't put on a new disguise for a few seconds", !again.ok && again.code === "disguise_broken", JSON.stringify(again));
+
+  // The gate: shut until someone opens it at its switch (fast rounds: a few seconds of work).
+  await tp(S3, inZone);
+  for (let i = 0; i < 120; i++) await S3.tick(0, 0);
+  const shutStill = S3.server.status === "active";
+  const gateOpened = await openGate(S5, 0);
+  check("a powered gate stays shut until a survivor opens it at its switch; then it's open for everyone", shutStill && gateOpened && all.every((b) => b.room.state.gates.at(0)?.done && !b.room.state.gates.at(1)?.done && b.room.state.escapeOpen) && all.every((b) => b.events.some((e) => e.kind === "escape_open" && e.gate === 0)));
   // Escapes: S2, S3, S4, S5 go through the gate.
   await Promise.all([S2, S3, S4, S5].map((s, i) => tp(s, inZone, (i % 2) * 0.8 - 0.4, Math.floor(i / 2) * 0.8 - 0.4)));
   await Promise.all([S2, S3, S4, S5].map(async (s) => { for (let i = 0; i < (T.escapeTicks / 60) * 30 + 20; i++) await s.tick(0, 0); }));
@@ -234,7 +297,7 @@ try {
   const lobby = await waitFor(() => all.every((b) => b.room.state.phase === "lobby"), (T.endedHoldTicks / 60) * 1000 + 3000);
   let reset = true;
   H.room.state.players.forEach((p, id) => { const v = H.seen(id)!; if (v.status !== "none" || p.role !== "none" || !p.alive || v.prop !== NO_PROP) reset = false; });
-  check("after the results everyone is back in the lobby, fully reset", lobby && reset && !H.room.state.escapeOpen && H.room.state.objectivesDone === 0);
+  check("after the results everyone is back in the lobby, fully reset", lobby && reset && !H.room.state.escapeOpen && !H.room.state.gatesPowered && H.room.state.objectivesDone === 0);
   for (const b of all) await b.room.leave(true);
 
   // =================================================================== B. disconnects
@@ -312,18 +375,20 @@ try {
       }
       await Promise.all(mz.map((bot) => bot.tick(0, 0)));
     }
-    const open = await waitFor(() => h.room.state.escapeOpen, 4000);
+    const open = await waitFor(() => h.room.state.gatesPowered, 4000);
     check("objectives complete despite latency and lost inputs", open, `inputs lost: ${x.dropped + y.dropped + z.dropped}`);
     await disguise(x, "drum", [-6.5, 3]);
     await down(h, x);
     const capt = await capture(h, x);
     await tp(y, (prisonAt(x.server.x, x.server.z) ?? { site: sites.prisons[0]! }).site.lock.stand);
-    await y.hold((T.rescueTicks / 60) * 30 + 40);
+    // Lost inputs can break the hold: keep holding (letting go between tries) until the lock opens.
+    for (let k = 0; k < 3 && x.server.status === "captured"; k++) { await y.hold((T.rescueTicks / 60) * 30 + 40); await y.tick(0, 0); await y.tick(0, 0); }
     const resc = await waitFor(() => x.server.status === "active", 3000);
-    check("down, capture and rescue work under latency and loss", capt && resc);
+    check("down, capture and rescue work under latency and loss", capt && resc, `captured ${capt} · rescued ${resc} · x ${x.server.status}`);
+    const gateOk = await openGate(z, 0);
     await tp(z, inZone);
     for (let i = 0; i < (T.escapeTicks / 60) * 30 + 40; i++) await z.tick(0, 0);
-    check("escape works under latency and loss", await waitFor(() => z.server.status === "escaped", 3000));
+    check("opening the gate and escaping work under latency and loss", gateOk && await waitFor(() => z.server.status === "escaped", 3000));
     for (const s of b) await s.room.leave(true);
   }
 
@@ -400,22 +465,26 @@ try {
     await disguise(z, "drum", [z.server.x, z.server.z]);
     await tp(z, [far.lock.stand[0] + (far.lock.stand[0] - far.release[0]) * 0.8, 0, far.lock.stand[2] + (far.lock.stand[2] - far.release[2]) * 0.8]);
     await down(h, z);
-    const zc = await capture(h, z);
+    const zc = await capture(h, z, 1);
     const zp = prisonAt(z.server.x, z.server.z);
     const counts = () => { const c: number[] = []; h.room.state.prisons.forEach((q) => c.push(q.count)); return c; };
-    check("a capture goes to the nearest prison; every client's counters agree", zc && zp?.index === 1 && b.every((q) => q.room.state.prisons.at(1)?.count === 1), `${zp?.site.id ?? "none"}, counts ${counts().join("/")}`);
+    check("the hunter locks them in the prison they took them to (the west pen); every client's counters agree", zc && zp?.index === 1 && b.every((q) => q.room.state.prisons.at(1)?.count === 1), `${zp?.site.id ?? "none"}, counts ${counts().join("/")}`);
     for (const q of b) await q.room.leave(true);
   }
   // =================================================================== F. Milestone 8: head-jump rescue over the network
-  section("F. Head-jump rescue");
+  section("F. Head-jump: the hunter drops the survivor they carry");
   {
     const b = await room(URL, 4);
     const [h, x, y, z] = b as [NetBot, NetBot, NetBot, NetBot];
     await startRound(b);
     await goLive(b);
+    // z is locked up first: a head-jump must never free a prisoner.
+    await disguise(z, "crate", [0, 0]);
+    await down(h, z);
+    const zIn = await capture(h, z);
     await disguise(x, "drum", [-6.5, 3]);
     await down(h, x);
-    const capt = await capture(h, x);
+    const capt = await pickUp(h, x);
     // y disguises as a small prop and jumps onto the hunter's head from right beside them.
     const small = FARM_MAP.props.find((p) => propType(p.type).size === "small")!;
     await tp(y, [small.pos[0] + 1.6, 0, small.pos[2]]);
@@ -426,8 +495,10 @@ try {
     for (let i = 0; i < 40; i++) await y.tick(0, 0, 0);
     const stunned = await waitFor(() => b.every((q) => q.events.some((e) => e.kind === "stunned" && e.who === h.id)), 2000);
     const freed = await waitFor(() => x.server.status === "active", 2000);
-    check("a disguised survivor lands on the hunter's head: everyone is told, the captive is freed", capt && r.ok && stunned && freed && b.every((q) => q.events.some((e) => e.kind === "jump_rescue" && e.who === x.id)),
-      `capture ${capt}, transform ${r.ok}, stunned ${stunned}, freed ${freed}`);
+    const drop = Math.hypot(x.server.x - h.server.x, x.server.z - h.server.z);
+    check("a disguised survivor lands on the hunter's head: everyone is told, the carried survivor is dropped beside the hunter, free", capt && r.ok && stunned && freed && drop < 3 && !h.server.carrying && b.every((q) => q.events.some((e) => e.kind === "jump_rescue" && e.who === x.id)),
+      `pick-up ${capt}, transform ${r.ok}, stunned ${stunned}, freed ${freed}, ${drop.toFixed(2)} m from the hunter`);
+    check("...and the prisoner stays locked up", zIn && z.server.status === "captured" && everyone(b, z.id, "captured"));
     const ev = h.events.find((e) => e.kind === "stunned");
     check("the stun event names the hunter only, never the jumper", !!ev && ev.who === h.id && !JSON.stringify(h.events.filter((e) => e.kind === "stunned" || e.kind === "jump_rescue")).includes(y.id));
     check("the hunter's own (predicted) state carries the stun", h.server.stun > 0 && h.server.stun <= BALANCE.headJump.stunTicks, `${h.server.stun} ticks`);
@@ -452,7 +523,6 @@ try {
     for (let i = 0; i < 40; i++) await y.tick(0, 0, 0);
     const bonk = await waitFor(() => b.every((q) => q.events.some((e) => e.kind === "head_bonk")), 2000);
     check("landing on the head again during the immunity is only a bonk (no stun-lock)", bonk && h.server.stun === 0 && h.events.filter((e) => e.kind === "stunned").length === 1);
-    void z;
     for (const q of b) await q.room.leave(true);
   }
   // =================================================================== G. Milestone 8: seeded prop layouts over the network
@@ -480,7 +550,14 @@ try {
     await tp(s, [target.p.x + 1.6, target.p.y, target.p.z]);
     const r = await s.transform(target.i, { force: true });
     await s.settle(10);
-    check("transforming into a moved prop: the copy starts exactly at its new pose", r.ok && Math.hypot(s.server.x - target.p.x, s.server.z - target.p.z) < 0.05, `prop #${target.i} ${FARM_MAP.props[target.i]!.type}, ${r.ok ? "ok" : JSON.stringify(r)}`);
+    {
+      // The copy appears beside the prop's NEW pose (not its authored one, not on it).
+      const r0 = propType(FARM_MAP.props[target.i]!.type).collision.radius;
+      const apart = Math.hypot(s.server.x - target.p.x, s.server.z - target.p.z);
+      const fromAuthored = Math.hypot(s.server.x - FARM_MAP.props[target.i]!.pos[0], s.server.z - FARM_MAP.props[target.i]!.pos[2]);
+      check("transforming into a moved prop: the copy appears beside its new pose", r.ok && apart >= 2 * r0 + PROP_RULES.copyGap - 1e-3 && apart <= 2 * r0 + PROP_RULES.copyGap + Math.max(...PROP_RULES.copyRingExtras) + 1e-3,
+        `prop #${target.i} ${FARM_MAP.props[target.i]!.type}, ${r.ok ? "ok" : JSON.stringify(r)}, ${apart.toFixed(2)} m from the new pose, ${fromAuthored.toFixed(2)} m from the authored one`);
+    }
     for (const q of b) await q.room.leave(true);
     // Without the hook, each round picks its own seed.
     const c = await room(URL, 4);

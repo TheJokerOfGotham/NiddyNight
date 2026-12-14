@@ -11,10 +11,10 @@ export interface HeadJumpPlayer {
 }
 
 export type HeadJumpOutcome =
-  /** Landed on the head with a captive to free: the caller frees one and the hunter is stunned. */
+  /** Landed on the head: the hunter is stunned (the caller makes them drop whoever they carry). */
   | { kind: "stun"; jumper: string; hunter: string }
-  /** Landed on the head, but nothing happens (nobody captured, hunter stunned/immune, jumper cooling down). */
-  | { kind: "bonk"; jumper: string; hunter: string; reason: "nobody_captured" | "stunned" | "immune" | "cooldown" };
+  /** Landed on the head, but nothing happens (hunter stunned/immune, jumper cooling down). */
+  | { kind: "bonk"; jumper: string; hunter: string; reason: "stunned" | "immune" | "cooldown" };
 
 interface JumperState {
   /** Base height at the end of the previous tick. */
@@ -26,7 +26,8 @@ interface JumperState {
 }
 
 /**
- * Milestone 8 head-jump rescue, fully server-side. Each tick (after every body
+ * Head-jump stun, fully server-side (it frees only a survivor the hunter is
+ * carrying, never a prisoner; see BALANCE.headJump). Each tick (after every body
  * has moved) it looks for a disguised survivor whose base passed down through
  * the hunter's crown while overlapping the hunter horizontally. Player
  * colliders are sensors (they pass through each other), so this is a crossing
@@ -68,11 +69,10 @@ export class HeadJumpSystem {
   }
 
   /**
-   * One tick. `anyCaptive` says whether a head-jump has anyone to free.
-   * Returns what happened; the caller applies a "stun" (frees a captive,
-   * stuns the hunter via `stun()`), and sends feedback.
+   * One tick. Returns what happened; a "stun" has already stunned the hunter,
+   * and the caller makes them drop whoever they carry and sends feedback.
    */
-  update(tick: number, players: ReadonlyMap<string, HeadJumpPlayer>, active: boolean, anyCaptive: () => boolean): HeadJumpOutcome[] {
+  update(tick: number, players: ReadonlyMap<string, HeadJumpPlayer>, active: boolean): HeadJumpOutcome[] {
     const H = BALANCE.headJump;
     const out: HeadJumpOutcome[] = [];
     const hunters: Array<[string, { x: number; y: number; z: number }]> = [];
@@ -119,7 +119,6 @@ export class HeadJumpSystem {
         if (hunterBody.state.stun > 0) reason = "stunned";
         else if (tick < (this.immuneUntil.get(hid) ?? 0)) reason = "immune";
         else if (tick < j.readyAt) reason = "cooldown";
-        else if (!anyCaptive()) reason = "nobody_captured";
         if (reason) {
           out.push({ kind: "bonk", jumper: id, hunter: hid, reason });
         } else {

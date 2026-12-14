@@ -1,13 +1,14 @@
 /**
- * Milestone 8 head-jump rescue, offline: real Rapier bodies and the shared
- * movement step, the server's HeadJumpSystem and RoundSystem, wired the way
- * NiddyRoom wires them (every body moves, then head-jumps, then the round).
+ * Head-jump stun, offline: real Rapier bodies and the shared movement step,
+ * the server's HeadJumpSystem and RoundSystem, wired the way NiddyRoom wires
+ * them (every body moves, then head-jumps, then the round).
  *
  * Covers: a jump from beside the hunter for every prop size, a fall from
  * above, the exact 7 s stun (frozen: no walking, jumping or slam), the
- * longest-held captive freed, misses, one landing = one trigger, nobody
- * captured, immunity (no stun-lock), the per-survivor cooldown, simultaneous
- * jumpers, humans and decoys never trigger, nothing outside the active phase.
+ * survivor being carried dropped and freed, prisoners never freed, a stun with
+ * nobody carried, misses, one landing = one trigger, immunity (no stun-lock),
+ * the per-survivor cooldown, simultaneous jumpers, humans and decoys never
+ * trigger, nothing outside the active phase.
  */
 import {
   BALANCE, Button, DEFAULT_TIMING, FARM_MAP, FIXED_DT, HUNTER_FORM, HUMAN_FORM, NO_PROP, copyMoveState, createMoveState, formSpec, initPhysics, propType,
@@ -49,7 +50,7 @@ function world() {
   const fx: RoundEffects = {
     capture: (id, slot) => { bodies.setForm(id, HUMAN_FORM, createMoveState(), 0); place(id, slot); },
     release: (id, near) => place(id, [near[0], near[1], near[2]]),
-    remove: () => {}, event: (e) => events.push(e), private: () => {}, skillCheck: () => {}, decoyFound: () => {},
+    remove: () => {}, event: (e) => events.push(e), private: () => {}, skillCheck: () => {}, decoyFound: () => {}, pickUp: () => {},
   };
   const add = (id: string, role: "hunter" | "survivor", feet: Vec3, prop = NO_PROP) => {
     bodies.spawn(id, 0);
@@ -63,29 +64,40 @@ function world() {
     players.set(id, { role, status: role === "survivor" ? "active" : "none", alive: true, connected: true, health: 100, captures: 0, action: "", actionProgress: 0, protectedUntil: 0 });
     return players.get(id)!;
   };
-  /** Puts a survivor straight into a prison (through the real capture path). */
+  const internals = round as unknown as {
+    pickUp(hunter: string, id: string, p: RoundPlayer, tick: number, fx: RoundEffects): void;
+    imprison(hunter: string, prison: number, tick: number, players: ReadonlyMap<string, RoundPlayer>, fx: RoundEffects): void;
+  };
+  /** Puts a survivor straight into the barn cage (through the real pick-up and imprison paths, by an absent hunter). */
   const imprison = (id: string) => {
     const v = add(id, "survivor", [YARD[0] + 6, 0, YARD[2] + 6]);
     round.down(id, v, tick, fx);
-    (round as unknown as { capture(id: string, p: RoundPlayer, tick: number, fx: RoundEffects): void }).capture(id, v, tick, fx);
+    internals.pickUp("jailer", id, v, tick, fx);
+    internals.imprison("jailer", 0, tick, players, fx);
+    return v;
+  };
+  /** The hunter "H" picks a downed survivor up (they ride on the hunter; the body isn't simulated). */
+  const carry = (id: string) => {
+    const v = add(id, "survivor", [YARD[0] + 6, 0, YARD[2] - 6]);
+    round.down(id, v, tick, fx);
+    internals.pickUp("H", id, v, tick, fx);
     return v;
   };
   /** One server tick: bodies move, then head-jumps (applied like NiddyRoom does), then the round. */
   const step = (active = true) => {
     for (const id of players.keys()) {
       const p = players.get(id)!;
-      if (!p.alive || p.status === "captured") continue;
+      if (!p.alive || p.status === "captured" || p.status === "carried") continue;
       let inp = inputs.get(id) ?? { buttons: 0, yaw: 0, pitch: 0 };
       if ((bodies.get(id)?.state.stun ?? 0) > 0) inp = { ...inp, buttons: inp.buttons & ~(Button.Attack | Button.Ability1 | Button.Ability2 | Button.Interact) };
       bodies.step(id, inp, FIXED_DT);
     }
-    for (const o of hj.update(tick, players, active, () => round.prisonCounts().some((c) => c > 0))) {
+    for (const o of hj.update(tick, players, active)) {
       outcomes.push(o);
       if (o.kind === "stun") {
         round.interrupt(o.hunter, players.get(o.hunter)!);
-        const freed = round.releaseLongest(tick, players, fx);
         events.push({ kind: "stunned", who: o.hunter, until: tick + HJ.stunTicks });
-        if (freed) events.push({ kind: "jump_rescue", who: freed.id, prison: freed.prison });
+        round.dropCarried(o.hunter, tick, players, fx, "jump_rescue");
       }
     }
     round.update(tick, players, () => ({ holding: false, pressedSeq: null, seq: 0 }), active, fx);
@@ -98,7 +110,7 @@ function world() {
     step();
     inputs.set(id, { buttons: extra, yaw: 0, pitch: 0 });
   };
-  return { bodies, hj, round, players, inputs, events, outcomes, add, place, imprison, step, run, jump, get tick() { return tick; } };
+  return { bodies, hj, round, players, inputs, events, outcomes, add, place, imprison, carry, step, run, jump, get tick() { return tick; } };
 }
 const hunterAt = (w: ReturnType<typeof world>) => w.bodies.get("H")!.state;
 
@@ -107,13 +119,14 @@ section("Landing on the hunter's head");
 for (const [label, prop] of [["small", SMALL], ["medium", MEDIUM], ["large", LARGE]] as const) {
   const w = world();
   w.add("H", "hunter", YARD);
-  const c = w.imprison("C");
+  const p = w.imprison("P");
+  const c = w.carry("C");
   const r = formSpec(FARM_MAP.props, prop).shape.radius;
   w.add("J", "survivor", [YARD[0] + 0.3 + r * 0.3, 0, YARD[2]], prop);
   w.jump("J");
   w.run(90);
   const stun = w.outcomes.filter((o) => o.kind === "stun");
-  check(`a ${label} prop jumping from beside the hunter lands on their head: stun + rescue`, stun.length === 1 && c.status === "active" && w.events.some((e) => e.kind === "jump_rescue" && e.who === "C"),
+  check(`a ${label} prop jumping from beside the hunter lands on their head: stun, the carried survivor is dropped, the prisoner stays`, stun.length === 1 && c.status === "active" && w.round.carriedBy("H") === null && p.status === "captured" && w.events.some((e) => e.kind === "jump_rescue" && e.who === "C"),
     `${w.outcomes.map((o) => o.kind).join(",") || "nothing"}`);
 }
 {
@@ -122,6 +135,7 @@ for (const [label, prop] of [["small", SMALL], ["medium", MEDIUM], ["large", LAR
   w.add("H", "hunter", YARD);
   w.imprison("C");
   w.imprison("D");
+  w.carry("K");
   w.add("J", "survivor", [YARD[0], 0, YARD[2]], SMALL);
   // Falling onto the head from above (stepping off a ledge counts too).
   const jb = w.bodies.get("J")!;
@@ -135,8 +149,8 @@ for (const [label, prop] of [["small", SMALL], ["medium", MEDIUM], ["large", LAR
   }
   const h0 = { ...hunterAt(w) };
   check("a prop dropping onto the hunter's head from above stuns them", stunAt > 0 && h0.stun === HJ.stunTicks - 0 || h0.stun === HJ.stunTicks, `stun ${h0.stun}`);
-  const freedFirst = w.events.find((e) => e.kind === "jump_rescue")?.who;
-  check("the longest-held captive is the one freed (only one)", freedFirst === "C" && w.players.get("D")!.status === "captured");
+  const freed = w.events.filter((e) => e.kind === "jump_rescue").map((e) => e.who);
+  check("only the survivor being carried is freed; prisoners stay locked up", freed.length === 1 && freed[0] === "K" && w.players.get("K")!.status === "active" && w.players.get("C")!.status === "captured" && w.players.get("D")!.status === "captured");
   let frames = 0, moved = 0, rose = 0, slam = 0;
   while (hunterAt(w).stun > 0 && frames < 1000) {
     w.step();
@@ -153,7 +167,7 @@ for (const [label, prop] of [["small", SMALL], ["medium", MEDIUM], ["large", LAR
   check("the copy of the state used by prediction carries the stun", copyMoveState({ ...createMoveState(), stun: 37 }, createMoveState()).stun === 37);
 }
 
-section("Misses, repeats, nobody captured");
+section("Misses, repeats, nobody carried");
 {
   const w = world();
   w.add("H", "hunter", YARD);
@@ -180,14 +194,14 @@ section("Misses, repeats, nobody captured");
   w.jump("J");
   w.run(90);
   const o = w.outcomes[0];
-  check("with nobody captured it's only a bonk: no stun, no cooldown used", w.outcomes.length === 1 && o?.kind === "bonk" && o.reason === "nobody_captured" && hunterAt(w).stun === 0 && w.hj.readyAt("J") === 0);
+  check("with nobody carried the hunter is still stunned (nothing to drop)", w.outcomes.length === 1 && o?.kind === "stun" && hunterAt(w).stun > 0 && w.hj.readyAt("J") > 0 && !w.events.some((e) => e.kind === "jump_rescue"));
 }
 
 section("No stun-lock: immunity, cooldowns, simultaneous jumpers");
 {
   const w = world();
   w.add("H", "hunter", YARD);
-  for (const id of ["C1", "C2", "C3"]) w.imprison(id);
+  w.carry("C1");
   w.add("A", "survivor", [YARD[0] + 0.2, 0, YARD[2]], SMALL);
   w.add("B", "survivor", [YARD[0] - 0.2, 0, YARD[2]], SMALL);
   // Both jump on the same tick.
@@ -199,7 +213,7 @@ section("No stun-lock: immunity, cooldowns, simultaneous jumpers");
   w.run(90);
   const stuns = w.outcomes.filter((o) => o.kind === "stun").length;
   const freed = w.events.filter((e) => e.kind === "jump_rescue").length;
-  check("two jumpers landing together: one stun, one captive freed, the other just bonks", stuns === 1 && freed === 1 && w.outcomes.length === 2, w.outcomes.map((o) => o.kind === "bonk" ? o.reason : o.kind).join(","));
+  check("two jumpers landing together: one stun, the carried survivor freed, the other just bonks", stuns === 1 && freed === 1 && w.outcomes.length === 2, w.outcomes.map((o) => o.kind === "bonk" ? o.reason : o.kind).join(","));
   // During the stun, and for the immunity after it: bonks only.
   const left = w.hj.immunityOf("H") - w.tick;
   const stunLeft = hunterAt(w).stun;

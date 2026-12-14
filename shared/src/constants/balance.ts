@@ -11,19 +11,47 @@ export const BALANCE = {
     walkSpeed: 4.5,
     sprintSpeed: 7.5,
     maxHealth: 100,
+    /**
+     * Slow natural recovery of human health (server-side): `perSecond` health
+     * points per second, only after `delayTicks` without damage (a hit, a slam,
+     * or being rescued / getting up restarts the wait), and only while the
+     * survivor is active in a round (never downed, captured or out).
+     */
+    regen: { perSecond: 1, delayTicks: 10 * 60 },
   },
   hunter: {
     /** A little faster than a walking survivor; slower than a sprinting one. */
     walkSpeed: 4.9,
     sprintSpeed: 6.4,
   },
-  /** Transformed survivors, by prop size class. Faster than M3 so the hunter (4.9/6.4) can be evaded. */
+  /**
+   * Transformed survivors, by prop size class. Props can't sprint; every size
+   * stays slower than the hunter walking (4.9), let alone sprinting (6.4).
+   * Speeds were 4.2 / 3.5 / 2.8 until the prop-physics update (+0.3 each).
+   */
   props: {
     // Milestone 8: props jump high enough to land on the hunter's head (1.8 m): apex ~2.2 / 2.1 / 2.0 m measured
     // (v = sqrt(2 g h), g = 20). Bigger props still jump less high.
-    small: { walkSpeed: 4.2, groundAccel: 35, groundDecel: 30, airAccel: 8, jumpSpeed: 9.6, turnRate: 7 },
-    medium: { walkSpeed: 3.5, groundAccel: 20, groundDecel: 22, airAccel: 5, jumpSpeed: 9.35, turnRate: 4.5 },
-    large: { walkSpeed: 2.8, groundAccel: 12, groundDecel: 14, airAccel: 3, jumpSpeed: 9.1, turnRate: 2.5 },
+    small: { walkSpeed: 4.5, groundAccel: 35, groundDecel: 30, airAccel: 8, jumpSpeed: 9.6, turnRate: 7 },
+    medium: { walkSpeed: 3.8, groundAccel: 20, groundDecel: 22, airAccel: 5, jumpSpeed: 9.35, turnRate: 4.5 },
+    large: { walkSpeed: 3.1, groundAccel: 12, groundDecel: 14, airAccel: 3, jumpSpeed: 9.1, turnRate: 2.5 },
+  },
+  /**
+   * A disguise's own health pool (below the human maximum of 100), by size.
+   * A hit on a disguised survivor costs the survivor's human health as before
+   * AND wears the disguise down; when the disguise reaches zero (and the hit
+   * didn't down them) the survivor is forced back to human form, keeping
+   * whatever human health they have left. From full health a small disguise
+   * breaks on the second hit; medium and large ones hold until the third
+   * (which downs the survivor anyway), even after a slam; worn down by more
+   * (two slams, say) they break first.
+   */
+  propHealth: {
+    small: 60,
+    medium: 80,
+    large: 90,
+    /** After a disguise breaks, no new disguise for this long (5 s): no instant re-disguise. */
+    breakLockoutTicks: 5 * 60,
   },
   melee: {
     /** Reach from the hunter's eye to the target's surface (metres). */
@@ -93,9 +121,10 @@ export const BALANCE = {
     failRevealSeconds: 6,
   },
   /**
-   * Milestone 8: head-jump rescue. A disguised survivor landing on the hunter's
-   * head frees the longest-held captive and stuns the hunter. With nobody
-   * captured (or the hunter immune / already stunned) it's only a bonk.
+   * Head-jump. A disguised survivor landing on the hunter's head stuns the
+   * hunter, who drops the survivor they are carrying, if any (freed on the
+   * spot). It never frees anyone from a prison. With the hunter immune or
+   * already stunned, or the jumper cooling down, it's only a bonk.
    */
   headJump: {
     /** Stun length: exactly 7 s. */
@@ -122,7 +151,7 @@ export const BALANCE = {
   capture: {
     /** Hunter's reach from eye to the downed prop (m). */
     range: 2.2,
-    /** Channel time (2 s). */
+    /** Channel time to pick a downed survivor up (2 s). */
     channelTicks: 2 * 60,
     /** The second capture of the same survivor is permanent. */
     maxCaptures: 2,
@@ -139,8 +168,39 @@ export const BALANCE = {
     /** ...who can't be hurt for this long after release (4 s). */
     protectionTicks: 4 * 60,
   },
+  /**
+   * Carrying: a picked-up survivor rides on the hunter's shoulder until the
+   * hunter locks them in a prison (hold E at any prison lock with a free slot).
+   */
+  carry: {
+    /** Hold E at a prison lock this long to lock the carried survivor in (1 s). */
+    imprisonTicks: 60,
+    /** Max horizontal distance from a prison lock's stand point (m); a little more than a rescue's. */
+    range: 2.4,
+    /** Carried this long without being locked up, a survivor struggles free (25 s; no endless carrying). */
+    maxTicks: 25 * 60,
+    /** Freed from the hunter's grasp (head-jump or struggling free): health and protection, like a rescue. */
+    freedHealth: 50,
+    freedProtectionTicks: 4 * 60,
+    /** Where the carried body rides: its base this high above the hunter's feet, this far behind the hunter's centre. */
+    shoulderHeight: 1.45,
+    behind: 0.25,
+  },
+  /**
+   * Escape gates: with enough machines repaired, each gate's switch is live;
+   * survivors open a gate by holding E at it for `workTicks` in total (progress
+   * is kept when interrupted; two can work together). An open gate stays open.
+   */
+  gate: {
+    workTicks: 30 * 60,
+    /** Max horizontal distance from the switch's stand point (m). */
+    range: 1.7,
+    maxWorkers: 2,
+    /** Work per tick each when two work together (alone: 1). */
+    pairRate: 0.8,
+  },
   escape: {
-    /** Time to stand in an open escape door's zone to escape (3 s); leaving the zone restarts it. */
+    /** Time to stand in an open escape gate's zone to escape (3 s); leaving the zone restarts it. */
     holdTicks: 3 * 60,
   },
   interaction: {
@@ -239,6 +299,15 @@ export const BALANCE = {
     thunderMinTicks: 45 * 60,
     thunderMaxTicks: 100 * 60,
   },
+  /** Prop variety: press-E on props themselves (cupboard doors, birdhouses). */
+  propActions: {
+    /** Reach from the player to the prop's edge (m). */
+    reach: 1.3,
+    /** A cupboard's doors can't be flapped faster than this. */
+    doorCooldownTicks: 24,
+    /** A birdhouse is empty for a while after its birds flew off (also stops spamming the distraction). */
+    birdsCooldownTicks: 20 * 60,
+  },
 } as const;
 
 /** Round and interaction durations in ticks. The server may scale them for tests (TEST_HOOKS). */
@@ -252,6 +321,9 @@ export interface RoundTiming {
   escapeTicks: number;
   downedRecoverTicks: number;
   cageTimeoutTicks: number;
+  imprisonTicks: number;
+  carryMaxTicks: number;
+  gateWorkTicks: number;
 }
 
 export const DEFAULT_TIMING: RoundTiming = {
@@ -264,6 +336,9 @@ export const DEFAULT_TIMING: RoundTiming = {
   escapeTicks: BALANCE.escape.holdTicks,
   downedRecoverTicks: BALANCE.downed.recoverTicks,
   cageTimeoutTicks: BALANCE.capture.cageTimeoutTicks,
+  imprisonTicks: BALANCE.carry.imprisonTicks,
+  carryMaxTicks: BALANCE.carry.maxTicks,
+  gateWorkTicks: BALANCE.gate.workTicks,
 };
 
 /** Short timings for automated end-to-end tests (server started with TEST_HOOKS=1, room option fastRound). */
@@ -277,4 +352,7 @@ export const FAST_TEST_TIMING: RoundTiming = {
   escapeTicks: BALANCE.escape.holdTicks,
   downedRecoverTicks: 30 * 60,
   cageTimeoutTicks: 90 * 60,
+  imprisonTicks: BALANCE.carry.imprisonTicks,
+  carryMaxTicks: BALANCE.carry.maxTicks,
+  gateWorkTicks: 3 * 60,
 };

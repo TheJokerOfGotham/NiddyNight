@@ -1,6 +1,6 @@
 import { Server } from "@colyseus/core";
 import { WebSocketTransport } from "@colyseus/ws-transport";
-import { initPhysics, ROOM_NAME } from "@niddynight/shared";
+import { initPhysics, ROOM_NAME, VOICE } from "@niddynight/shared";
 import { config } from "./config.js";
 import { NiddyRoom } from "./rooms/NiddyRoom.js";
 
@@ -13,6 +13,9 @@ async function main(): Promise<void> {
       // Detect dead sockets (closed laptop lid, yanked cable) in ~6-9 s.
       pingInterval: 3000,
       pingMaxRetries: 2,
+      // Largest client message: a WebRTC voice offer/answer (VOICE.maxSdp characters) plus framing. The transport's
+      // 4 KB default is below a typical browser SDP; everything else stays tiny and is validated per message.
+      maxPayload: VOICE.maxSdp + 4 * 1024,
     }),
     greet: false,
   });

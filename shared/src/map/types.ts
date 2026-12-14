@@ -193,6 +193,8 @@ export interface EscapeSite {
   /** The leaves swing open toward this side of the fence (+1 or -1 along the other axis). */
   openSide: 1 | -1;
   lamp: Vec3;
+  /** The gate's switch (on the inside of a post): survivors hold E here to open the gate once it has power. */
+  lever: { stand: Vec3; point: Vec3 };
 }
 
 export interface RoundSites {
@@ -200,7 +202,7 @@ export interface RoundSites {
   objectives: ObjectiveSite[];
   /** Milestone 8: four prisons around the map. */
   prisons: PrisonSite[];
-  /** Milestone 8: two escape doors; both open together. */
+  /** Two escape gates, each opened at its own switch once enough machines are repaired. */
   escapes: EscapeSite[];
 }
 

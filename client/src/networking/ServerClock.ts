@@ -4,6 +4,14 @@ import { FIXED_DT_MS, INTERPOLATION_DELAY_MS } from "@niddynight/shared";
 const MAX_SLEW = 0.05;
 /** Offset errors larger than this (ms) are snapped rather than slewed. */
 const SNAP_THRESHOLD_MS = 250;
+/**
+ * A sample that is LATE by more than SNAP_THRESHOLD_MS snaps the clock only if samples stay that
+ * late for this long (ms of local time). A busy main thread (a long frame, a contended GPU) holds
+ * state messages and then handles a burst at once: every one of them looks late by the stall,
+ * though the server's timeline hasn't moved. Snapping on those threw every remote player back
+ * ~250 ms, then forward again. An EARLY sample can't come from a stall, so it still snaps at once.
+ */
+const LATE_SNAP_PERSIST_MS = 1000;
 
 /**
  * Maps local time onto the server's simulation timeline (tick * dt).
@@ -22,14 +30,27 @@ export class ServerClock {
   private offset = 0;
   private lastRenderNow = 0;
   private initialised = false;
+  /** Local time the current run of far-late samples began (-1: none). */
+  private lateSince = -1;
+  /** Times the clock snapped instead of slewing (debug / tests). */
+  snaps = 0;
 
   onServerTick(tick: number, localNow: number): void {
     const sample = tick * FIXED_DT_MS - localNow;
-    if (!this.initialised || Math.abs(sample - this.target) > SNAP_THRESHOLD_MS) {
+    const err = sample - this.target;
+    if (this.initialised && err < -SNAP_THRESHOLD_MS) {
+      // Far late: a delivery stall unless it persists (then the timeline really moved).
+      if (this.lateSince < 0) this.lateSince = localNow;
+      if (localNow - this.lateSince < LATE_SNAP_PERSIST_MS) return;
+    }
+    if (!this.initialised || Math.abs(err) > SNAP_THRESHOLD_MS) {
+      if (this.initialised) this.snaps++;
       this.target = this.offset = sample;
       this.initialised = true;
+      this.lateSince = -1;
       return;
     }
+    this.lateSince = -1;
     const k = sample > this.target ? 0.2 : 0.02;
     this.target += (sample - this.target) * k;
   }
@@ -40,6 +61,7 @@ export class ServerClock {
     this.lastRenderNow = localNow;
     const diff = this.target - this.offset;
     if (Math.abs(diff) > SNAP_THRESHOLD_MS) {
+      this.snaps++;
       this.offset = this.target;
     } else {
       const maxStep = dt * MAX_SLEW;
@@ -50,5 +72,6 @@ export class ServerClock {
 
   reset(): void {
     this.initialised = false;
+    this.lateSince = -1;
   }
 }

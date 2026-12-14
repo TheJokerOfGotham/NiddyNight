@@ -15,6 +15,7 @@ import {
   ClientMessage,
   FIXED_DT,
   HUMAN_FORM,
+  carryPose,
   HUNTER_FORM,
   NO_PROP,
   ServerMessage,
@@ -26,6 +27,13 @@ import {
   isSprinting,
   parseInputMessage,
   sanitizePlayerName,
+  PROXIMITY,
+  VOICE,
+  dreadLevel,
+  isMicState,
+  isRolePick,
+  parseVoiceSignal,
+  type VoiceSignalIn,
   type JoinOptions,
   type AttackMessage,
   type HurtMessage,
@@ -51,6 +59,9 @@ import { BodyState, DeviceState, DoorState, EntityState, LightState, NiddyRoomSt
 import { PlayerRecord } from "./PlayerRecord.js";
 import { VisibilitySystem, type EntitySource } from "../systems/VisibilitySystem.js";
 import { InputQueue } from "../systems/InputQueue.js";
+import { HealthRules } from "../systems/HealthSystem.js";
+import { VoiceSystem } from "../systems/VoiceSystem.js";
+import { PropActions } from "../systems/PropActions.js";
 import { PropSystem, type ActionResult } from "../systems/PropSystem.js";
 import { allocateRoomCode, releaseRoomCode } from "../systems/roomCodes.js";
 
@@ -77,7 +88,7 @@ const STARVATION_TICKS = 15;
 /** Swings are heard (and so broadcast) this far from the hunter even when out of sight. */
 const ATTACK_HEARING_RADIUS = 25;
 
-const BODY_FIELDS = ["x", "y", "z", "vx", "vy", "vz", "yaw", "pitch", "grounded", "sprinting", "ack", "prop", "heading", "tiltX", "tiltZ", "tiltVX", "tiltVZ", "skillCd", "skillTicks", "stun", "scanTick"] as const;
+const BODY_FIELDS = ["x", "y", "z", "vx", "vy", "vz", "yaw", "pitch", "grounded", "sprinting", "ack", "prop", "heading", "tiltX", "tiltZ", "tiltVX", "tiltVZ", "skillCd", "skillTicks", "stun", "pose", "poseTicks", "scanTick", "flags"] as const;
 
 /** Assigns only when the value changed (keeps patches small). */
 function set<T extends object, K extends keyof T>(o: T, k: K, v: T[K]): void {
@@ -101,8 +112,6 @@ interface PlayerRuntime {
   violations: number;
   /** Buttons of the previous simulated frame (to report a refused revert once per key press). */
   prevButtons: number;
-  /** Test hook (TEST_HOOKS=1 only). */
-  preferHunter: boolean;
   /** E was pressed (rising edge) in a frame simulated this tick: a door / switch / device, unless a channel took it. */
   pressedInteract: boolean;
   /** Sequence number of the first frame simulated this tick that freshly pressed E (skill checks), else null. */
@@ -113,6 +122,7 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
   private bodies!: PlayerBodies;
   private propSystem!: PropSystem;
   private combat!: CombatSystem;
+  private propActions!: PropActions;
   private match!: MatchSystem;
   private roundSys!: RoundSystem;
   private headJump!: HeadJumpSystem;
@@ -128,6 +138,7 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
   /** Authoritative player records (game rules work on these; the schema mirrors them, filtered per client). */
   private readonly players = new Map<string, PlayerRecord>();
   private visibility!: VisibilitySystem;
+  private readonly voice = new VoiceSystem();
   /** Anonymous entity keys: a disguised player's copy (re-keyed on every transform), and decoys. */
   private readonly copyKeys = new Map<string, { key: string; prop: number }>();
   private readonly decoyKeys = new Map<string, string>();
@@ -161,6 +172,7 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     this.state = new NiddyRoomState();
     this.bodies = new PlayerBodies();
     this.propSystem = new PropSystem(this.bodies);
+    this.propActions = new PropActions(this.bodies, this.propSystem.records);
     this.combat = new CombatSystem(this.bodies);
     this.roundSys = new RoundSystem(this.bodies, this.bodies.map.round, timing);
     this.headJump = new HeadJumpSystem(this.bodies);
@@ -169,6 +181,7 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     this.visibility = new VisibilitySystem(this.bodies);
     this.interactions = new InteractionSystem(this.bodies, this.bodies.map.interactives);
     for (let i = 0; i < this.bodies.map.round.prisons.length; i++) this.state.prisons.push(new PrisonState());
+    for (let i = 0; i < this.bodies.map.round.escapes.length; i++) this.state.gates.push(new ObjectiveState());
     const ix = this.bodies.map.interactives;
     for (let i = 0; i < ix.doors.length; i++) this.state.doors.push(new DoorState());
     for (let i = 0; i < ix.lightGroups.length; i++) this.state.lights.push(new LightState());
@@ -199,7 +212,37 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     }
     this.onMessage(ClientMessage.Ready, (client: Client, raw: unknown) => {
       const p = this.players.get(client.sessionId);
-      if (p && (this.match.phase === "lobby" || this.match.phase === "countdown")) p.ready = raw === true;
+      if (!p || (this.match.phase !== "lobby" && this.match.phase !== "countdown")) return;
+      // Ready needs an explicit role choice first; getting ready means you're on the farm.
+      if (raw === true && p.pick === "") { this.notice(client.sessionId, "pick_role"); return; }
+      p.ready = raw === true;
+      if (p.ready) p.lineup = false;
+    });
+    this.onMessage(ClientMessage.Lineup, (client: Client, raw: unknown) => {
+      const p = this.players.get(client.sessionId);
+      if (!p || typeof raw !== "boolean" || (this.match.phase !== "lobby" && this.match.phase !== "countdown")) return;
+      if (!raw && p.pick === "") { this.notice(client.sessionId, "pick_role"); return; }
+      p.lineup = raw;
+      if (raw) p.ready = false; // back to choosing: not ready (a running countdown stops)
+    });
+    this.onMessage(ClientMessage.PickRole, (client: Client, raw: unknown) => {
+      if (!isRolePick(raw)) return;
+      const r = this.match.pickRole(this.playerMap() as unknown as Map<string, MatchPlayer>, client.sessionId, raw);
+      if (r === "hunter_taken" || r === "role_locked") this.notice(client.sessionId, r);
+    });
+    this.onMessage(ClientMessage.VoiceMic, (client: Client, raw: unknown) => {
+      const p = this.players.get(client.sessionId);
+      if (p && isMicState(raw)) p.mic = raw;
+    });
+    this.onMessage(ClientMessage.VoiceSignal, (client: Client, raw: unknown) => this.relayVoice(client.sessionId, raw));
+    this.onMessage(ClientMessage.VoiceMode, (client: Client, raw: unknown) => {
+      const p = this.players.get(client.sessionId);
+      if (!p || typeof raw !== "boolean" || raw === this.state.voiceGlobal) return;
+      const tick = this.state.tick;
+      if (tick - p.voiceModeTick < VOICE.modeCooldownTicks) { this.notice(client.sessionId, "voice_cooldown"); return; }
+      p.voiceModeTick = tick;
+      this.state.voiceGlobal = raw;
+      this.sendEvent({ kind: "voice_mode", who: client.sessionId, global: raw });
     });
 
     // Framework-owned accumulator: runs tick() a whole number of times per frame
@@ -221,6 +264,10 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     player.role = this.match.roleForNewcomer();
     player.alive = player.role !== "spectator";
     player.health = BALANCE.survivor.maxHealth;
+    // Newcomers to the lobby start in the character lineup; mid-match joiners spectate.
+    player.lineup = player.role === "none";
+    // Test hook: pick Hunter straight away (if the slot is free) so scripted tests can start matches.
+    if (config.testHooks && options?.preferHunter === true && player.role === "none" && ![...this.players.values()].some((q) => q.pick === "hunter")) player.pick = "hunter";
     this.writeMove(player, move);
     this.players.set(client.sessionId, player);
     this.state.players.set(client.sessionId, new PlayerState());
@@ -234,11 +281,11 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
       queue: new InputQueue(MAX_QUEUED_INPUTS, MAX_CATCHUP_BUDGET),
       violations: 0,
       prevButtons: 0,
-      preferHunter: config.testHooks && options?.preferHunter === true,
       pressedInteract: false,
       pressedSeq: null,
     });
 
+    this.voice.invalidate();
     this.flushPlayers();
     this.updateVisibility();
     console.log(`[room ${this.code}] ${name} (${client.sessionId}) joined, ${this.clients.length}/${MAX_PLAYERS}`);
@@ -248,6 +295,7 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
   override onDrop(client: Client, code?: number): void {
     const player = this.players.get(client.sessionId);
     if (player) player.connected = false;
+    this.voice.invalidate(); // nobody keeps a voice connection with a dropped player
     console.log(`[room ${this.code}] ${client.sessionId} dropped (code ${code}), holding slot ${RECONNECT_GRACE_SECONDS}s`);
     // If this times out, Colyseus calls onLeave() for us.
     this.allowReconnection(client, RECONNECT_GRACE_SECONDS);
@@ -262,6 +310,9 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     // A fresh view: everything this client may see is re-sent.
     client.view = new StateView();
     this.visibility.reset(client.sessionId);
+    // Voice and the proximity level are re-sent from scratch (the client rebuilt its peer connections).
+    this.voice.resend(client.sessionId);
+    if (player) { player.dreadSent = -1; player.dreadSentTick = -Infinity; }
     this.flushPlayers();
     this.updateVisibility();
     console.log(`[room ${this.code}] ${client.sessionId} reconnected`);
@@ -280,9 +331,11 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     this.headJump.forget(client.sessionId);
     this.abilities.removeOwner(client.sessionId);
     this.interactions.forget(client.sessionId);
+    this.propActions.forget(client.sessionId);
     this.flushEntities();
     this.visibility.forget(client.sessionId);
-    this.players.delete(client.sessionId);
+    this.voice.forget(client.sessionId);
+    this.players.delete(client.sessionId); // their role pick goes with them: a departed hunter frees the slot
     this.state.players.delete(client.sessionId);
     this.state.bodies.delete(client.sessionId);
     this.state.teams.delete(client.sessionId);
@@ -334,9 +387,9 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
 
     for (const [id, rt] of this.runtime) {
       const player = this.players.get(id);
-      // Frozen while awaiting reconnection; caged, escaped and eliminated players and spectators are not simulated.
-      if (!player || !player.connected || !player.alive || player.status === "captured") {
-        if (player && (!player.alive || player.status === "captured")) rt.queue.discardPending();
+      // Frozen while awaiting reconnection; caged, carried, escaped and eliminated players and spectators are not simulated.
+      if (!player || !player.connected || !player.alive || player.status === "captured" || player.status === "carried") {
+        if (player && (!player.alive || player.status === "captured" || player.status === "carried")) rt.queue.discardPending();
         continue;
       }
 
@@ -366,6 +419,8 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
       if (move) this.writeMove(player, move);
       const prop = this.propSystem.propOf(id);
       player.prop = prop;
+      // Any way out of a disguise (revert, capture, respawn, leaving) leaves no disguise pool.
+      if (prop === NO_PROP && player.propHealth !== 0) HealthRules.undisguise(player);
       player.yaw = q.lastInput.yaw;
       player.pitch = q.lastInput.pitch;
       player.sprinting = prop === NO_PROP && isSprinting(q.lastInput) && q.starvedTicks <= STARVATION_TICKS;
@@ -381,10 +436,12 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     for (const d of this.abilities.update(tick)) this.sendTo([d.owner], { kind: "decoy_gone" });
     this.flushEntities();
 
+    this.holdCarried();
     const actors = this.actorMap();
     this.updateHeadJumps(tick, actors);
     this.roundSys.update(tick, actors, (pid) => this.roundInput(pid), this.match.active, this.fx);
     for (const rt of this.runtime.values()) rt.pressedSeq = null;
+    this.updateHealth(tick);
 
     // Press-E interactions (doors, switches, devices), unless E started a channel.
     for (const [id, rt] of this.runtime) {
@@ -396,8 +453,19 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
       if (out.ok) {
         this.roundSys.consume(id);
         if (out.kind === "device") this.sendTo([id], { kind: "rigged" });
+      } else if (out.kind === "none") {
+        // Nothing of the farm's in reach: a cupboard or a birdhouse, if one is.
+        const act = this.propActions.press(id, tick);
+        if (act) {
+          this.roundSys.consume(id);
+          const at: [number, number, number] = [act.at.x, act.at.y, act.at.z];
+          this.sendEvent(act.kind === "cupboard" ? { kind: "cupboard", at, open: act.open } : { kind: "birds", at });
+        }
       }
     }
+    // Birdhouse copies / decoys knocked over: the birds burst out.
+    for (const at of this.propActions.update(tick)) this.sendEvent({ kind: "birds", at: [at.x, at.y, at.z] });
+    this.flushProps();
     this.interactions.update(tick);
     this.flushInteractions();
 
@@ -407,6 +475,8 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     }
     this.flushRound();
     this.updateMatch();
+    this.updateVoice();
+    this.updateDread(this.state.tick);
     this.stepLayout(false);
     const s0 = performance.now();
     this.flushPlayers();
@@ -422,10 +492,12 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
       if (!p || !t || !b) continue;
       set(p, "name", r.name); set(p, "colorIndex", r.colorIndex); set(p, "connected", r.connected); set(p, "role", r.role);
       set(p, "alive", r.alive); set(p, "ready", r.ready); set(p, "spawnSeq", r.spawnSeq); set(p, "publicStatus", r.publicStatus);
-      set(p, "hunts", this.match.huntsOf(id));
+      set(p, "hunts", this.match.huntsOf(id)); set(p, "pick", r.pick); set(p, "mic", r.mic); set(p, "lineup", r.lineup);
       set(t, "health", r.health); set(t, "status", r.status); set(t, "captures", r.captures); set(t, "action", r.action);
       set(t, "actionProgress", r.actionProgress); set(t, "protectedUntil", r.protectedUntil); set(t, "abilityReadyTick", r.abilityReadyTick);
-      set(t, "decoysLeft", r.decoysLeft);
+      set(t, "decoysLeft", r.decoysLeft); set(t, "propHealth", r.propHealth);
+      set(t, "carrying", r.role === "hunter" && this.roundSys.carriedBy(id) !== null);
+      r.flags = this.propActions.flagsFor(id, r.prop);
       for (const k of BODY_FIELDS) set(b, k, r[k]);
     }
   }
@@ -438,7 +510,7 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
   private flushEntities(): void {
     const inRound = this.match.inRound;
     for (const [id, r] of this.players) {
-      const want = inRound && r.role === "survivor" && r.alive && r.prop !== NO_PROP && (r.status === "active" || r.status === "downed");
+      const want = inRound && r.role === "survivor" && r.alive && r.prop !== NO_PROP && (r.status === "active" || r.status === "downed" || r.status === "carried");
       let c = this.copyKeys.get(id);
       if (c && (!want || c.prop !== r.prop)) {
         this.state.entities.delete(c.key);
@@ -453,7 +525,7 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
         e.type = this.bodies.map.props[r.prop]!.type;
         this.state.entities.set(c.key, e);
       }
-      this.writeEntity(c.key, this.bodies.get(id)?.state);
+      this.writeEntity(c.key, this.bodies.get(id)?.state, this.propActions.flagsFor(id, r.prop));
     }
     for (const [id, d] of this.abilities.decoys) {
       let key = this.decoyKeys.get(id);
@@ -464,19 +536,21 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
         e.type = d.type;
         this.state.entities.set(key, e);
       }
-      this.writeEntity(key, this.bodies.get(id)?.state);
+      this.writeEntity(key, this.bodies.get(id)?.state, this.propActions.flagsOf(id));
     }
     for (const [id, key] of this.decoyKeys) {
       if (this.abilities.decoys.has(id)) continue;
       this.state.entities.delete(key);
       this.decoyKeys.delete(id);
+      this.propActions.forget(id);
     }
   }
 
-  private writeEntity(key: string, m: MoveState | undefined): void {
+  private writeEntity(key: string, m: MoveState | undefined, flags: number): void {
     const e = this.state.entities.get(key);
     if (!e || !m) return;
     set(e, "x", m.x); set(e, "y", m.y); set(e, "z", m.z); set(e, "heading", m.heading); set(e, "tiltX", m.tiltX); set(e, "tiltZ", m.tiltZ);
+    set(e, "flags", flags);
   }
 
   /** Applies the per-client visibility rules to every client's StateView. */
@@ -580,9 +654,27 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     console.log(`[room ${this.code}] prop layout ${pl.seed}: ${layout.moved} moved, ${layout.fallbacks} at their authored spot, ${pl.ms.toFixed(1)} ms over ${pl.slices} tick(s), ${(performance.now() - t0).toFixed(1)} ms at round start`);
   }
 
-  /** Milestone 8: disguised survivors landing on the hunter's head (after every body has moved this tick). */
+  /** Carried survivors ride on their hunter's shoulder (shared carryPose), after the hunter has moved. */
+  private holdCarried(): void {
+    for (const [hid, vid] of this.roundSys.carries()) {
+      const hb = this.bodies.get(hid), vb = this.bodies.get(vid), vp = this.players.get(vid);
+      if (!hb || !vb || !vp) continue;
+      const s = vb.state;
+      carryPose(hb.state, vb.form.centerToBase, vb.form.shape.radius, s);
+      s.x = Math.fround(s.x); s.y = Math.fround(s.y); s.z = Math.fround(s.z);
+      s.vx = s.vy = s.vz = 0;
+      s.tiltX = s.tiltZ = s.tiltVX = s.tiltVZ = 0;
+      s.pose = s.poseTicks = 0;
+      s.heading = hb.state.heading;
+      s.grounded = false;
+      vb.collider.setTranslation({ x: s.x, y: s.y, z: s.z });
+      this.writeMove(vp, s);
+    }
+  }
+
+  /** Disguised survivors landing on the hunter's head (after every body has moved this tick): a stun drops whoever the hunter carries. */
   private updateHeadJumps(tick: number, actors: Map<string, RoundPlayer & Combatant>): void {
-    const outcomes = this.headJump.update(tick, this.players, this.match.active, () => this.roundSys.prisonCounts().some((c) => c > 0));
+    const outcomes = this.headJump.update(tick, this.players, this.match.active);
     for (const o of outcomes) {
       const hb = this.bodies.get(o.hunter)!.state;
       const at: [number, number, number] = [hb.x, hb.y + PLAYER_CENTER_HEIGHT, hb.z];
@@ -595,11 +687,10 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
       }
       const hp = this.players.get(o.hunter);
       const hunter = actors.get(o.hunter);
-      if (hunter) this.roundSys.interrupt(o.hunter, hunter); // drops a capture in progress
+      if (hunter) this.roundSys.interrupt(o.hunter, hunter); // drops a pick-up / imprison in progress
       if (hp) this.writeMove(hp, hb);
-      const freed = this.roundSys.releaseLongest(tick, actors, this.fx);
       this.sendEvent({ kind: "stunned", who: o.hunter, until: tick + BALANCE.headJump.stunTicks, at });
-      if (freed) this.sendEvent({ kind: "jump_rescue", who: freed.id, prison: freed.prison });
+      this.roundSys.dropCarried(o.hunter, tick, actors, this.fx, "jump_rescue");
     }
   }
 
@@ -618,8 +709,18 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
       const s = this.state.prisons.at(i);
       if (s && s.count !== n) s.count = n;
     });
+    this.roundSys.gates.forEach((g, i) => {
+      const s = this.state.gates.at(i);
+      if (!s) return;
+      const progress = Math.min(1, g.work / this.roundSys.timing.gateWorkTicks);
+      if (s.progress !== progress) s.progress = progress;
+      if (s.done !== g.done) s.done = g.done;
+      const busy = g.workers > 0;
+      if (s.busy !== busy) s.busy = busy;
+    });
     this.state.objectivesDone = this.roundSys.objectivesDone;
     this.state.escapeOpen = this.roundSys.escapeOpen;
+    this.state.gatesPowered = this.roundSys.gatesPowered;
   }
 
   /** How round state changes act on the world and reach clients. */
@@ -635,6 +736,9 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
         if (!body) return;
         const spot = findFreeSpot(this.bodies.phys, HUMAN_FORM, { x: near[0], y: near[1], z: near[2] }, Math.PI / 2);
         this.respawnAs(id, "survivor", spot ? [spot.x, spot.y + HUMAN_FORM.centerToBase, spot.z] : near);
+      },
+      pickUp: (id) => {
+        this.runtime.get(id)?.queue.discardPending();
       },
       remove: (id) => {
         const p = this.players.get(id);
@@ -652,7 +756,7 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
         if (e.kind === "objective_done" && e.objective !== undefined) {
           const pt = map.round.objectives[e.objective]!.point;
           this.interactions.flicker(tick, L.flickerObjectiveTicks, this.interactions.groupsNear(map.lights, pt, 15));
-        } else if (e.kind === "escape_open") {
+        } else if (e.kind === "escape_open" || e.kind === "gates_powered") {
           this.interactions.flicker(tick, L.flickerGateTicks);
         } else if (e.kind === "captured" && e.prison !== undefined) {
           const lock = map.round.prisons[e.prison]!.lock.point;
@@ -684,8 +788,8 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
   /** Match lifecycle: countdown, role assignment and spawns, end conditions, return to the lobby. */
   private updateMatch(): void {
     const tick = this.state.tick;
-    const preferred = [...this.runtime].find(([, rt]) => rt.preferHunter)?.[0];
-    for (const ev of this.match.tick(tick, this.playerMap() as unknown as Map<string, MatchPlayer>, preferred)) {
+    for (const ev of this.match.tick(tick, this.playerMap() as unknown as Map<string, MatchPlayer>)) {
+      if (ev.kind === "start" || ev.kind === "reset") this.voice.invalidate(); // roles changed
       if (ev.kind === "start") {
         this.combat.reset();
         this.roundSys.reset();
@@ -726,6 +830,7 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
         this.resetChaos();
         this.flushRound();
         this.state.winner = "";
+        this.state.voiceGlobal = false; // every match starts in team voice
         this.players.forEach((p, id) => {
           const pts = this.bodies.map.spawnPoints;
           this.respawnAs(id, "none", pts[p.colorIndex % pts.length]!);
@@ -742,6 +847,7 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
   private resetChaos(): void {
     this.abilities.reset();
     this.interactions.reset();
+    this.propActions.reset();
     this.flushEntities();
     this.flushInteractions();
   }
@@ -757,6 +863,10 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     const body = this.bodies.get(id);
     if (!player || !body) return;
     this.propSystem.forceRelease(id, this.state.tick);
+    // Teleported (match start, prison release...): no disguise any more. The regeneration wait is kept
+    // (a rescue restarts it itself); at a match start health is full anyway.
+    HealthRules.undisguise(player);
+    player.disguiseLockedUntil = 0;
     this.bodies.setForm(id, role === "hunter" ? HUNTER_FORM : HUMAN_FORM, body.state, this.state.tick - 10_000);
     body.state.skillCd = 0;
     body.state.skillTicks = 0;
@@ -791,10 +901,16 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
       if (rt.pressedSeq === null) rt.pressedSeq = frame.seq;
     }
     if (frame.target !== undefined) {
-      if (mayTransform) this.report(rt, frame.seq, this.propSystem.transform(id, frame.target, input, tick));
-      else this.report(rt, frame.seq, { ok: false, code: "invalid" });
+      if (mayTransform && HealthRules.mayDisguise(player, tick)) {
+        const fromSize = this.bodies.get(id)?.form.type?.size ?? null;
+        const result = this.propSystem.transform(id, frame.target, input, tick);
+        const size = this.bodies.get(id)?.form.type?.size;
+        if (result.ok && result.changed && size) HealthRules.disguise(player, size, fromSize);
+        this.report(rt, frame.seq, result);
+      } else this.report(rt, frame.seq, { ok: false, code: mayTransform ? "disguise_broken" : "invalid" });
     } else if ((input.buttons & Button.Revert) !== 0) {
       const result = this.propSystem.revert(id, input, tick);
+      if (result.ok && result.changed) HealthRules.undisguise(player);
       // Holding R retries every frame (e.g. until a mid-air prop lands); only a fresh press reports a refusal.
       if ((rt.prevButtons & Button.Revert) === 0) this.report(rt, frame.seq, result);
     }
@@ -816,18 +932,52 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
       const near = !!rb && Math.hypot(rb.x - hb.x, rb.y - hb.y, rb.z - hb.z) <= ATTACK_HEARING_RADIUS;
       if (rid === id || near || this.visibility.seesBody(rid, id) || !this.match.inRound) rt.client.send(ServerMessage.Attack, msg);
     }
+    const birds = this.propActions.struck(tick, result.impact, result.victim);
+    if (birds) this.sendEvent({ kind: "birds", at: [birds.x, birds.y, birds.z] });
     if (!result.victim) return;
     this.hurt(id, result.victim, result.damage, actors.get(result.victim)!, tick);
     if (result.downed) this.roundSys.down(result.victim, actors.get(result.victim)!, tick, this.fx);
   }
 
+  /**
+   * Health rules each tick (server-side only): a broken disguise that had no
+   * room to turn back yet tries again; human health regenerates slowly.
+   */
+  private updateHealth(tick: number): void {
+    for (const [id, p] of this.players) {
+      if (p.breakPending) this.breakDisguise(id, tick);
+      HealthRules.regen(p, tick, this.match.active);
+    }
+  }
+
+  /** A disguise ran out of health: back to human form (or as soon as there is room). */
+  private breakDisguise(id: string, tick: number): void {
+    const p = this.players.get(id);
+    const rt = this.runtime.get(id);
+    if (!p) return;
+    if (p.status !== "active" || !p.alive) {
+      p.breakPending = false;
+      return;
+    }
+    const yaw = rt?.queue.lastInput.yaw ?? 0;
+    if (!this.propSystem.breakDisguise(id, yaw, tick)) return;
+    HealthRules.undisguise(p);
+    p.prop = NO_PROP;
+    const body = this.bodies.get(id);
+    if (body) this.writeMove(p, body.state);
+    this.flushProps();
+  }
+
   /** After a hit (swing or slam): tell the victim (players only), sync the push, interrupt channels. */
-  private hurt(hunterId: string, victimId: string, damage: number, victim: RoundPlayer & Combatant, _tick: number): void {
+  private hurt(hunterId: string, victimId: string, damage: number, victim: RoundPlayer & Combatant, tick: number): void {
     const hunterBody = this.bodies.get(hunterId)!;
     const vb = this.bodies.get(victimId);
     const player = this.players.get(victimId);
     if (player) {
-      const hurt: HurtMessage = { damage, health: player.health, fromX: hunterBody.state.x, fromZ: hunterBody.state.z };
+      const disguised = this.propSystem.propOf(victimId) !== NO_PROP;
+      const broke = HealthRules.hurt(player, damage, tick, disguised, player.health <= 0);
+      if (broke) this.breakDisguise(victimId, tick);
+      const hurt: HurtMessage = { damage, health: player.health, fromX: hunterBody.state.x, fromZ: hunterBody.state.z, propHealth: player.propHealth, disguiseBroken: broke };
       this.runtime.get(victimId)?.client.send(ServerMessage.Hurt, hurt);
       if (vb) this.writeMove(player, vb.state);
     } else {
@@ -886,6 +1036,66 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     this.interactions.flicker(tick, L.flickerSlamTicks, this.interactions.groupsNear(this.bodies.map.lights, [b.state.x, b.state.y, b.state.z], L.slamFlickerRadius));
   }
 
+  /** A lobby / voice refusal for one player (seq 0: not tied to an input frame). */
+  private notice(id: string, code: NoticeMessage["code"]): void {
+    const msg: NoticeMessage = { code, seq: 0 };
+    this.runtime.get(id)?.client.send(ServerMessage.Notice, msg);
+  }
+
+  /** Sends each player their voice peer list when it changes (see VoiceSystem). */
+  private updateVoice(): void {
+    this.voice.update(this.match.phase, this.state.voiceGlobal, this.players, (id, peers) => {
+      this.runtime.get(id)?.client.send(ServerMessage.VoicePeers, peers);
+    });
+  }
+
+  /**
+   * Relays a WebRTC signal to its peer, only if the pair may talk right now
+   * (a "bye" always goes through, so a revoked pair can hang up). Audio never
+   * touches the server.
+   */
+  private relayVoice(from: string, raw: unknown): void {
+    const sig = parseVoiceSignal(raw);
+    const rt = this.runtime.get(from);
+    if (!sig || !rt) {
+      if (rt && ++rt.violations > MAX_VIOLATIONS) rt.client.leave(CloseCode.WITH_ERROR, "malformed voice signal");
+      return;
+    }
+    const target = this.runtime.get(sig.to);
+    if (!target) return;
+    if (sig.kind !== "bye" && !this.voice.allowed(from, sig.to)) return;
+    const out: VoiceSignalIn = sig.kind === "ice" ? { from, kind: "ice", candidates: sig.candidates }
+      : sig.kind === "bye" ? { from, kind: "bye" }
+      : { from, kind: sig.kind, sdp: sig.sdp };
+    target.client.send(ServerMessage.VoiceSignal, out);
+  }
+
+  /**
+   * Hunter proximity for each survivor, from the authoritative positions: a
+   * coarse level (never a distance or direction), sent only to that survivor,
+   * only when it changes and at most every few ticks. Zero outside a round,
+   * for anyone not in play, and when there is no hunter.
+   */
+  private updateDread(tick: number): void {
+    let hx = 0, hy = 0, hz = 0, hunter = false;
+    if (this.match.inRound) {
+      const hb = this.bodies.get(this.match.hunter);
+      if (hb && this.players.has(this.match.hunter)) { hx = hb.state.x; hy = hb.state.y; hz = hb.state.z; hunter = true; }
+    }
+    for (const [id, p] of this.players) {
+      let level = 0;
+      if (hunter && p.role === "survivor" && (p.status === "active" || p.status === "downed" || p.status === "captured")) {
+        const b = this.bodies.get(id);
+        if (b) level = dreadLevel(Math.hypot(b.state.x - hx, b.state.y - hy, b.state.z - hz));
+      }
+      if (level === p.dreadSent || !p.connected) continue;
+      if (tick - p.dreadSentTick < PROXIMITY.minIntervalTicks) continue; // sent again on a later tick
+      p.dreadSent = level;
+      p.dreadSentTick = tick;
+      this.runtime.get(id)?.client.send(ServerMessage.Dread, level);
+    }
+  }
+
   private report(rt: PlayerRuntime, seq: number, result: ActionResult): void {
     if (result.ok) return;
     const msg: NoticeMessage = { code: result.code, seq };
@@ -900,6 +1110,11 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
       if (prop) this.writeProp(prop, rec.pose);
     }
     this.propSystem.dirty.clear();
+    for (const id of this.propActions.dirtyProps) {
+      const prop = this.state.props.at(id);
+      if (prop) set(prop, "flags", this.propActions.propFlags[id]!);
+    }
+    this.propActions.dirtyProps.clear();
   }
 
   private writeProp(prop: PropState, pose: { x: number; y: number; z: number; yaw: number }): void {
@@ -925,6 +1140,8 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     player.skillCd = m.skillCd;
     player.skillTicks = m.skillTicks;
     player.stun = m.stun;
+    player.pose = m.pose;
+    player.poseTicks = m.poseTicks;
   }
 
   private lowestFreeColorIndex(): number {

@@ -15,7 +15,7 @@
  */
 import { chromium, type Browser, type Page } from "playwright";
 import { mkdirSync } from "node:fs";
-import { FARM_MAP, propType } from "@niddynight/shared";
+import { FARM_MAP, PROP_RULES, propType } from "@niddynight/shared";
 import { BROWSER_ARGS } from "./browserArgs.js";
 
 const CLIENT_URL = process.env.CLIENT_URL ?? "http://localhost:5173";
@@ -47,7 +47,7 @@ async function open(browser: Browser, query: string, abortGlb = false): Promise<
   const page = await ctx.newPage();
   page.on("pageerror", (e) => { errors.push(e.message); console.log("[pageerror]", e.message); });
   page.setDefaultTimeout(60000);
-  await page.goto(`${CLIENT_URL}/?debug=1${query}`);
+  await page.goto(`${CLIENT_URL}/?debug=1&lineup=skip${query}`);
   await page.waitForFunction(() => !!(window as any).__niddy);
   return page;
 }
@@ -94,7 +94,8 @@ for (const level of ["low", "medium", "high"] as const) {
   check(`${level}: blob shadows only where real-time shadows are off`, level === "high" ? q.blobs === 0 : q.blobs >= FARM_MAP.props.length - 5, `${q.blobs} blobs`);
   frame[level] = await page.evaluate(() => { const nn = (window as any).__niddy; nn.benchmark(10); return Math.min(nn.benchmark(60), nn.benchmark(60)); });
 
-  // Disguise integrity: transform into the drum with the camera frozen; the copy must cover its original exactly.
+  // Disguise integrity: transform into the drum with the camera frozen. The copy appears beside the
+  // original (never on it); once it has walked clear, the original must look exactly as before.
   await n(page, "teleport", -4.6, 0, 1.2);
   await sleep(800);
   const c0 = (await n(page, "snapshot")).camera;
@@ -111,7 +112,18 @@ for (const level of ["low", "medium", "high"] as const) {
   await n(page, "setLook", Math.atan2(-dx, -dz), Math.atan2(dy, Math.hypot(dx, dz)));
   await n(page, "click");
   const became = await waitFor(async () => (await n(page, "snapshot")).local.prop === drum.id, 3000);
-  await sleep(600);
+  await sleep(300);
+  const me = (await n(page, "snapshot")).local;
+  const apart = Math.hypot(me.x - drum.pos[0], me.z - drum.pos[2]);
+  check(`${level}: the copy appears beside the original, not on it`, became && apart >= 2 * dType.collision.radius + PROP_RULES.copyGap - 1e-3, `${apart.toFixed(2)} m apart`);
+  await n(page, "setLook", 0, -0.2); // walk the copy south, out of the frozen view's crop
+  await page.keyboard.down("KeyW");
+  await sleep(1000);
+  await page.keyboard.up("KeyW");
+  await sleep(700);
+  const gone = (await n(page, "snapshot")).local;
+  const cp = await n(page, "project", gone.x, centre.y, gone.z);
+  const clear = !cp || Math.abs(cp.x - sp.x) > CROP || Math.abs(cp.y - sp.y) > CROP; // null: behind the camera
   const after = (await n(page, "readPixels", rx, ry, CROP, CROP)) as number[];
   await page.screenshot({ path: `${OUT}/${level}-drum-while-copied.png`, clip: { x: rx - 40, y: ry - 40, width: CROP + 80, height: CROP + 80 } });
   let changed = 0, maxDelta = 0;
@@ -120,7 +132,7 @@ for (const level of ["low", "medium", "high"] as const) {
     maxDelta = Math.max(maxDelta, dd);
     if (dd > 3) changed++;
   }
-  check(`${level}: a copy on top of its original is pixel-identical to the original alone`, became && changed === 0, `${changed} of ${CROP * CROP} pixels differ (largest delta ${maxDelta})`);
+  check(`${level}: the original is pixel-identical to before it was copied`, became && clear && changed === 0, `${changed} of ${CROP * CROP} pixels differ (largest delta ${maxDelta}); copy clear of the crop ${clear}`);
   await n(page, "freezeCamera", false);
   await page.keyboard.down("KeyR");
   await sleep(200);

@@ -173,6 +173,39 @@ const placements: Entry[] = [
   ["gas_can", 80.6, 0, -27.6, 1.1],
   ["sack", 57.5, 0, -36.5, 0.2],
   ["sack", 58.2, 0, -37.4, 1.4],
+
+  // ============================== Prop variety ==============================
+  // --- Farmhouse: a clock, a cupboard and a rocking horse; more in the attic ---
+  ["grandfather_clock", -17.5, F, 5.7, Math.PI / 2, { ...IN, jitter: 0.1, spin: 0.1 }], // living room, against the kitchen wall
+  ["cupboard", -10.4, F, 4.6, Math.PI, { ...IN, jitter: 0.15, spin: 0.1 }], // kitchen, beside the counter
+  ["rocking_horse", -15.0, F, 13.2, 0.3, IN], // bedroom 2 (the children's room)
+  ["cupboard", -16.5, AT, 12.0, 0, { ...IN, jitter: 0.15, spin: 0.15 }], // attic
+  ["grandfather_clock", -20.5, AT, 11.0, 0, { ...IN, jitter: 0.1, spin: 0.15 }], // attic, an old one put away
+
+  // --- Barns, sheds and storage: ladders, a bench, watering cans ---
+  ["ladder", 11.8, 0, -11.0, 0.2, IN], // barn, past the crates (clear of the gap beside them)
+  ["bench", 13.5, 0, -13.6, 0, { ...IN, jitter: 0.15, spin: 0.2 }], // barn
+  ["ladder", 61.1, 0, 6.3, Math.PI, IN], // stable
+  ["ladder", 75.2, 0, -50.5, 1.5, IN], // machine shed
+  ["ladder", 21.3, 0, -45.4, 0, IN], // silo yard lean-to
+  ["watering_can", 4.1, 0, -3.5, 1.0, { jitter: 0.3 }], // outside the barn's west door
+  ["watering_can", 52.8, 0, 7.3, 0.2, { jitter: 0.3 }], // outside the stable
+  ["drum", 71.5, 0, -2.0, 0, { jitter: 0.3 }], // behind the stable
+
+  // --- Fields and open farmland: scarecrows, round bales, a tyre ---
+  ["scarecrow", -19.3, 0, -34.9, 0.3, { corn: true }], // scarecrow clearing, beside the old one
+  ["scarecrow", -41.0, 0, -25.0, 0.8, { corn: true }], // cart clearing
+  ["scarecrow", 68.0, 0, -30.0, 0.5], // pasture
+  ["scarecrow", 21.7, 0, -56.0, 1.0, { jitter: 0.4 }], // orchard
+  ["round_bale", 79.3, 0, -10.4, 0, { alt: [[83.3, -12.0]] }], // pasture, under the water tower
+  ["round_bale", 83.3, 0, -12.0, 0.6],
+  ["round_bale", 27.5, 0, 9.0, 0], // paddock
+  ["tire", 72.0, 0, -12.0, 0], // pasture
+
+  // --- Birdhouses: garden, orchard, by the coop ---
+  ["birdhouse", -24.5, 0, 19.5, 0.4, { jitter: 0.3 }],
+  ["birdhouse", 12.0, 0, -52.0, 1.0, { jitter: 0.3 }],
+  ["birdhouse", 79.5, 0, 14.0, 2.0, { jitter: 0.3 }],
 ];
 
 export const FARM_PROPS: PropInstance[] = placements.map(([type, x, y, z, yaw = 0], id) => ({ id, type, pos: [x, y, z], yaw }));

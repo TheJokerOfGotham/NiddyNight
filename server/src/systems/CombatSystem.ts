@@ -2,10 +2,14 @@ import RAPIER from "@dimforge/rapier3d-compat";
 import {
   BALANCE,
   NO_PROP,
+  POSE,
   applyTipImpulse,
+  knockOver,
   rayUprightCylinder,
   viewDirection,
   type MoveInput,
+  eyePoint,
+  bodyBounds,
 } from "@niddynight/shared";
 import type { Body, PlayerBodies } from "../physics/PlayerBodies.js";
 
@@ -67,7 +71,7 @@ export class CombatSystem {
     if (last !== undefined && tick - last < BALANCE.melee.cooldownTicks) return { ok: false, reason: "cooldown" };
     this.lastSwing.set(hunterId, tick);
 
-    const eye = { x: body.state.x, y: body.state.y + body.form.centerToEye, z: body.state.z };
+    const eye = eyePoint(body.form, body.state);
     const dir = viewDirection(input.yaw, input.pitch);
 
     let best: { id: string; body: Body; dist: number; point: V3 } | null = null;
@@ -99,10 +103,9 @@ export class CombatSystem {
   /** Nearest point of a survivor's body the swing can reach, if any. */
   private reach(eye: V3, dir: V3, target: Body): { dist: number; point: V3 } | null {
     const s = target.state;
-    const sh = target.form.shape;
     const base = s.y + target.form.centerToBase;
-    const height = target.form.type ? target.form.type.collision.height : (sh.halfHeight + sh.radius) * 2;
-    const radius = sh.radius;
+    // Pose-aware: a copy lying on its side is longer across and lower.
+    const { radius, height } = bodyBounds(target.form, s);
     const original = target.form.prop >= 0 ? this.bodies.props.collider(target.form.prop) : undefined;
     // 1) Straight along the view: the crosshair is on the copy.
     const along = rayUprightCylinder(eye, dir, s.x, base, s.z, radius, height);
@@ -145,6 +148,9 @@ export class CombatSystem {
 
 }
 
+/** Share of a hit's horizontal knockback kept by a prop that is bowled over or already lying. */
+const TOPPLE_PUSH = 0.4;
+
 /** Pushes a body away from the hunter (with a hop) and tips it. Shared by swings and the slam. */
 export function applyKnockback(hunter: Body, victim: Body, horizontal: number, vertical: number, tilt: number): void {
   const s = victim.state;
@@ -152,10 +158,17 @@ export function applyKnockback(hunter: Body, victim: Body, horizontal: number, v
   const l = Math.hypot(dx, dz) || 1;
   dx /= l;
   dz /= l;
-  s.vx = Math.fround(s.vx + dx * horizontal);
-  s.vz = Math.fround(s.vz + dz * horizontal);
+  const tip = victim.form.params.tip;
+  // Top-heavy or round props (ladder, drums, barrels, bales) are bowled over, and a prop
+  // already on its side is batted along: most of the blow goes into the fall or the roll,
+  // so it ends up a few metres away instead of rolling off across the farm.
+  const bowled = !!tip && !!victim.form.params.pose && (tip.hitTopple || s.pose !== POSE.upright);
+  const push = bowled ? horizontal * TOPPLE_PUSH : horizontal;
+  s.vx = Math.fround(s.vx + dx * push);
+  s.vz = Math.fround(s.vz + dz * push);
   s.vy = Math.fround(Math.max(s.vy, vertical));
   s.grounded = false;
-  const tip = victim.form.params.tip;
-  if (tip) applyTipImpulse(s, tip, dx, dz, tilt);
+  if (!tip) return;
+  if (tip.hitTopple && victim.form.params.pose) knockOver(s, dx, dz);
+  else applyTipImpulse(s, tip, dx, dz, tilt);
 }

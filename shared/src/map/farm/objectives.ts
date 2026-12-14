@@ -100,6 +100,17 @@ export function escapeGate(id: string, name: string, x: number, z: number, axis:
     shapes.push(box(x, 2.3, z, 2 * half + 0.3, 0.25, 0.12, C.plankDark, { collide: false }));
   }
   const inward = -outward;
+  // The switch: a panel with a red handle on the inside face of the first post, stood at from inside the farm.
+  const lever: EscapeSite["lever"] = axis === "z"
+    ? { stand: [x + inward * 0.9, 0, z - half - 0.6], point: [x + inward * 0.2, 1.15, z - half] }
+    : { stand: [x - half - 0.6, 0, z + inward * 0.9], point: [x - half, 1.15, z + inward * 0.2] };
+  if (axis === "z") {
+    shapes.push(box(x + inward * 0.17, 1.15, z - half, 0.04, 0.36, 0.26, C.metal, { collide: false }));
+    shapes.push(box(x + inward * 0.21, 1.15, z - half + 0.06, 0.06, 0.2, 0.05, 0xb3261e, { collide: false }));
+  } else {
+    shapes.push(box(x - half, 1.15, z + inward * 0.17, 0.26, 0.36, 0.04, C.metal, { collide: false }));
+    shapes.push(box(x - half + 0.06, 1.15, z + inward * 0.21, 0.05, 0.2, 0.06, 0xb3261e, { collide: false }));
+  }
   const zone = axis === "z"
     ? rect(Math.min(x, x + inward * zoneDepth), Math.max(x, x + inward * zoneDepth), z - 2, z + 2)
     : rect(x - 2, x + 2, Math.min(z, z + inward * zoneDepth), Math.max(z, z + inward * zoneDepth));
@@ -112,6 +123,7 @@ export function escapeGate(id: string, name: string, x: number, z: number, axis:
     leafLength: leaf,
     openSide: outward,
     lamp: axis === "z" ? [x, 2.35, z - half] : [x - half, 2.35, z],
+    lever,
   };
   return { site, shapes };
 }

@@ -2,7 +2,7 @@
  * A whole match over the real protocol, six SDK clients:  npm run test:net-match
  *
  * Starts its own server with TEST_HOOKS=1 (port MATCH_PORT, default 2572) so
- * one bot can ask to be the hunter (the draw is otherwise random). Covers the
+ * one bot picks Hunter on joining (players choose their roles). Covers the
  * ready/start flow, role assignment seen identically by every client, spawns,
  * hunter attacks judged by the server (hit, cooldown, out of range, ordinary
  * prop, survivor trying to attack), health and elimination sync, tip state
@@ -142,6 +142,11 @@ try {
   const farOut = [S2, S3].filter((b) => !b.seen(H.id)!.hasBody && Math.hypot(b.server.x - H.server.x, b.server.z - H.server.z) > 25);
   check("clients that can see (or hear) the hunter are told about the swing; far, out-of-sight ones are not", S1.attacks.length === nAttacks + 1 && S1.attacks.at(-1)!.impact !== null && farOut.every((b) => b.attacks.length === farBefore[[S2, S3].indexOf(b)]), `${farOut.length} far survivor(s) got nothing`);
   check("only the victim is told it was hurt", S1.hurts.length === 1 && S2.hurts.length === 0 && S1.hurts[0]!.health === BALANCE.survivor.maxHealth - BALANCE.melee.damage);
+  // Prop physics update: the disguise has its own (team-only) health pool, worn down by the same hit.
+  const worn = BALANCE.propHealth.medium - BALANCE.melee.damage;
+  const propHpSynced = await waitFor(() => survivorRooms.every((r) => seenIn(r, victimId)!.propHealth === worn), 2000);
+  check("the hit also wears the disguise down (medium drum: 80 → 46); its health is team-only like human health", propHpSynced && S1.hurts[0]!.propHealth === worn && !S1.hurts[0]!.disguiseBroken && seenIn(host, victimId)!.propHealth === undefined,
+    rooms.map((r) => seenIn(r, victimId)!.propHealth).join(","));
   await S1.settle(20);
   const knocked = Math.hypot(S1.server.x - before.x, S1.server.z - before.z);
   // Survivors draw their teammate from its body; the hunter only gets an anonymous moving prop there.
@@ -207,7 +212,14 @@ try {
   let reset = true;
   watchers[0]!.state.players.forEach((p, id) => { if (p.role !== "none" || !p.alive || p.ready || seenIn(watchers[0]!, id)!.prop !== NO_PROP) reset = false; });
   check("after the result the room returns to the lobby with everyone reset", backToLobby && reset);
-  bots.filter((b) => watchers.includes(b.room)).forEach((b) => b.setReady(true));
+  // Picks persist across matches; the hunter's slot was freed when they left, so it's open and nobody holds it.
+  let hunterFree = true;
+  watchers[0]!.state.players.forEach((p) => { if (p.pick === "hunter") hunterFree = false; });
+  check("the departed hunter's slot is free; everyone kept their survivor pick", hunterFree);
+  const left = bots.filter((b) => watchers.includes(b.room));
+  left[0]!.pickRole("hunter");
+  await waitFor(() => watchers.every((r) => r.state.players.get(left[0]!.id)?.pick === "hunter"), 2000);
+  left.forEach((b) => b.setReady(true));
   const again = await waitFor(() => watchers[0]!.state.phase === "countdown" || watchers[0]!.state.phase === "active", 3000);
   check("the room is still usable: the 4 remaining players start another round", watchers.length === 4 && again, watchers[0]!.state.phase);
   for (const r of watchers) await r.leave(true);

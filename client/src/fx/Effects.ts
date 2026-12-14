@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { heartbeat, type PropMaterial } from "@niddynight/shared";
 
 /** Pre-allocated bursts; the oldest is reused when all are busy. */
 const BURSTS = 10;
@@ -9,8 +10,13 @@ const AUDIO_KEY = "niddynight.audio";
 /** Most sounds playing at once; more one-shots are dropped (no pile-ups when everything happens together). */
 const MAX_VOICES = 24;
 
-type BurstKind = "dust" | "spark" | "smoke" | "ring";
-const BURST_COLOR: Record<BurstKind, number> = { dust: 0xc8b48a, spark: 0xffd166, smoke: 0x8a8f96, ring: 0xb9a27a };
+type BurstKind = "dust" | "spark" | "smoke" | "ring" | "birds" | "water" | "straw";
+const BURST_COLOR: Record<BurstKind, number> = { dust: 0xc8b48a, spark: 0xffd166, smoke: 0x8a8f96, ring: 0xb9a27a, birds: 0x2b2622, water: 0x7fb2d9, straw: 0xd8bf6a };
+/** Pooled wet patches (watering-can trail and spills): one instanced draw, oldest reused. */
+const PUDDLES = 32;
+const PUDDLE_SECONDS = 6;
+/** Prop sound families, counted for tests. */
+export type PropSoundKind = "impact" | "roll" | "squeak" | "rattle" | "creak" | "tick" | "birds" | "cupboard" | "spill";
 
 /**
  * Particles and sound, everything allocated up front:
@@ -55,6 +61,29 @@ export class Effects {
   private cricketAt = 0;
   private readonly hums: Array<{ osc: OscillatorNode; gain: GainNode } | null> = [null, null];
   private time = 0;
+  /** Background music bed (a slow, low pad) and the hunter-proximity heartbeat layer. */
+  private music: { gain: GainNode; filter: BiquadFilterNode; oscs: OscillatorNode[] } | null = null;
+  private beatBus: GainNode | null = null;
+  private dread = 0;
+  private nextBeat = 0;
+  private beatCount = 0;
+  private beatSeed = 3;
+  /** Wet patches on the ground (watering can): position, age and size per slot. */
+  private readonly puddles: THREE.InstancedMesh;
+  private readonly puddleAge = new Float32Array(PUDDLES).fill(PUDDLE_SECONDS);
+  private readonly puddleSize = new Float32Array(PUDDLES);
+  private readonly puddlePos = new Float32Array(PUDDLES * 3);
+  private nextPuddle = 0;
+  private readonly pm = new THREE.Matrix4();
+  private readonly pq = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
+  private readonly pp = new THREE.Vector3();
+  private readonly ps = new THREE.Vector3();
+  /** Prop sounds requested so far, by kind (tests; counted even while audio is locked). */
+  readonly propSounds: Record<PropSoundKind, number> = { impact: 0, roll: 0, squeak: 0, rattle: 0, creak: 0, tick: 0, birds: 0, cupboard: 0, spill: 0 };
+  /** Bird flocks released so far (tests). */
+  flocks = 0;
+  /** Music bed level at rest (gain on the ambience bus): quiet, under everything. */
+  private static readonly MUSIC_LEVEL = 0.03;
 
   constructor(scene: THREE.Scene) {
     for (let i = 0; i < BURSTS; i++) {
@@ -68,6 +97,14 @@ export class Effects {
       scene.add(points);
       this.bursts.push({ points, vel: new Float32Array(PARTICLES * 3), age: BURST_SECONDS, life: BURST_SECONDS, gravity: 6 });
     }
+    const puddleMat = new THREE.MeshBasicMaterial({ color: 0x1d2a33, transparent: true, opacity: 0.45, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    this.puddles = new THREE.InstancedMesh(new THREE.CircleGeometry(0.5, 8), puddleMat, PUDDLES);
+    this.puddles.name = "water-trail";
+    this.puddles.frustumCulled = false;
+    this.puddles.visible = false;
+    this.ps.set(0, 0, 0);
+    for (let i = 0; i < PUDDLES; i++) this.puddles.setMatrixAt(i, this.pm.compose(this.pp.set(0, -100, 0), this.pq, this.ps));
+    scene.add(this.puddles);
     try {
       const a = window.localStorage.getItem(AUDIO_KEY);
       if (a !== null) {
@@ -110,6 +147,7 @@ export class Effects {
         let seed = 7;
         for (let i = 0; i < len; i++) data[i] = ((seed = (seed * 16807) % 2147483647) / 2147483647) * 2 - 1;
         this.startWind();
+        this.startMusic();
       } catch {
         return;
       }
@@ -220,8 +258,24 @@ export class Effects {
     this.thud(x, y, z);
   }
 
+  /**
+   * Hunter proximity (0..1, already smoothed by the caller): the music bed
+   * fades under a heartbeat that gets faster and louder the closer the hunter
+   * is, and comes back as the hunter moves away. All changes glide.
+   */
+  setDread(intensity: number): void {
+    this.dread = Math.min(1, Math.max(0, intensity));
+  }
+
+  /** Heartbeat / music state (tests and the debug snapshot). */
+  dreadState(): { intensity: number; bpm: number; beatGain: number; music: number; beats: number; musicGain: number } {
+    const h = heartbeat(this.dread);
+    return { intensity: this.dread, bpm: h.bpm, beatGain: h.gain, music: h.music, beats: this.beatCount, musicGain: this.music?.gain.gain.value ?? 0 };
+  }
+
   update(dt: number): void {
     this.time += dt;
+    this.updateDread();
     for (const b of this.bursts) {
       if (b.age >= b.life) continue;
       b.age += dt;
@@ -236,6 +290,7 @@ export class Effects {
       (b.points.material as THREE.PointsMaterial).opacity = Math.max(0, 1 - b.age / b.life);
       if (b.age >= b.life) b.points.visible = false;
     }
+    this.updatePuddles(dt);
     if (!this.running) return;
     const rnd = () => ((Math.sin(this.time * 12.9898 + this.emitted) * 43758.5453) % 1 + 1) % 1;
     // Ambience: insects, wind in gusts (hushed indoors), a distant animal now and then, creaks indoors.
@@ -261,6 +316,151 @@ export class Effects {
       this.ambience();
       this.playTone(0.03, 180 + rnd() * 120, 150, 0.6, "sawtooth");
     }
+  }
+
+  // ------------------------------------------------------------------ props
+
+  /** Wet patches shrink away over PUDDLE_SECONDS. No allocations. */
+  private updatePuddles(dt: number): void {
+    let live = 0;
+    let dirty = false;
+    for (let i = 0; i < PUDDLES; i++) {
+      if (this.puddleAge[i]! >= PUDDLE_SECONDS) continue;
+      this.puddleAge[i]! += dt;
+      const k = Math.max(0, 1 - this.puddleAge[i]! / PUDDLE_SECONDS);
+      const r = this.puddleSize[i]! * (0.4 + 0.6 * k);
+      this.ps.set(k > 0 ? r : 0, k > 0 ? r : 0, 1);
+      this.puddles.setMatrixAt(i, this.pm.compose(this.pp.set(this.puddlePos[i * 3]!, this.puddlePos[i * 3 + 1]! + 0.015, this.puddlePos[i * 3 + 2]!), this.pq, this.ps));
+      dirty = true;
+      if (k > 0) live++;
+    }
+    if (dirty) this.puddles.instanceMatrix.needsUpdate = true;
+    this.puddles.visible = live > 0;
+  }
+
+  /** A wet patch on the ground at (x, y, z), `size` metres across. */
+  wetPatch(x: number, y: number, z: number, size: number): void {
+    const i = this.nextPuddle;
+    this.nextPuddle = (i + 1) % PUDDLES;
+    this.puddlePos[i * 3] = x;
+    this.puddlePos[i * 3 + 1] = y;
+    this.puddlePos[i * 3 + 2] = z;
+    this.puddleSize[i] = size;
+    this.puddleAge[i] = 0;
+  }
+
+  /** Wet patches currently on the ground (tests). */
+  get wetPatches(): number {
+    let n = 0;
+    for (let i = 0; i < PUDDLES; i++) if (this.puddleAge[i]! < PUDDLE_SECONDS) n++;
+    return n;
+  }
+
+  /** A watering can tipping over: a splash and a spreading puddle. */
+  spill(x: number, y: number, z: number): void {
+    this.propSounds.spill++;
+    this.emit("water", x, y + 0.15, z, 1.4, 1.3, 0.6, 7, 0.06);
+    this.wetPatch(x, y, z, 1.1);
+    this.wetPatch(x + 0.35, y, z - 0.2, 0.7);
+    const v = this.at(x, y, z, 0.2);
+    this.playNoise(v * 0.3, 2200, 500, 0.45);
+  }
+
+  /** A prop hitting the ground or being struck: the sound of what it is made of. `strength` 0..1. */
+  propImpact(x: number, y: number, z: number, material: PropMaterial, strength = 1): void {
+    this.propSounds.impact++;
+    const v = this.at(x, y, z, 0.18) * Math.min(1, Math.max(0.2, strength));
+    switch (material) {
+      case "metal":
+        // Clang: a few inharmonic partials ringing out.
+        this.playNoise(v * 0.3, 3000, 1200, 0.06);
+        for (const [f, g] of [[310, 0.22], [845, 0.12], [1390, 0.07]] as const) this.playTone(v * g, f, f * 0.99, 0.55, "sine");
+        break;
+      case "hollow":
+        // Empty can: a ringing, boomy bonk.
+        this.playNoise(v * 0.25, 1400, 500, 0.08);
+        for (const [f, g] of [[220, 0.26], [530, 0.14], [1010, 0.05]] as const) this.playTone(v * g, f, f * 0.97, 0.9, "sine");
+        break;
+      case "hay":
+        this.emit("straw", x, y + 0.2, z, 1.2, 1.1, 0.6, 4, 0.06);
+        this.playNoise(v * 0.4, 900, 250, 0.3);
+        break;
+      case "cloth":
+        this.playNoise(v * 0.3, 500, 150, 0.2);
+        break;
+      case "ceramic":
+        this.playNoise(v * 0.25, 2400, 1600, 0.05);
+        this.playTone(v * 0.12, 1850, 1800, 0.25, "sine");
+        break;
+      case "rubber":
+        this.playNoise(v * 0.35, 300, 90, 0.2);
+        this.playTone(v * 0.4, 75, 45, 0.25, "sine");
+        break;
+      default:
+        // Wood: a hollow knock.
+        this.emit("dust", x, y + 0.1, z, 1.0, 0.9, 0.45, 5, 0.05);
+        this.playNoise(v * 0.45, 700, 220, 0.16);
+        this.playTone(v * 0.35, 150, 85, 0.16, "triangle");
+    }
+  }
+
+  /** One grain of rolling noise (called a few times a second while something rolls). `speed` in m/s. */
+  propRoll(x: number, y: number, z: number, material: PropMaterial, speed: number): void {
+    this.propSounds.roll++;
+    const v = this.at(x, y, z, 0.25) * Math.min(1, speed / 4);
+    if (material === "metal" || material === "hollow") {
+      this.playNoise(v * 0.12, 900, 600, 0.22);
+      this.playTone(v * 0.05, 260, 250, 0.22, "sine");
+    } else if (material === "hay") this.playNoise(v * 0.12, 700, 400, 0.25);
+    else this.playNoise(v * 0.14, 260, 180, 0.24);
+  }
+
+  /** A wheelbarrow's dry wheel. */
+  squeak(x: number, y: number, z: number): void {
+    this.propSounds.squeak++;
+    const v = this.at(x, y, z, 0.2);
+    this.playTone(v * 0.06, 1150, 1450, 0.12, "square");
+    this.playNoise(v * 0.05, 300, 200, 0.12);
+  }
+
+  /** A toolbox lid and its contents rattling. */
+  rattle(x: number, y: number, z: number, strength = 1): void {
+    this.propSounds.rattle++;
+    const v = this.at(x, y, z, 0.25) * Math.min(1, strength);
+    for (let k = 0; k < 3; k++) this.playNoise(v * 0.14, 3600 - k * 400, 2600, 0.035, k * 0.045);
+  }
+
+  /** A rocker settling: one creak of old wood. */
+  creak(x: number, y: number, z: number, strength = 1): void {
+    this.propSounds.creak++;
+    const v = this.at(x, y, z, 0.3) * Math.min(1, strength);
+    this.playTone(v * 0.035, 210, 260, 0.3, "sawtooth");
+  }
+
+  /** A clock tick (or tock). */
+  tick(x: number, y: number, z: number, tock: boolean): void {
+    this.propSounds.tick++;
+    const v = this.at(x, y, z, 0.5);
+    this.nextBus = "amb";
+    this.playNoise(v * 0.12, tock ? 1800 : 2600, tock ? 1500 : 2200, 0.025);
+  }
+
+  /** Birds bursting out of a birdhouse: a dark flutter rising away, chirps and wingbeats. */
+  birds(x: number, y: number, z: number): void {
+    this.propSounds.birds++;
+    this.flocks++;
+    this.emit("birds", x, y + 0.2, z, 2.4, 2.8, 1.8, -1.5, 0.16);
+    const v = this.at(x, y, z, 0.08);
+    for (let k = 0; k < 5; k++) this.playTone(v * 0.08, 2600 + k * 230, 3700 - k * 120, 0.09, "sine", k * 0.11);
+    for (let k = 0; k < 4; k++) this.playNoise(v * 0.18, 500, 350, 0.08, k * 0.07);
+  }
+
+  /** A small cupboard's doors swinging open or banging shut. */
+  cupboard(x: number, y: number, z: number, open: boolean): void {
+    this.propSounds.cupboard++;
+    const v = this.at(x, y, z, 0.2);
+    this.playNoise(v * 0.12, open ? 700 : 1100, open ? 1600 : 400, 0.25);
+    if (!open) this.playTone(v * 0.25, 160, 90, 0.1, "triangle", 0.18);
   }
 
   // ------------------------------------------------------------------ ambience and gameplay sounds
@@ -544,6 +744,71 @@ export class Effects {
     h.gain.gain.setTargetAtTime(d > 25 ? 0 : 0.05 * (1 - d / 25), ctx.currentTime, 0.2);
   }
 
+  private startMusic(): void {
+    const ctx = this.audio!;
+    // A dark, slowly breathing chord (A minor, low): oscillators through a lowpass whose cutoff drifts.
+    const filter = ctx.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.frequency.value = 520;
+    filter.Q.value = 0.7;
+    const gain = ctx.createGain();
+    gain.gain.value = 0;
+    gain.gain.setTargetAtTime(Effects.MUSIC_LEVEL, ctx.currentTime, 3);
+    const oscs = [110, 130.81, 164.81, 220.5].map((f, i) => {
+      const o = ctx.createOscillator();
+      o.type = i === 3 ? "sine" : "triangle";
+      o.frequency.value = f;
+      o.detune.value = (i - 1.5) * 4;
+      o.connect(filter);
+      o.start();
+      return o;
+    });
+    filter.connect(gain).connect(this.ambBus ?? this.master!);
+    this.music = { gain, filter, oscs };
+    this.beatBus = ctx.createGain();
+    this.beatBus.gain.value = 1;
+    this.beatBus.connect(this.ambBus ?? this.master!);
+  }
+
+  /** Music level, filter drift and heartbeat scheduling (look-ahead on the audio clock). */
+  private updateDread(): void {
+    const ctx = this.audio;
+    if (!ctx || !this.music || ctx.state !== "running") return;
+    const h = heartbeat(this.dread);
+    const now = ctx.currentTime;
+    this.music.gain.gain.setTargetAtTime(Effects.MUSIC_LEVEL * h.music, now, 0.8);
+    // The pad darkens as the dread grows (and drifts gently on its own).
+    const drift = 60 * Math.sin(this.time * 0.13);
+    this.music.filter.frequency.setTargetAtTime(520 - 260 * this.dread + drift, now, 1.2);
+    if (h.bpm <= 0) { this.nextBeat = 0; return; }
+    const period = 60 / h.bpm;
+    if (this.nextBeat < now) this.nextBeat = now + 0.05;
+    while (this.nextBeat < now + 0.15) {
+      // "Lub-dub": a deep thump and a softer one, slightly varied so it never sounds looped.
+      const r = () => ((this.beatSeed = (this.beatSeed * 16807) % 2147483647) / 2147483647);
+      const g = h.gain * (0.9 + 0.2 * r());
+      this.beat(this.nextBeat, g, 52 * (0.97 + 0.06 * r()));
+      this.beat(this.nextBeat + Math.min(0.2, period * 0.32), g * 0.6, 46 * (0.97 + 0.06 * r()));
+      this.beatCount++;
+      this.nextBeat += period;
+    }
+  }
+
+  private beat(t0: number, gain: number, freq: number): void {
+    const ctx = this.audio!;
+    const osc = ctx.createOscillator();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(freq * 1.6, t0);
+    osc.frequency.exponentialRampToValueAtTime(freq, t0 + 0.06);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(gain, t0 + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.2);
+    osc.connect(g).connect(this.beatBus!);
+    osc.start(t0);
+    osc.stop(t0 + 0.22);
+  }
+
   private startWind(): void {
     const ctx = this.audio!;
     const src = ctx.createBufferSource();
@@ -654,6 +919,9 @@ export class Effects {
   }
 
   dispose(): void {
+    this.puddles.removeFromParent();
+    this.puddles.geometry.dispose();
+    (this.puddles.material as THREE.Material).dispose();
     for (const b of this.bursts) {
       b.points.removeFromParent();
       b.points.geometry.dispose();
@@ -661,6 +929,7 @@ export class Effects {
     }
     try {
       this.wind?.src.stop();
+      this.music?.oscs.forEach((o) => o.stop());
     } catch {
       /* already stopped */
     }

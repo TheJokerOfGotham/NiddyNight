@@ -1,6 +1,58 @@
 import { MAX_PLAYERS, PLAYER_COLORS, type NetRoomState } from "@niddynight/shared";
 import { el } from "./dom.js";
 
+/** One row of the in-room lobby roster. */
+export interface LobbyRow {
+  id: string;
+  name: string;
+  color: number;
+  ready: boolean;
+  hunts: number;
+  connected: boolean;
+  /** "" (not picked), "survivor" or "hunter". */
+  pick: string;
+  /** "off" / "live" / "muted" / "blocked". */
+  mic: string;
+  speaking: boolean;
+  /** We silenced this player locally. */
+  mutedByMe: boolean;
+  /** Still in the character lineup (not on the farm yet). */
+  lineup: boolean;
+}
+
+export interface LobbyPanel {
+  code: string;
+  me: string;
+  players: LobbyRow[];
+  countdown: number | null;
+  minPlayers: number;
+  /** Why the match isn't starting yet (or that it is), and whether that's good news. */
+  status: string;
+  statusOk: boolean;
+  /** The local player is in the character lineup: the farm's lobby panel is hidden. */
+  inLineup: boolean;
+}
+
+export interface VoiceHud {
+  mode: "lobby" | "team" | "global";
+  global: boolean;
+  mic: string;
+  peers: Array<{ id: string; name: string; mic: string; speaking: boolean; connected: boolean; mutedByMe: boolean }>;
+}
+
+const MIC_TEXT: Record<string, string> = { live: "MIC", muted: "MUTED", blocked: "NO MIC", off: "—" };
+const MIC_TITLE: Record<string, string> = { live: "Microphone on", muted: "Microphone muted", blocked: "No microphone (permission refused or no device)", off: "Voice chat not running" };
+
+/** A mic badge for a player (textContent only: never markup from the network). */
+export function micBadge(mic: string, speaking: boolean): HTMLSpanElement {
+  const m = document.createElement("span");
+  const state = MIC_TEXT[mic] ? mic : "off";
+  m.className = `mic ${state}${speaking && state === "live" ? " speaking" : ""}`;
+  m.textContent = MIC_TEXT[state]!;
+  m.title = MIC_TITLE[state]!;
+  return m;
+}
+
 /** none = white, target = yellow (can transform), occupied = red (another player is that prop). */
 export type CrosshairState = "none" | "target" | "occupied";
 
@@ -22,6 +74,10 @@ export class Hud {
   private readonly health = el("health");
   private readonly healthFill = el("health-fill");
   private readonly healthText = el("health-text");
+  private readonly propHealth = el("prop-health");
+  private readonly propHealthFill = el("prop-health-fill");
+  private readonly propHealthText = el("prop-health-text");
+  private lastPropHealth = -1;
   private readonly cooldown = el("cooldown");
   private readonly vignette = el("vignette");
   private readonly roundInfo = el("round-info");
@@ -67,14 +123,45 @@ export class Hud {
   private lastRosterKey = ""; 
 
   private lastLobbyKey = "";
+  private lastVoiceKey = "";
+  private lastDread = -1;
+  private readonly dread = el("dread");
   private readyHandler: (() => void) | null = null;
+  private pickHandler: ((role: "survivor" | "hunter") => void) | null = null;
+  private micHandler: (() => void) | null = null;
+  private peerMuteHandler: ((id: string) => void) | null = null;
+  private globalHandler: (() => void) | null = null;
 
-  constructor(handlers: { onResume(): void; onLeave(): void; onVolume?(v: number): void; onMute?(): void; onQuality?(level: "low" | "medium" | "high"): void; onAmbient?(v: number): void; onEffects?(v: number): void }) {
+  constructor(handlers: { onResume(): void; onLeave(): void; onVolume?(v: number): void; onMute?(): void; onQuality?(level: "low" | "medium" | "high"): void; onAmbient?(v: number): void; onEffects?(v: number): void; onVoiceVolume?(v: number): void }) {
     // Pause menu tabs.
     for (const tab of Array.from(document.querySelectorAll<HTMLButtonElement>("#pause .tab"))) {
       tab.addEventListener("click", () => this.showTab(tab.dataset.tab!));
     }
     el("lp-ready").addEventListener("click", () => this.readyHandler?.());
+    el("lp-pick-survivor").addEventListener("click", () => this.pickHandler?.("survivor"));
+    el("lp-pick-hunter").addEventListener("click", () => this.pickHandler?.("hunter"));
+    // Never leave a lobby / lineup button focused: Enter is Ready / "go to the farm", and a focused button would click itself too.
+    for (const id of ["lobby-panel", "lineup", "pause"]) el(id).addEventListener("click", (e) => { if (e.target instanceof Element) e.target.closest("button")?.blur(); });
+    el("ln-enter").addEventListener("click", () => this.lineupHandlers?.enter());
+    el("lineup-btn").addEventListener("click", () => this.lineupHandlers?.back());
+    el("ln-leave").addEventListener("click", handlers.onLeave);
+    el("ln-copy").addEventListener("click", () => {
+      const link = `${window.location.origin}${window.location.pathname}?room=${el("ln-code").textContent ?? ""}`;
+      void navigator.clipboard?.writeText(link).then(() => { el("ln-copy").textContent = "Copied!"; window.setTimeout(() => { el("ln-copy").textContent = "Copy invite link"; }, 1500); }).catch(() => {});
+    });
+    el("lp-mic").addEventListener("click", () => this.micHandler?.());
+    el("ln-mic").addEventListener("click", () => this.micHandler?.());
+    el("voice-mic").addEventListener("click", () => this.micHandler?.());
+    el("voice-global").addEventListener("click", () => this.globalHandler?.());
+    // Per-player mute buttons (roster and voice widget): one delegated listener each.
+    for (const list of ["lp-roster", "voice-peers"]) {
+      el(list).addEventListener("click", (e) => {
+        const id = (e.target as HTMLElement).closest<HTMLElement>("[data-mute]")?.dataset.mute;
+        if (id) this.peerMuteHandler?.(id);
+      });
+    }
+    const vv = el("vol-voice") as HTMLInputElement;
+    vv.addEventListener("input", () => handlers.onVoiceVolume?.(Number(vv.value) / 100));
     el("lp-copy").addEventListener("click", () => {
       const link = `${window.location.origin}${window.location.pathname}?room=${el("lp-code").textContent ?? ""}`;
       void navigator.clipboard?.writeText(link).then(() => { el("lp-copy").textContent = "Copied!"; window.setTimeout(() => { el("lp-copy").textContent = "Copy invite link"; }, 1500); }).catch(() => {});
@@ -120,9 +207,12 @@ export class Hud {
     this.setResults(null);
     this.setAlert(null);
     this.setAbilities(null);
+    this.setSpectate(null, "");
     this.setSkillCheck(null, null);
     this.setStun(null, false);
     this.setLobbyPanel(null);
+    this.setVoiceHud(null);
+    this.setDread(0);
     this.showReconnect(false);
     this.scan.hidden = true;
     this.feedBox.replaceChildren();
@@ -133,25 +223,128 @@ export class Hud {
     this.readyHandler = handler;
   }
 
+  /** Lineup: "Enter the farm"; pause menu: "Back to lineup". */
+  onLineup(h: { enter(): void; back(): void }): void {
+    this.lineupHandlers = h;
+  }
+  private lineupHandlers: { enter(): void; back(): void } | null = null;
+
+  /** Show the character lineup (and hide the in-game HUD under it). */
+  setLineupMode(on: boolean): void {
+    const ln = el("lineup");
+    if (ln.hidden === !on) return;
+    ln.hidden = !on;
+    document.body.classList.toggle("in-lineup", on);
+  }
+
+  /** The pause menu's "Back to lineup" button (lobby / countdown on the farm only). */
+  setLineupButton(visible: boolean): void {
+    const b = el("lineup-btn");
+    if (b.hidden === !visible) return;
+    b.hidden = !visible;
+  }
+
+  /** Black fade over everything (lineup ↔ farm). */
+  setFade(on: boolean): void {
+    el("fade").classList.toggle("on", on);
+  }
+
+  /** Role cards, mic buttons, per-player mute and the Global Voice toggle. */
+  onVoiceAndRoles(h: { pick(role: "survivor" | "hunter"): void; mic(): void; peerMute(id: string): void; global(): void }): void {
+    this.pickHandler = h.pick;
+    this.micHandler = h.mic;
+    this.peerMuteHandler = h.peerMute;
+    this.globalHandler = h.global;
+  }
+
+  /** Hunter-proximity vignette (edge opacity 0..1). Touches the DOM only when it visibly changes. */
+  setDread(opacity: number): void {
+    const o = Math.round(opacity * 500) / 500;
+    if (o === this.lastDread) return;
+    this.lastDread = o;
+    this.dread.style.opacity = String(o);
+  }
+
+  /** In-match voice widget; null hides it. */
+  setVoiceHud(v: VoiceHud | null): void {
+    const key = v ? JSON.stringify(v) : "";
+    if (key === this.lastVoiceKey) return;
+    this.lastVoiceKey = key;
+    const box = el("voice-hud");
+    box.hidden = !v;
+    if (!v) return;
+    const mode = el("voice-mode");
+    mode.className = `vh-mode ${v.mode}`;
+    mode.textContent = v.mode === "team" ? "Team voice" : v.mode === "global" ? "Global voice" : "Lobby voice";
+    mode.title = v.mode === "team" ? "You hear your own team only" : "Everyone hears everyone";
+    const g = el("voice-global");
+    g.textContent = `Global: ${v.global ? "on" : "off"}`;
+    g.classList.toggle("is-ready", v.global);
+    this.setMicButton(el("voice-mic"), v.mic);
+    el("voice-peers").replaceChildren(...v.peers.map((p) => {
+      const li = document.createElement("li");
+      if (!p.speaking) li.classList.add("silent");
+      const name = document.createElement("span");
+      name.className = "vp-name";
+      name.textContent = p.name + (p.connected ? "" : " (connecting…)");
+      const mute = document.createElement("button");
+      mute.className = `small peer-mute${p.mutedByMe ? " on" : ""}`;
+      mute.dataset.mute = p.id;
+      mute.textContent = p.mutedByMe ? "Unmute" : "Mute";
+      mute.title = p.mutedByMe ? `Hear ${p.name} again` : `Silence ${p.name} for you only`;
+      li.append(micBadge(p.mic, p.speaking), name, mute);
+      return li;
+    }));
+  }
+
+  private setMicButton(b: HTMLElement, mic: string): void {
+    b.textContent = mic === "live" ? "Mic on" : mic === "muted" ? "Mic muted" : mic === "blocked" ? "No mic" : "Mic off";
+    b.classList.toggle("muted", mic === "muted");
+    b.classList.toggle("blocked", mic === "blocked");
+  }
+
   showTab(name: string): void {
     for (const t of Array.from(document.querySelectorAll<HTMLButtonElement>("#pause .tab"))) t.classList.toggle("active", t.dataset.tab === name);
     for (const p of Array.from(document.querySelectorAll<HTMLElement>("#pause .tab-page"))) p.hidden = p.dataset.page !== name;
   }
 
   /**
-   * In-room lobby panel (warm-up and countdown): the code to share, everyone
-   * with their ready state and how often they've hunted, a big countdown.
-   * Null hides it (in a round).
+   * In-room lobby panel (warm-up and countdown): the code to share, the role
+   * cards (who holds the hunter slot), everyone with their role, mic and ready
+   * state, why the match isn't starting yet, a big countdown. Null hides it.
    */
-  setLobbyPanel(p: { code: string; me: string; players: Array<{ id: string; name: string; color: number; ready: boolean; hunts: number; connected: boolean }>; countdown: number | null; minPlayers: number } | null): void {
+  setLobbyPanel(p: LobbyPanel | null): void {
     const key = p ? JSON.stringify(p) : "";
     if (key === this.lastLobbyKey) return;
     this.lastLobbyKey = key;
     const panel = el("lobby-panel");
-    panel.hidden = !p;
+    panel.hidden = !p || p.inLineup;
     this.root.classList.toggle("in-lobby", !!p);
     if (!p) return;
     el("lp-code").textContent = p.code;
+    el("ln-code").textContent = p.code;
+    const mine = p.players.find((q) => q.id === p.me);
+    const holder = p.players.find((q) => q.pick === "hunter");
+    const sCard = el("lp-pick-survivor"), hCard = el("lp-pick-hunter");
+    sCard.setAttribute("aria-pressed", String(mine?.pick === "survivor"));
+    hCard.setAttribute("aria-pressed", String(mine?.pick === "hunter"));
+    const takenByOther = !!holder && holder.id !== p.me;
+    hCard.classList.toggle("taken", takenByOther);
+    hCard.title = takenByOther ? `${holder!.name} is the Hunter` : "Be the Hunter (one per match)";
+    el("lp-hunter-meta").textContent = holder ? (holder.id === p.me ? "You are the Hunter" : `Taken by ${holder.name}`) : "Free";
+    const survivors = p.players.filter((q) => q.pick === "survivor").length;
+    el("lp-survivor-meta").textContent = `${survivors} picked`;
+    const status = el("lp-status");
+    status.textContent = p.status;
+    status.className = `lp-status ${p.statusOk ? "ok" : "warn"}`;
+    const lnStatus = el("ln-status");
+    lnStatus.textContent = `${p.players.length} in the room · ${p.status}`;
+    lnStatus.className = `lp-status ${p.statusOk ? "ok" : "warn"}`;
+    const enter = el("ln-enter") as HTMLButtonElement;
+    enter.disabled = !mine?.pick;
+    enter.textContent = mine?.pick ? `Enter the farm as ${mine.pick === "hunter" ? "the Hunter" : "a Survivor"}` : "Pick a role first";
+    this.setMicButton(el("lp-mic"), mine?.mic ?? "off");
+    this.setMicButton(el("ln-mic"), mine?.mic ?? "off");
     el("lp-roster").replaceChildren(...p.players.map((q) => {
       const li = document.createElement("li");
       if (!q.connected) li.classList.add("away");
@@ -164,18 +357,31 @@ export class Hud {
       const hunts = document.createElement("span");
       hunts.className = "lp-hunts";
       hunts.textContent = q.hunts > 0 ? `hunted ×${q.hunts}` : "";
+      const role = document.createElement("span");
+      role.className = `lp-role ${q.lineup ? "none" : q.pick || "none"}`;
+      role.textContent = q.lineup ? "Lineup" : q.pick === "hunter" ? "Hunter" : q.pick === "survivor" ? "Survivor" : "Choosing";
       const ready = document.createElement("span");
       ready.className = q.ready ? "lp-ready" : "lp-wait";
       ready.textContent = q.ready ? "✓ ready" : "…";
-      li.append(dot, name, hunts, ready);
+      li.append(dot, name, hunts, role, micBadge(q.mic, q.speaking));
+      if (q.id !== p.me) {
+        const mute = document.createElement("button");
+        mute.className = `small peer-mute${q.mutedByMe ? " on" : ""}`;
+        mute.dataset.mute = q.id;
+        mute.textContent = q.mutedByMe ? "Unmute" : "Mute";
+        mute.title = q.mutedByMe ? `Hear ${q.name} again` : `Silence ${q.name} for you only`;
+        li.append(mute);
+      }
+      li.append(ready);
       return li;
     }));
     const cd = el("lp-countdown");
     cd.hidden = p.countdown === null;
     cd.textContent = p.countdown === null ? "" : String(p.countdown);
-    const meReady = p.players.find((q) => q.id === p.me)?.ready ?? false;
-    const btn = el("lp-ready");
-    btn.textContent = meReady ? "Ready ✓ (click to cancel)" : p.players.length < p.minPlayers ? `Ready (need ${p.minPlayers} players)` : "Ready";
+    const meReady = mine?.ready ?? false;
+    const btn = el("lp-ready") as HTMLButtonElement;
+    btn.textContent = meReady ? "Ready ✓ (click to cancel)" : !mine?.pick ? "Pick a role to get ready" : p.players.length < p.minPlayers ? `Ready (need ${p.minPlayers} players)` : "Ready";
+    btn.disabled = !meReady && !mine?.pick;
     btn.classList.toggle("is-ready", meReady);
   }
 
@@ -286,6 +492,57 @@ export class Hud {
     }
   }
 
+
+  /** Picks a survivor to watch from the spectate bar (set by the session). */
+  onSpectatePick: ((id: string) => void) | null = null;
+  private readonly spectateBar = el("spectate-bar");
+  private readonly spectateList = el("spectate-list");
+  private lastSpectateKey = "";
+
+  /**
+   * Spectate bar (bottom right): the survivors still in play, the watched one
+   * highlighted, numbered for the 1–9 keys. `null` hides it. Rebuilt only when
+   * something shown changes.
+   */
+  setSpectate(list: ReadonlyArray<{ id: string; name: string; color: number; status: string }> | null, watched: string): void {
+    const key = list ? `${watched}|${list.map((q) => `${q.id}:${q.name}:${q.color}:${q.status}`).join(",")}` : "";
+    if (key === this.lastSpectateKey) return;
+    this.lastSpectateKey = key;
+    this.spectateBar.hidden = !list;
+    this.spectateList.replaceChildren();
+    if (!list) return;
+    list.forEach((q, i) => {
+      const li = document.createElement("li");
+      const b = document.createElement("button");
+      b.type = "button";
+      b.dataset.id = q.id;
+      b.className = `${q.id === watched ? "selected" : ""} ${q.status === "down" ? "down" : ""}`.trim();
+      b.setAttribute("aria-pressed", String(q.id === watched));
+      b.title = `Watch ${q.name}${i < 9 ? ` (${i + 1})` : ""}`;
+      if (i < 9) {
+        const k = document.createElement("span");
+        k.className = "sb-key";
+        k.textContent = String(i + 1);
+        b.append(k);
+      }
+      const dot = document.createElement("span");
+      dot.className = "sb-dot";
+      dot.style.background = `#${(PLAYER_COLORS[q.color] ?? 0xffffff).toString(16).padStart(6, "0")}`;
+      const name = document.createElement("span");
+      name.textContent = q.name;
+      b.append(dot, name);
+      if (q.status) {
+        const st = document.createElement("span");
+        st.className = "sb-status";
+        st.textContent = q.status;
+        b.append(st);
+      }
+      // Don't let the click reach the pause menu (which would re-capture the mouse).
+      b.addEventListener("click", (e) => { e.stopPropagation(); this.onSpectatePick?.(q.id); });
+      li.append(b);
+      this.spectateList.append(li);
+    });
+  }
 
   showPause(visible: boolean): void {
     this.pause.hidden = !visible;
@@ -401,6 +658,17 @@ export class Hud {
     this.vignette.classList.toggle("injured", f < 1 && health > 0);
   }
 
+  /** Health of the survivor's disguise (null hides the bar: human form, or not a survivor). */
+  setPropHealth(value: number | null, max: number): void {
+    const key = value === null ? -1 : value * 1000 + max;
+    if (key === this.lastPropHealth) return;
+    this.lastPropHealth = key;
+    this.propHealth.hidden = value === null;
+    if (value === null) return;
+    this.propHealthFill.style.width = `${((Math.max(0, value) / max) * 100).toFixed(0)}%`;
+    this.propHealthText.textContent = `Disguise ${Math.max(0, value)} / ${max}`;
+  }
+
   /** Hunter swing readiness, 0..1 (null hides it). */
   setCooldown(ready: number | null): void {
     const v = ready === null ? -1 : Math.round(ready * 50) / 50;
@@ -485,6 +753,7 @@ export class Hud {
         else if (r.role === "hunter") tag("hunter", "hunter-tag");
         else if (r.role === "spectator") tag("spectating");
         else if (r.status === "downed") tag(hunterView ? "in play" : "down", hunterView ? "you" : "hunter-tag");
+        else if (r.status === "carried") tag("carried", "hunter-tag");
         else if (r.status === "captured") tag("captured", "hunter-tag");
         else if (r.status === "escaped") tag("escaped", "ready");
         else if (r.status === "eliminated") tag("eliminated");

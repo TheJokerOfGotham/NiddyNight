@@ -71,7 +71,6 @@ await page.setViewportSize({ width: 1280, height: 720 });
 await page.fill("#name-input", "Host");
 await page.click("#create-btn");
 await page.waitForSelector("#hud:not([hidden])");
-await page.evaluate(() => { document.getElementById("pause")!.hidden = true; });
 const code = (await page.textContent("#room-code"))!.trim();
 const bots: NetBot[] = [];
 for (const n of ["Bot1", "Bot2", "Bot3"]) {
@@ -79,10 +78,55 @@ for (const n of ["Bot1", "Bot2", "Bot3"]) {
   await b.init();
   bots.push(b);
 }
-const lpVisible = await waitFor(async () => !(await page.isHidden("#lobby-panel")) && (await page.locator("#lp-roster li").count()) === 4, 4000);
+type LineupDbg = { shown: boolean; slots: Array<{ id: string; kind: string; x: number; tag: string; tagVisible: boolean }> };
+const lineup = () => page.evaluate(() => (window as any).__niddy.lineup()) as Promise<LineupDbg>;
+// ---- stage 1: the character lineup
+const lnFull = await waitFor(async () => { const l = await lineup(); return l.shown && l.slots.length === 4 && l.slots.every((q) => q.tagVisible); }, 5000);
+const ln0 = await lineup();
+check("joining: the character lineup shows everyone side by side with name tags (pause menu hidden)",
+  lnFull && !(await page.isHidden("#lineup")) && (await page.isHidden("#pause")) && (await page.isHidden("#lobby-panel"))
+  && ["Host", "Bot1", "Bot2", "Bot3"].every((n) => ln0.slots.some((q) => q.tag.includes(n))) && ln0.slots.filter((q) => q.kind === "hunter").length === 1
+  && new Set(ln0.slots.map((q) => Math.round(q.x * 10))).size === 4,
+  ln0.slots.map((q) => `${q.tag}@${q.x.toFixed(1)}`).join(" | "));
+const lnCode = (await page.textContent("#ln-code"))?.trim();
+check("lineup: the room code to share", lnCode === code, lnCode);
+await page.screenshot({ path: `${OUT}/lineup.png` });
+// Role cards: Bot1 holds the Hunter slot; the host hasn't picked yet.
+const roleUi = await waitFor(async () => /Taken by Bot1/.test((await page.textContent("#lp-hunter-meta")) ?? ""), 3000);
+const enter0 = { text: (await page.textContent("#ln-enter")) ?? "", disabled: await page.isDisabled("#ln-enter") };
+check("role cards: the Hunter slot shows who holds it; entering the farm waits for a pick",
+  roleUi && (await page.getAttribute("#lp-pick-hunter", "class"))!.includes("taken") && enter0.disabled && /Pick a role/.test(enter0.text), enter0.text);
+await page.click("#lp-pick-hunter"); // taken: the server refuses
+const takenNotice = await waitFor(async () => !(await page.isHidden("#notice")) && /already the Hunter/.test((await page.textContent("#notice")) ?? ""), 3000);
+check("clicking a taken Hunter card: a clear notice over the lineup, no change", takenNotice && (await page.getAttribute("#lp-pick-hunter", "aria-pressed")) === "false");
+await page.click("#lp-pick-survivor");
+const pickedUi = await waitFor(async () => (await page.getAttribute("#lp-pick-survivor", "aria-pressed")) === "true" && !(await page.isDisabled("#ln-enter")), 3000);
+check("picking Survivor: card selected, 'Enter the farm' enabled, focus not left on the card", pickedUi && /Survivor/.test((await page.textContent("#ln-enter")) ?? "")
+  && (await page.evaluate(() => !(document.activeElement instanceof HTMLButtonElement))));
+await page.screenshot({ path: `${OUT}/lobby-roles.png` });
+// ---- stage 2: the farm warm-up
+await page.click("#ln-enter");
+const onFarm = await waitFor(async () => !(await lineup()).shown && !(await page.isHidden("#lobby-panel")) && (await page.locator("#lp-roster li").count()) === 4, 4000);
+const locked = await page.evaluate(() => !!document.pointerLockElement);
 const lpCode = (await page.textContent("#lp-code"))?.trim();
-check("lobby panel: the room code to share and everyone in the room", lpVisible && lpCode === code, `${lpCode}, ${await page.locator("#lp-roster li").count()} players`);
+const tags0 = await page.locator("#lp-roster .lp-role").allTextContents();
+check("Enter the farm: fade to the warm-up, mouse captured, no menu; lobby panel with the code and everyone (bots still in the lineup)",
+  onFarm && locked && (await page.isHidden("#lineup")) && (await page.isHidden("#pause")) && lpCode === code
+  && tags0.filter((t) => t === "Lineup").length === 3 && tags0.filter((t) => t === "Survivor").length === 1, `${lpCode} · ${tags0.join(",")}`);
 await page.screenshot({ path: `${OUT}/lobby-panel.png` });
+// Esc on the farm: the usual menu, with "Back to lineup".
+await page.evaluate(() => document.exitPointerLock());
+const menu = await waitFor(async () => !(await page.isHidden("#pause")) && !(await page.isHidden("#lineup-btn")), 2000);
+check("on the farm, a free mouse shows the menu, with 'Back to lineup'", menu);
+await page.click("#lineup-btn");
+const backInLineup = await waitFor(async () => (await lineup()).shown && (await page.isHidden("#pause")), 3000);
+check("Back to lineup: the lineup again, menu closed", backInLineup);
+await page.keyboard.press("Enter"); // the lineup's Enter: back to the farm
+const again = await waitFor(async () => !(await lineup()).shown && !(await page.isHidden("#lobby-panel")), 3000);
+check("Enter in the lineup goes to the farm", again);
+await page.evaluate(() => { document.exitPointerLock(); });
+await sleep(200);
+await page.evaluate(() => { document.getElementById("pause")!.hidden = true; });
 await page.click("#lp-ready"); // the real button
 const meReady = await waitFor(async () => /Ready ✓/.test((await page.textContent("#lp-ready")) ?? "") && (await page.locator("#lp-roster .lp-ready").count()) === 1, 3000);
 check("the Ready button readies you (button and roster tick update)", meReady);

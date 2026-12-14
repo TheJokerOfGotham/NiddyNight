@@ -177,6 +177,11 @@ try {
   await tp(H, [v.server.x, 0, v.server.z + 1.4]);
   for (let i = 0; i < (T.captureTicks / 60) * 30 + 15 && v.server.status === "downed"; i++) await H.tick(Button.Interact, aim.yaw, aim.pitch);
   await H.tick(0, 0);
+  // Picked up and carried; locked in the barn cage at its lock.
+  await waitFor(() => v.server.status === "carried", 2500);
+  await tp(H, FARM_MAP.round.prisons[0]!.lock.stand);
+  for (let i = 0; i < (T.imprisonTicks / 60) * 30 + 15 && v.server.status === "carried"; i++) await H.tick(Button.Interact, 0, 0);
+  await H.tick(0, 0);
   const caught = await waitFor(() => v.server.status === "captured", 2500);
   check("S2 downed and captured (survivors saw 'downed'; the hunter only ever 'in play' then 'captured')", caught && history.get(S1)!.some((r) => r.teams.get(S2.id) === "downed") && H.seen(S2.id)!.publicStatus === "captured");
 
@@ -258,9 +263,9 @@ try {
   check("hunter: never a disguised survivor's body (position or prop id)", bodyLeak === 0, `${bodyLeak} leaks`);
   check("hunter: never 'downed' anywhere in public state", downedLeak === 0);
   const allRecs = [...history.values()].flat();
-  check("no client ever received an owner on any prop (prop fields are the resting pose only)", allRecs.every((r) => r.propKeys.length === 0 || r.propKeys.join() === "x,y,yaw,z"), allRecs.find((r) => r.propKeys.length)?.propKeys.join());
+  check("no client ever received an owner on any prop (prop fields are the resting pose and its door flags only)", allRecs.every((r) => r.propKeys.length === 0 || r.propKeys.join() === "flags,x,y,yaw,z"), allRecs.find((r) => r.propKeys.length)?.propKeys.join());
   const entityShapes = new Set(allRecs.flatMap((r) => [...r.entities.values()]));
-  check("copies and decoys are one indistinguishable entity type (type, pose, tilt; nothing else)", entityShapes.size === 1 && [...entityShapes][0] === "heading,tiltX,tiltZ,type,x,y,z", [...entityShapes].join(" | "));
+  check("copies and decoys are one indistinguishable entity type (type, pose, tilt, prop flags; nothing else)", entityShapes.size === 1 && [...entityShapes][0] === "flags,heading,tiltX,tiltZ,type,x,y,z", [...entityShapes].join(" | "));
   const entityKeys = new Set(allRecs.flatMap((r) => [...r.entities.keys()]));
   check("entity keys are random, never a session id", [...entityKeys].every((k) => k.length >= 6 && !all.some((b) => b.id === k)), `${entityKeys.size} keys`);
   const survivorEntityLeak = [S1, S3, S4].flatMap((s) => history.get(s)!).filter((r) => r.phase === "active" && r.entities.size > 1).length;

@@ -56,7 +56,7 @@ async function openPlayer(browser: Browser, name: string, query = ""): Promise<{
   const page = await ctx.newPage();
   page.on("pageerror", (e) => { errors.push(`${name}: ${e.message}`); console.log(`[${name} pageerror]`, e.message); });
   page.setDefaultTimeout(60000);
-  await page.goto(`${CLIENT_URL}/?debug=1${query}`);
+  await page.goto(`${CLIENT_URL}/?debug=1&lineup=skip${query}`);
   await page.fill("#name-input", name);
   return { ctx, page };
 }
@@ -104,6 +104,8 @@ for (const n of ["Bot1", "Bot2", "Bot3", "Bot4"]) {
 }
 const [B1, B2, B3] = bots as [NetBot, NetBot, NetBot, NetBot];
 await waitFor(async () => (await snap(hunter.page))?.local != null && (await snap(surv.page))?.local != null, 5000);
+await surv.page.evaluate(() => (window as any).__niddy.pickRole("survivor"));
+await sleep(300);
 await surv.page.keyboard.press("Enter");
 await hunter.page.evaluate(() => (window as any).__niddy.ready());
 bots.forEach((b) => b.setReady(true));
@@ -263,9 +265,16 @@ await teleport(hunter.page, B3.server.x, 0, B3.server.z + 1.4);
 await sleep(700);
 await lookAt(hunter.page, { x: B3.server.x, y: 0.4, z: B3.server.z });
 await hunter.page.keyboard.down("KeyE");
-const caged = await waitFor(async () => B3.server.status === "captured", (T.captureTicks / 60) * 1000 + 3000);
+const carried = await waitFor(async () => B3.server.status === "carried", (T.captureTicks / 60) * 1000 + 3000);
 await hunter.page.keyboard.up("KeyE");
-check("the hunter downs and captures a disguised bot", t.ok && caged);
+// Carry the bot to the barn cage's lock and hold E to lock it in.
+const cageLock = FARM_MAP.round.prisons[0]!.lock.stand;
+await teleport(hunter.page, cageLock[0], cageLock[1], cageLock[2]);
+await sleep(700);
+await hunter.page.keyboard.down("KeyE");
+const caged = await waitFor(async () => B3.server.status === "captured", (T.imprisonTicks / 60) * 1000 + 3000);
+await hunter.page.keyboard.up("KeyE");
+check("the hunter downs, carries and locks up a disguised bot", t.ok && carried && caged);
 // No anti-camping since Milestone 8: the hunter waiting at a prison gets no meter, survivors no alert.
 const held = prisonAt(B3.server.x, B3.server.z) ?? { index: 0, site: FARM_MAP.round.prisons[0]! };
 const cage = held.site.area;
@@ -298,7 +307,7 @@ const stored = await surv.page.evaluate(() => { try { return JSON.parse(localSto
 check("audio: master, ambience and effects volumes and mute apply and are stored", Math.abs(vol.volume - 0.35) < 1e-6 && Math.abs(vol.ambient - 0.6) < 1e-6 && Math.abs(vol.effects - 0.8) < 1e-6 && vol.muted && stored?.master === 0.35 && stored?.ambient === 0.6 && stored?.effects === 0.8 && stored?.muted === true, JSON.stringify(stored));
 // A fresh page in the same browser profile gets them back.
 const again = await surv.ctx.newPage();
-await again.goto(`${CLIENT_URL}/?debug=1`);
+await again.goto(`${CLIENT_URL}/?debug=1&lineup=skip`);
 await again.waitForFunction(() => !!(window as any).__niddy);
 const restored = await again.evaluate(() => [(document.getElementById("vol-ambient") as HTMLInputElement).value, (document.getElementById("vol-effects") as HTMLInputElement).value, JSON.parse(localStorage.getItem("niddynight.audio") ?? "{}").muted]);
 check("audio settings persist across page loads", restored[2] === true && JSON.stringify(stored) === JSON.stringify(await again.evaluate(() => JSON.parse(localStorage.getItem("niddynight.audio") ?? "null"))), JSON.stringify(restored));

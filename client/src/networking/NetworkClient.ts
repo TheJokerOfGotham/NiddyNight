@@ -14,6 +14,7 @@ import {
   type RoundEventMessage,
   type ScanResultMessage,
   type SkillCheckMessage,
+  type VoiceSignalIn,
 } from "@niddynight/shared";
 
 export type GameRoom = Room<any, NetRoomState>;
@@ -33,6 +34,12 @@ export interface ConnectionEvents {
   onScan(msg: ScanResultMessage): void;
   /** A skill check starts (only the survivor doing it receives this). */
   onSkillCheck(msg: SkillCheckMessage): void;
+  /** Voice: the peers the server allows a voice connection with right now. */
+  onVoicePeers(peers: string[]): void;
+  /** Voice: a WebRTC signal relayed from an allowed peer. */
+  onVoiceSignal(msg: VoiceSignalIn): void;
+  /** Hunter proximity level (survivors only). */
+  onDread(level: number): void;
   /** Left for good: `consented` is false when kicked or reconnection failed. */
   onLeave(consented: boolean, code: number): void;
 }
@@ -86,6 +93,9 @@ export class NetworkClient {
     room.onMessage(ServerMessage.Event, (msg: RoundEventMessage) => events.onEvent(msg));
     room.onMessage(ServerMessage.Scan, (msg: ScanResultMessage) => events.onScan(msg));
     room.onMessage(ServerMessage.SkillCheck, (msg: SkillCheckMessage) => events.onSkillCheck(msg));
+    room.onMessage(ServerMessage.VoicePeers, (msg: string[]) => events.onVoicePeers(Array.isArray(msg) ? msg.filter((x) => typeof x === "string") : []));
+    room.onMessage(ServerMessage.VoiceSignal, (msg: VoiceSignalIn) => events.onVoiceSignal(msg));
+    room.onMessage(ServerMessage.Dread, (msg: number) => events.onDread(typeof msg === "number" ? msg : 0));
     room.onDrop(() => events.onDrop());
     room.onReconnect(() => events.onReconnect());
     room.onLeave((code: number) => {

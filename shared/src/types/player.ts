@@ -16,11 +16,13 @@ export const Button = {
   Ability1: 1 << 9,
   /** F: hunter Ground Slam / survivor Burst (part of the shared movement step, so it is predicted). */
   Ability2: 1 << 10,
+  /** C: a rollable prop (tyre, drum, barrel, cans...) moving along tips over onto its side and rolls (part of the shared movement step). */
+  Roll: 1 << 11,
 } as const;
 
 export const ALL_BUTTONS_MASK =
   Button.Forward | Button.Back | Button.Left | Button.Right | Button.Jump | Button.Sprint | Button.Revert | Button.Attack | Button.Interact |
-  Button.Ability1 | Button.Ability2;
+  Button.Ability1 | Button.Ability2 | Button.Roll;
 
 /**
  * A survivor's state in the round ("none" outside a round and for the hunter).
@@ -28,9 +30,11 @@ export const ALL_BUTTONS_MASK =
  *                         └→ active (got up)     └→ eliminated (second capture / prison timeout)
  * active → escaped (through the open gate).
  */
-export type SurvivorStatus = "none" | "active" | "downed" | "captured" | "escaped" | "eliminated";
+/** "carried": downed, then picked up; the hunter is taking them to a prison. */
+export type SurvivorStatus = "none" | "active" | "downed" | "carried" | "captured" | "escaped" | "eliminated";
 /** What a player is channelling right now (shown as a progress bar). */
-export type ActionKind = "" | "objective" | "capture" | "rescue" | "escape";
+/** capture = the hunter picking a downed survivor up; imprison = locking the carried one in a prison; gate = opening an escape gate. */
+export type ActionKind = "" | "objective" | "capture" | "imprison" | "rescue" | "gate" | "escape";
 
 /** "none" in the lobby; "spectator" for someone who joined a match in progress. */
 export type Role = "none" | "hunter" | "survivor" | "spectator";
@@ -77,6 +81,14 @@ export interface MoveState {
    * stunned player's prediction matches.
    */
   stun: number;
+  /**
+   * Prop body pose (POSE: 0 upright, 1 falling over, 2 lying / rolling,
+   * 3 getting up) and ticks spent in it (lying: ticks lying still). Always 0
+   * for humans. While lying, the tilt is a quarter turn and `heading` is the
+   * spin about the prop's own axis (the roll).
+   */
+  pose: number;
+  poseTicks: number;
 }
 
 /** Coarse public status of a player (never "downed": that could tell a decoy from a survivor). */
@@ -102,6 +114,12 @@ export interface NetPlayer {
   publicStatus: PublicStatus;
   /** Rounds hunted in this room. */
   hunts: number;
+  /** Lobby role choice: "" (not yet), "survivor" or "hunter". Public, so everyone sees who holds the hunter slot. */
+  pick: string;
+  /** Microphone: "off" (no voice), "live", "muted" or "blocked" (no permission / no device). */
+  mic: string;
+  /** Lobby: in the character lineup (choosing a role), not yet on the farm warm-up. */
+  lineup: boolean;
 }
 
 /**
@@ -118,6 +136,8 @@ export interface NetBody extends MoveState {
   prop: number;
   /** Hunter: tick of their latest scan (a change plays the pulse). */
   scanTick: number;
+  /** Disguised: the copy's PROP_FLAG bits (a cupboard's doors). */
+  flags: number;
 }
 
 /** Round details only the player and their team receive (state.teams, keyed by session id). */
@@ -135,6 +155,10 @@ export interface NetTeam {
   abilityReadyTick: number;
   /** Survivor: decoys left this round. */
   decoysLeft: number;
+  /** Health of the current disguise (0 in human form); at zero the survivor is forced back to human form. */
+  propHealth: number;
+  /** Hunter: carrying a survivor right now. */
+  carrying?: boolean;
 }
 
 /**
@@ -149,6 +173,8 @@ export interface NetEntity {
   heading: number;
   tiltX: number;
   tiltZ: number;
+  /** PROP_FLAG bits (a cupboard's doors). */
+  flags: number;
 }
 
 export interface NetDoor {
@@ -181,6 +207,8 @@ export interface NetProp {
   y: number;
   z: number;
   yaw: number;
+  /** PROP_FLAG bits (a cupboard's doors). */
+  flags: number;
 }
 
 export interface NetMap<T> {
@@ -209,10 +237,20 @@ export interface NetRoomState {
   capturedCount: number;
   objectivesDone: number;
   roundSeconds: number;
-  /** Both escape doors are open (enough machines repaired). */
+  /** At least one escape gate is open. */
   escapeOpen: boolean;
+  /** Enough machines repaired: the escape gates' switches are live (each still has to be opened). */
+  gatesPowered: boolean;
+  /** Per escape gate (map order): opening progress 0..1, open (`done`), someone at its switch (`busy`). */
+  gates: {
+    at(index: number): NetObjective | undefined;
+    forEach(cb: (o: NetObjective, index: number) => void): void;
+    readonly length: number;
+  };
   /** Milestone 8: seed of this match's prop layout (the poses themselves are in `props`). */
   layoutSeed: number;
+  /** Global Voice: everyone hears everyone during a round (otherwise teammates only). */
+  voiceGlobal: boolean;
   /** Milestone 8: how many captives each prison holds (public: the cages are in plain sight). */
   prisons: { at(i: number): NetPrison | undefined; forEach(cb: (p: NetPrison, i: number) => void): void; readonly length: number };
   objectives: {
@@ -239,7 +277,7 @@ export interface NetPrison {
 }
 
 export function createMoveState(x = 0, y = 0, z = 0): MoveState {
-  return { x, y, z, vx: 0, vy: 0, vz: 0, grounded: false, heading: 0, tiltX: 0, tiltZ: 0, tiltVX: 0, tiltVZ: 0, skillCd: 0, skillTicks: 0, stun: 0 };
+  return { x, y, z, vx: 0, vy: 0, vz: 0, grounded: false, heading: 0, tiltX: 0, tiltZ: 0, tiltVX: 0, tiltVZ: 0, skillCd: 0, skillTicks: 0, stun: 0, pose: 0, poseTicks: 0 };
 }
 
 export function copyMoveState(from: MoveState, to: MoveState): MoveState {
@@ -258,5 +296,7 @@ export function copyMoveState(from: MoveState, to: MoveState): MoveState {
   to.skillCd = from.skillCd;
   to.skillTicks = from.skillTicks;
   to.stun = from.stun;
+  to.pose = from.pose;
+  to.poseTicks = from.poseTicks;
   return to;
 }

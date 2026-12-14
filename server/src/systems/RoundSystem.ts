@@ -11,6 +11,8 @@ import {
   type SkillCheckMessage,
   type SurvivorStatus,
   type Vec3,
+  eyePoint,
+  bodyBounds,
 } from "@niddynight/shared";
 import type { Body, PlayerBodies } from "../physics/PlayerBodies.js";
 
@@ -29,6 +31,8 @@ export interface RoundPlayer {
   protectedUntil: number;
   /** A decoy (Milestone 6): can be hit, downed and "captured" (which reveals it), never escapes or rescues. */
   decoy?: boolean;
+  /** Players: tick of the last damage; getting up or being rescued restarts the health-regeneration wait. */
+  lastHurtTick?: number;
 }
 
 export interface ObjectiveRecord {
@@ -51,7 +55,7 @@ interface ActiveCheck {
 
 interface Channel {
   kind: Exclude<ActionKind, "" | "escape">;
-  /** Machine index, the downed survivor's id for a capture, or the prison index for a rescue. */
+  /** Machine index, the downed survivor's id for a capture (pick-up), the prison index for a rescue or imprison, the gate index for a gate. */
   target: number | string;
   ticks: number;
   startPos: V3;
@@ -76,8 +80,10 @@ export interface RoundInput {
 export interface RoundEffects {
   /** Move a captured survivor into a prison slot (feet position) and end their disguise. */
   capture(id: string, slot: Vec3): void;
-  /** Put a rescued survivor back near their prison. */
+  /** Put a rescued survivor (or one freed from the hunter's grasp) back in the world near this point, in normal form. */
   release(id: string, near: Vec3): void;
+  /** A downed survivor was picked up: their body now rides on the hunter (the room holds it there each tick). */
+  pickUp(id: string, hunter: string): void;
   /** Take a player out of the world (escaped / permanently captured). */
   remove(id: string): void;
   /** Round event for clients' feeds. `survivorsOnly` events are not sent to the hunter. */
@@ -96,18 +102,31 @@ interface Captive {
   at: number;
 }
 
+interface Carry {
+  victim: string;
+  /** Tick the survivor was picked up. */
+  since: number;
+}
+
 /**
  * Machines, capture, prisons, rescue and escape. All decided here, on the
  * server, from the authoritative positions and each player's simulated input
  * (Interact held / freshly pressed, with the frame's sequence number); clients
  * only hold and press the key.
  *
- * Channels (hold E): survivors repair machines (up to two per machine) or open
- * a prison lock; the hunter captures a downed survivor. Each tick a channel
- * continues only if the player still holds E, is still in range, still sees
- * the target, has not drifted from where they started, and has not been hurt;
- * otherwise it is interrupted. Machine work is kept when interrupted; capture
- * and rescue restart.
+ * Channels (hold E): survivors repair machines (up to two per machine), open a
+ * prison lock, or (once enough machines are repaired) open an escape gate at
+ * its switch; the hunter picks a downed survivor up, carries them on their
+ * shoulder and locks them in a prison of their choice (hold E at its lock).
+ * Each tick a channel continues only if the player still holds E, is still in
+ * range, still sees the target, has not drifted from where they started, and
+ * has not been hurt; otherwise it is interrupted. Machine and gate work is kept
+ * when interrupted; pick-up, imprison and rescue restart.
+ *
+ * Carrying: the carried survivor's body rides on the hunter (the room holds it
+ * there). A head-jump on the hunter, or being carried for too long, frees
+ * them on the spot; the second capture of the same survivor (when locked up)
+ * eliminates them.
  *
  * Skill checks: while repairing, every few seconds of a survivor's own work a
  * needle sweeps along an arc. Its position is defined per input frame
@@ -118,13 +137,18 @@ interface Captive {
  * machine; the hunter's HUD marks it). Work pauses during the check, and E
  * needn't be held.
  *
- * Escape is passive: with the doors open, a survivor standing in either
- * escape zone for a moment escapes.
+ * Escape is passive: a survivor standing in an open gate's escape zone for a
+ * moment escapes.
  */
 export class RoundSystem {
   readonly objectives: ObjectiveRecord[];
-  escapeOpen = false;
+  /** Escape gates (map order): opening work, kept when interrupted; `done` = open. */
+  readonly gates: ObjectiveRecord[];
+  /** Enough machines repaired: the gate switches are live. */
+  gatesPowered = false;
   private readonly channels = new Map<string, Channel>();
+  /** Hunter id -> the survivor they are carrying. */
+  private readonly carrying = new Map<string, Carry>();
   private readonly escapeHold = new Map<string, number>();
   private readonly downedAt = new Map<string, number>();
   private readonly captives = new Map<string, Captive>();
@@ -142,6 +166,22 @@ export class RoundSystem {
     readonly timing: RoundTiming = DEFAULT_TIMING,
   ) {
     this.objectives = sites.objectives.map(() => ({ work: 0, done: false, workers: 0 }));
+    this.gates = sites.escapes.map(() => ({ work: 0, done: false, workers: 0 }));
+  }
+
+  /** At least one escape gate is open. */
+  get escapeOpen(): boolean {
+    return this.gates.some((g) => g.done);
+  }
+
+  /** Who this hunter is carrying, or null. */
+  carriedBy(hunter: string): string | null {
+    return this.carrying.get(hunter)?.victim ?? null;
+  }
+
+  /** [hunter, carried survivor] pairs (the room holds each carried body on its hunter). */
+  carries(): Array<[string, string]> {
+    return [...this.carrying].map(([h, c]) => [h, c.victim]);
   }
 
   get objectivesDone(): number {
@@ -165,14 +205,15 @@ export class RoundSystem {
     return this.channels.get(id)?.check ?? null;
   }
 
-  /** New round: every machine back to zero, doors closed, no channels, empty prisons. */
+  /** New round: every machine and gate back to zero, gates closed and unpowered, no channels, nobody carried, empty prisons. */
   reset(): void {
-    for (const o of this.objectives) {
+    for (const o of [...this.objectives, ...this.gates]) {
       o.work = 0;
       o.done = false;
       o.workers = 0;
     }
-    this.escapeOpen = false;
+    this.gatesPowered = false;
+    this.carrying.clear();
     this.channels.clear();
     this.escapeHold.clear();
     this.downedAt.clear();
@@ -202,6 +243,8 @@ export class RoundSystem {
 
   /** The player left (or the round ended): drop their channels and any claims. Captives keep their place. */
   forget(id: string): void {
+    this.carrying.delete(id);
+    for (const [h, c] of this.carrying) if (c.victim === id) this.carrying.delete(h);
     this.channels.delete(id);
     this.escapeHold.delete(id);
     this.downedAt.delete(id);
@@ -219,6 +262,7 @@ export class RoundSystem {
    */
   update(tick: number, players: ReadonlyMap<string, RoundPlayer>, input: (id: string) => RoundInput, active: boolean, fx: RoundEffects): void {
     for (const o of this.objectives) o.workers = 0;
+    for (const g of this.gates) g.workers = 0;
     if (!active) {
       for (const [id, p] of players) this.cancel(id, p);
       this.escapeHold.clear();
@@ -229,14 +273,23 @@ export class RoundSystem {
       if (p.status === "downed" && tick - (this.downedAt.get(id) ?? tick) >= this.timing.downedRecoverTicks) {
         p.status = "active";
         p.health = BALANCE.downed.recoverHealth;
+        if (p.lastHurtTick !== undefined) p.lastHurtTick = tick;
         this.downedAt.delete(id);
         if (!p.decoy) fx.event({ kind: "got_up", who: id }, true);
       } else if (p.status === "captured" && tick - (this.captives.get(id)?.at ?? tick) >= this.timing.cageTimeoutTicks) {
         this.eliminate(id, p, fx);
       }
     }
+    // Carrying: a hunter who is gone drops their survivor; carried too long, the survivor struggles free.
+    for (const [hid, c] of [...this.carrying]) {
+      const h = players.get(hid), v = players.get(c.victim);
+      if (!v || v.status !== "carried") { this.carrying.delete(hid); continue; }
+      if (!h || !h.connected || !h.alive || h.role !== "hunter") this.dropCarried(hid, tick, players, fx, null);
+      else if (tick - c.since >= this.timing.carryMaxTicks) this.dropCarried(hid, tick, players, fx, "wriggled_free");
+    }
     // Channels.
     const working: Array<[string, RoundPlayer, Channel]> = [];
+    const opening: Array<[string, RoundPlayer, Channel]> = [];
     for (const [id, p] of players) {
       const body = this.bodies.get(id);
       const canAct = p.connected && p.alive && body && (p.role === "hunter" || (p.role === "survivor" && p.status === "active"));
@@ -277,15 +330,23 @@ export class RoundSystem {
         else working.push([id, p, ch]);
         continue;
       }
+      if (ch.kind === "gate") {
+        p.action = "gate";
+        p.actionProgress = Math.min(1, this.gates[ch.target as number]!.work / this.timing.gateWorkTicks);
+        opening.push([id, p, ch]);
+        continue;
+      }
       this.advance(id, p, ch, tick, players, fx);
     }
     this.work(working, fx, input);
+    this.openGates(opening, fx);
     // Escape, through either open door.
     for (const [id, p] of players) {
       const body = this.bodies.get(id);
-      const gate = body ? this.sites.escapes.findIndex((e) => insideRect(e.zone, body.state.x, body.state.z)) : -1;
+      // Only an open gate's zone counts.
+      const gate = body ? this.sites.escapes.findIndex((e, i) => this.gates[i]!.done && insideRect(e.zone, body.state.x, body.state.z)) : -1;
       const inZone = gate >= 0;
-      if (!this.escapeOpen || p.decoy || p.role !== "survivor" || p.status !== "active" || !p.alive || !p.connected || !inZone) {
+      if (p.decoy || p.role !== "survivor" || p.status !== "active" || !p.alive || !p.connected || !inZone) {
         if (this.escapeHold.has(id)) {
           this.escapeHold.delete(id);
           if (p.action === "escape") {
@@ -313,20 +374,31 @@ export class RoundSystem {
   }
 
   /**
-   * Frees the longest-held captive (any prison), e.g. after a head-jump.
-   * Returns who and from which prison, or null if nobody is captured.
+   * The hunter lets go of the survivor they carry (a head-jump stun, the
+   * survivor struggling free, or the hunter gone): the survivor is back on
+   * their feet beside the hunter, in normal form, with some health and a
+   * moment of protection. `event` is announced to everyone (null: silently).
+   * Returns who was dropped, or null if the hunter carried nobody.
    */
-  releaseLongest(tick: number, players: ReadonlyMap<string, RoundPlayer>, fx: RoundEffects): { id: string; prison: number } | null {
-    let best: [string, Captive] | null = null;
-    for (const [id, c] of this.captives) {
-      const p = players.get(id);
-      if (!p || p.status !== "captured") continue;
-      if (!best || c.at < best[1].at) best = [id, c];
-    }
-    if (!best) return null;
-    const prison = best[1].prison;
-    this.free(best[0], players.get(best[0])!, prison, tick, fx);
-    return { id: best[0], prison };
+  dropCarried(hunter: string, tick: number, players: ReadonlyMap<string, RoundPlayer>, fx: RoundEffects, event: "jump_rescue" | "wriggled_free" | null): string | null {
+    const c = this.carrying.get(hunter);
+    if (!c) return null;
+    this.carrying.delete(hunter);
+    const v = players.get(c.victim);
+    const hb = this.bodies.get(hunter) ?? this.bodies.get(c.victim);
+    if (!v || v.status !== "carried") return null;
+    const h = players.get(hunter);
+    if (h) this.cancel(hunter, h);
+    v.status = "active";
+    v.health = BALANCE.carry.freedHealth;
+    if (v.lastHurtTick !== undefined) v.lastHurtTick = tick;
+    v.protectedUntil = tick + BALANCE.carry.freedProtectionTicks;
+    // On the ground just behind the hunter (where they were carried), not inside them.
+    const h0 = hb?.state;
+    const at: Vec3 = h0 && hb ? [h0.x + Math.sin(h0.heading) * 1.0, h0.y + hb.form.centerToBase, h0.z + Math.cos(h0.heading) * 1.0] : [0, 0, 0];
+    fx.release(c.victim, at);
+    if (event) fx.event({ kind: event, who: c.victim });
+    return c.victim;
   }
 
   private checkInterval(): number {
@@ -372,9 +444,38 @@ export class RoundSystem {
       }
     }
     fx.event({ kind: "objective_done", objective: i, count: this.objectivesDone });
-    if (!this.escapeOpen && this.objectivesDone >= BALANCE.objectives.required) {
-      this.escapeOpen = true;
-      fx.event({ kind: "escape_open" });
+    if (!this.gatesPowered && this.objectivesDone >= BALANCE.objectives.required) {
+      this.gatesPowered = true;
+      fx.event({ kind: "gates_powered" });
+    }
+  }
+
+  /** Gate switches: 1 work per tick alone, `pairRate` each with two; an open gate stays open. */
+  private openGates(opening: Array<[string, RoundPlayer, Channel]>, fx: RoundEffects): void {
+    for (const [, , ch] of opening) this.gates[ch.target as number]!.workers++;
+    for (const [, p, ch] of opening) {
+      const i = ch.target as number;
+      const g = this.gates[i]!;
+      if (g.done) continue;
+      ch.ticks++;
+      g.work += g.workers >= 2 ? BALANCE.gate.pairRate : 1;
+      p.actionProgress = Math.min(1, g.work / this.timing.gateWorkTicks);
+      if (g.work < this.timing.gateWorkTicks) continue;
+      g.done = true;
+      g.work = this.timing.gateWorkTicks;
+      for (const [cid, c] of this.channels) {
+        if (c.kind === "gate" && c.target === i) {
+          this.channels.delete(cid);
+          this.needsRelease.add(cid);
+        }
+      }
+      for (const [, q, c] of opening) {
+        if (c.target === i) {
+          q.action = "";
+          q.actionProgress = 0;
+        }
+      }
+      fx.event({ kind: "escape_open", gate: i });
     }
   }
 
@@ -435,7 +536,18 @@ export class RoundSystem {
         const vid = ch.target as string;
         const victim = players.get(vid)!;
         this.cancel(id, p);
-        this.capture(vid, victim, tick, fx);
+        this.needsRelease.add(id); // let go of E before locking them up
+        this.pickUp(id, vid, victim, tick, fx);
+      }
+      return;
+    }
+    if (ch.kind === "imprison") {
+      const need = Math.max(1, this.timing.imprisonTicks);
+      p.actionProgress = Math.min(1, ch.ticks / need);
+      if (ch.ticks >= need) {
+        this.cancel(id, p);
+        this.needsRelease.add(id);
+        this.imprison(id, ch.target as number, tick, players, fx);
       }
       return;
     }
@@ -457,45 +569,56 @@ export class RoundSystem {
     this.captives.delete(rid);
     r.status = "active";
     r.health = BALANCE.rescue.health;
+    if (r.lastHurtTick !== undefined) r.lastHurtTick = tick;
     r.protectedUntil = tick + BALANCE.rescue.protectionTicks;
     fx.release(rid, this.sites.prisons[prison]!.release);
     fx.event({ kind: "rescued", who: rid, prison });
   }
 
-  private capture(id: string, p: RoundPlayer, tick: number, fx: RoundEffects): void {
+  /** The hunter picks a downed survivor up (a decoy crumbles instead). */
+  private pickUp(hunter: string, id: string, p: RoundPlayer, tick: number, fx: RoundEffects): void {
     this.downedAt.delete(id);
     this.cancel(id, p);
     if (p.decoy) {
       fx.decoyFound(id);
       return;
     }
+    p.status = "carried";
+    this.carrying.set(hunter, { victim: id, since: tick });
+    fx.pickUp(id, hunter);
+    fx.event({ kind: "picked_up", who: id });
+  }
+
+  /** The hunter locks the survivor they carry in this prison; the second capture of a survivor eliminates them instead. */
+  private imprison(hunter: string, prison: number, tick: number, players: ReadonlyMap<string, RoundPlayer>, fx: RoundEffects): void {
+    const c = this.carrying.get(hunter);
+    if (!c) return;
+    const p = players.get(c.victim);
+    this.carrying.delete(hunter);
+    if (!p || p.status !== "carried") return;
     p.captures++;
     if (p.captures >= BALANCE.capture.maxCaptures) {
-      this.eliminate(id, p, fx);
+      this.eliminate(c.victim, p, fx);
       return;
     }
-    // The nearest prison (to where they were downed) with a free slot; ties by index.
-    const body = this.bodies.get(id);
-    const at = body ? body.state : { x: 0, z: 0 };
-    const used = this.sites.prisons.map(() => new Set<number>());
-    for (const c of this.captives.values()) used[c.prison]!.add(c.slot);
-    let best = -1, bestD = Infinity;
-    this.sites.prisons.forEach((pr, i) => {
-      if (used[i]!.size >= pr.slots.length) return;
-      const cx = (pr.area.minX + pr.area.maxX) / 2, cz = (pr.area.minZ + pr.area.maxZ) / 2;
-      const d = Math.hypot(cx - at.x, cz - at.z);
-      if (d < bestD - 1e-9) { best = i; bestD = d; }
-    });
-    if (best < 0) {
-      this.eliminate(id, p, fx); // every prison full (cannot happen with 6 players)
+    const slot = this.freeSlot(prison);
+    if (slot < 0) {
+      this.eliminate(c.victim, p, fx); // cannot happen: imprison is only offered at a prison with room
       return;
     }
-    let slot = 0;
-    while (used[best]!.has(slot)) slot++;
     p.status = "captured";
-    this.captives.set(id, { prison: best, slot, at: tick });
-    fx.capture(id, this.sites.prisons[best]!.slots[slot]!);
-    fx.event({ kind: "captured", who: id, prison: best });
+    this.captives.set(c.victim, { prison, slot, at: tick });
+    fx.capture(c.victim, this.sites.prisons[prison]!.slots[slot]!);
+    fx.event({ kind: "captured", who: c.victim, prison });
+  }
+
+  /** First free slot of a prison, or -1 if it is full. */
+  private freeSlot(prison: number): number {
+    const used = new Set<number>();
+    for (const c of this.captives.values()) if (c.prison === prison) used.add(c.slot);
+    const n = this.sites.prisons[prison]!.slots.length;
+    for (let slot = 0; slot < n; slot++) if (!used.has(slot)) return slot;
+    return -1;
   }
 
   private eliminate(id: string, p: RoundPlayer, fx: RoundEffects): void {
@@ -516,14 +639,25 @@ export class RoundSystem {
     }
   }
 
-  private workersOn(i: number, id: string): number {
+  private workersOn(i: number, id: string, kind: "objective" | "gate" = "objective"): number {
     let n = 0;
-    for (const [cid, ch] of this.channels) if (cid !== id && ch.kind === "objective" && ch.target === i) n++;
+    for (const [cid, ch] of this.channels) if (cid !== id && ch.kind === kind && ch.target === i) n++;
     return n;
   }
 
-  /** What holding E would start right now: the hunter captures, a survivor repairs a machine or opens a prison lock. */
+  /**
+   * What holding E would start right now: the hunter picks up a downed
+   * survivor, or locks up the one they carry at a prison with room; a survivor
+   * repairs a machine, opens a prison lock or opens a powered gate.
+   */
   private findTarget(id: string, p: RoundPlayer, body: Body, players: ReadonlyMap<string, RoundPlayer>): Pick<Channel, "kind" | "target"> | null {
+    if (p.role === "hunter" && this.carrying.has(id)) {
+      for (let i = 0; i < this.sites.prisons.length; i++) {
+        const lock = this.sites.prisons[i]!.lock;
+        if (this.freeSlot(i) >= 0 && this.canReach(body, lock.stand, lock.point, BALANCE.carry.range)) return { kind: "imprison", target: i };
+      }
+      return null;
+    }
     if (p.role === "hunter") {
       let best: { id: string; d: number } | null = null;
       for (const [vid, v] of players) {
@@ -548,6 +682,13 @@ export class RoundSystem {
         return { kind: "rescue", target: i };
       }
     }
+    if (this.gatesPowered) {
+      for (let i = 0; i < sites.escapes.length; i++) {
+        const lever = sites.escapes[i]!.lever;
+        if (this.gates[i]!.done || this.workersOn(i, id, "gate") >= BALANCE.gate.maxWorkers) continue;
+        if (this.canReach(body, lever.stand, lever.point, BALANCE.gate.range)) return { kind: "gate", target: i };
+      }
+    }
     return null;
   }
 
@@ -565,10 +706,20 @@ export class RoundSystem {
       const lock = this.sites.prisons[i]!.lock;
       return this.prisonCounts()[i]! > 0 && this.canReach(body, lock.stand, lock.point, BALANCE.rescue.range);
     }
+    if (ch.kind === "imprison") {
+      const i = ch.target as number;
+      const lock = this.sites.prisons[i]!.lock;
+      return this.carrying.has(id) && this.freeSlot(i) >= 0 && this.canReach(body, lock.stand, lock.point, BALANCE.carry.range);
+    }
+    if (ch.kind === "gate") {
+      const i = ch.target as number;
+      const lever = this.sites.escapes[i]!.lever;
+      return this.gatesPowered && !this.gates[i]!.done && this.canReach(body, lever.stand, lever.point, BALANCE.gate.range);
+    }
     const v = players.get(ch.target as string);
     const vb = this.bodies.get(ch.target as string);
     void id;
-    return !!v && !!vb && v.status === "downed" && v.alive && this.captureReach(body, vb) !== null;
+    return !this.carrying.has(id) && !!v && !!vb && v.status === "downed" && v.alive && this.captureReach(body, vb) !== null;
   }
 
   private rescuedBySomeoneElse(prison: number, id: string): boolean {
@@ -586,16 +737,16 @@ export class RoundSystem {
     const s = body.state;
     const feet = s.y + body.form.centerToBase;
     if (Math.hypot(s.x - stand[0], s.z - stand[2]) > range || Math.abs(feet - stand[1]) > 0.6) return false;
-    const eye = { x: s.x, y: s.y + body.form.centerToEye, z: s.z };
+    const eye = eyePoint(body.form, s);
     return this.clear(eye, { x: point[0], y: point[1], z: point[2] });
   }
 
   /** Hunter-to-downed-copy reach (eye to the copy's surface), with line of sight; null if out of reach. */
   private captureReach(hunter: Body, victim: Body): number | null {
-    const e = { x: hunter.state.x, y: hunter.state.y + hunter.form.centerToEye, z: hunter.state.z };
+    const e = eyePoint(hunter.form, hunter.state);
     const v = victim.state;
-    const r = victim.form.shape.radius;
-    const h = victim.form.type ? victim.form.type.collision.height : 1.8;
+    // Pose-aware (like the swing): a copy lying on its side is longer across and lower.
+    const { radius: r, height: h } = victim.form.type ? bodyBounds(victim.form, v) : { radius: victim.form.shape.radius, height: 1.8 };
     const mid = { x: v.x, y: v.y + victim.form.centerToBase + h / 2, z: v.z };
     const d = Math.hypot(mid.x - e.x, mid.y - e.y, mid.z - e.z) - r;
     if (d > BALANCE.capture.range) return null;

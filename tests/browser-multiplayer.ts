@@ -67,7 +67,7 @@ async function openPlayer(browser: Browser, name: string): Promise<Player> {
     if (m.type() === "error") console.log(`[${name} console.error]`, m.text());
   });
   page.setDefaultTimeout(60000); // one GPU renders every player's view in this test
-  await page.goto(`${CLIENT_URL}/?debug=1`);
+  await page.goto(`${CLIENT_URL}/?debug=1&lineup=skip`);
   await page.fill("#name-input", name);
   return { name, ctx, page, id: "" };
 }
@@ -254,6 +254,8 @@ async function main() {
 
   // Leave button (consented leave) returns to lobby and removes player at once.
   const leaver = players.pop()!;
+  // In the lobby the mouse is free and the menu is closed: Esc opens it.
+  await leaver.page.keyboard.press("Escape");
   await leaver.page.click("#leave-btn");
   await leaver.page.waitForSelector("#lobby:not([hidden])", { timeout: 5000 });
   const leftFast = await waitFor(async () => (await host.page.textContent("#player-count")) === "4", 2000);

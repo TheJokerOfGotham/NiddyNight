@@ -12,7 +12,7 @@ import {
   Button, ClientMessage, FARM_MAP, FIXED_DT, HUMAN_FORM, NO_PROP, PLAYER_CENTER_HEIGHT, PropColliders, DoorColliders, ServerMessage,
   allowedButtons, insideRect, createFormCollider, createMoveState, createPhysicsWorld, findTransformTarget, formFor, propType, setColliderForm, stepMovement, viewOrigin,
   type AttackMessage, type FormSpec, type HurtMessage, type InputFrame, type MoveState, type NetRoomState, type NoticeMessage, type PhysicsWorld,
-  type Role, type RoundEventMessage, type SurvivorStatus, type ScanResultMessage, type SkillCheckMessage,
+  type Role, type RoundEventMessage, type SurvivorStatus, type ScanResultMessage, type SkillCheckMessage, type VoiceSignalIn,
 } from "@niddynight/shared";
 
 export type Waypoint = [number, number] | [number, number, number];
@@ -25,15 +25,15 @@ export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Everything a client knows about a player: public facts, plus body / team details when it receives them. */
 export type Seen = {
-  name: string; colorIndex: number; connected: boolean; role: Role; alive: boolean; ready: boolean; spawnSeq: number; publicStatus: string; hunts: number;
+  name: string; colorIndex: number; connected: boolean; role: Role; alive: boolean; ready: boolean; spawnSeq: number; publicStatus: string; hunts: number; pick: string; mic: string;
   hasBody: boolean; hasTeam: boolean;
   x: number; y: number; z: number; vx: number; vy: number; vz: number; grounded: boolean; heading: number; tiltX: number; tiltZ: number; tiltVX: number; tiltVZ: number;
-  skillCd: number; skillTicks: number; stun: number; yaw: number; pitch: number; sprinting: boolean; ack: number; prop: number; scanTick: number;
-  health: number; status: string; captures: number; action: string; actionProgress: number; protectedUntil: number; abilityReadyTick: number; decoysLeft: number;
+  skillCd: number; skillTicks: number; stun: number; pose: number; poseTicks: number; yaw: number; pitch: number; sprinting: boolean; ack: number; prop: number; scanTick: number; flags: number;
+  health: number; status: string; captures: number; action: string; actionProgress: number; protectedUntil: number; abilityReadyTick: number; decoysLeft: number; propHealth: number; carrying: boolean;
 };
-const BODY_KEYS = ["x", "y", "z", "vx", "vy", "vz", "grounded", "heading", "tiltX", "tiltZ", "tiltVX", "tiltVZ", "skillCd", "skillTicks", "stun", "yaw", "pitch", "sprinting", "ack", "prop", "scanTick"] as const;
-const TEAM_KEYS = ["health", "status", "captures", "action", "actionProgress", "protectedUntil", "abilityReadyTick", "decoysLeft"] as const;
-const PUBLIC_KEYS = ["name", "colorIndex", "connected", "role", "alive", "ready", "spawnSeq", "publicStatus", "hunts"] as const;
+const BODY_KEYS = ["x", "y", "z", "vx", "vy", "vz", "grounded", "heading", "tiltX", "tiltZ", "tiltVX", "tiltVZ", "skillCd", "skillTicks", "stun", "pose", "poseTicks", "yaw", "pitch", "sprinting", "ack", "prop", "scanTick", "flags"] as const;
+const TEAM_KEYS = ["health", "status", "captures", "action", "actionProgress", "protectedUntil", "abilityReadyTick", "decoysLeft", "propHealth", "carrying"] as const;
+const PUBLIC_KEYS = ["name", "colorIndex", "connected", "role", "alive", "ready", "spawnSeq", "publicStatus", "hunts", "pick", "mic", "lineup"] as const;
 
 /** What a client (room) receives about a player: public facts, plus body / team details when it receives them. */
 export function seenIn(room: Room<any, NetRoomState>, id: string): Seen | undefined {
@@ -85,6 +85,10 @@ export class NetBot {
   readonly attacks: AttackMessage[] = [];
   readonly hurts: HurtMessage[] = [];
   readonly events: RoundEventMessage[] = [];
+  /** Voice peer lists the server sent (latest last), relayed voice signals, and hunter-proximity levels. */
+  readonly voicePeers: string[][] = [];
+  readonly voiceSignals: VoiceSignalIn[] = [];
+  readonly dread: number[] = [];
   private spawnSeq = -1;
   private pending: Array<{ seq: number; buttons: number; yaw: number; pitch: number }> = [];
   private lastAck = 0;
@@ -98,6 +102,9 @@ export class NetBot {
     room.onMessage(ServerMessage.Event, (m: RoundEventMessage) => this.events.push(m));
     room.onMessage(ServerMessage.Scan, (m: ScanResultMessage) => this.scans.push(m));
     room.onMessage(ServerMessage.SkillCheck, (m: SkillCheckMessage) => this.skillChecks.push(m));
+    room.onMessage(ServerMessage.VoicePeers, (m: string[]) => this.voicePeers.push(m));
+    room.onMessage(ServerMessage.VoiceSignal, (m: VoiceSignalIn) => this.voiceSignals.push(m));
+    room.onMessage(ServerMessage.Dread, (m: number) => this.dread.push(m));
     room.onMessage("*", (type: string | number, msg: unknown) => this.received.push({ type: String(type), msg }));
   }
 
@@ -159,8 +166,8 @@ export class NetBot {
       setColliderForm(this.collider, this.form);
     }
     const before = { x: this.state.x, y: this.state.y, z: this.state.z, tiltX: this.state.tiltX, tiltZ: this.state.tiltZ };
-    Object.assign(this.state, { x: s.x, y: s.y, z: s.z, vx: s.vx, vy: s.vy, vz: s.vz, grounded: s.grounded, heading: s.heading, tiltX: s.tiltX, tiltZ: s.tiltZ, tiltVX: s.tiltVX, tiltVZ: s.tiltVZ, skillCd: s.skillCd, skillTicks: s.skillTicks, stun: s.stun ?? 0 });
-    for (const p of this.pending) stepMovement(this.phys, this.collider, this.state, { buttons: p.buttons, yaw: p.yaw, pitch: p.pitch }, FIXED_DT, this.form.params, this.original());
+    Object.assign(this.state, { x: s.x, y: s.y, z: s.z, vx: s.vx, vy: s.vy, vz: s.vz, grounded: s.grounded, heading: s.heading, tiltX: s.tiltX, tiltZ: s.tiltZ, tiltVX: s.tiltVX, tiltVZ: s.tiltVZ, skillCd: s.skillCd, skillTicks: s.skillTicks, stun: s.stun ?? 0, pose: s.pose ?? 0, poseTicks: s.poseTicks ?? 0 });
+    for (const p of this.pending) stepMovement(this.phys, this.collider, this.state, { buttons: p.buttons, yaw: p.yaw, pitch: p.pitch }, FIXED_DT, this.form.params);
     if (formChanged) return; // moving into/out of a prop (or a server teleport) is not a misprediction
     this.maxTiltError = Math.max(this.maxTiltError, Math.abs(before.tiltX - this.state.tiltX), Math.abs(before.tiltZ - this.state.tiltZ));
     const err = Math.hypot(before.x - this.state.x, before.y - this.state.y, before.z - this.state.z);
@@ -192,7 +199,7 @@ export class NetBot {
     for (let k = 0; k < 2; k++) {
       let b = k === 0 ? buttons : buttons & ~Button.Attack; // a swing is one frame
       b = this.answerSkillCheck(b, this.seq + 1);
-      stepMovement(this.phys, this.collider, this.state, { buttons: b, yaw, pitch }, FIXED_DT, this.form.params, this.original());
+      stepMovement(this.phys, this.collider, this.state, { buttons: b, yaw, pitch }, FIXED_DT, this.form.params);
       const seq = ++this.seq;
       const frame: InputFrame = k === 0 && target !== undefined ? [seq, b, yaw, pitch, target] : [seq, b, yaw, pitch];
       frames.push(k === 0 && raw ? [seq, ...raw] : frame);
@@ -218,11 +225,6 @@ export class NetBot {
     return b;
   }
 
-  /** The original prop our copy may pass through. */
-  private original() {
-    return this.form.prop >= 0 ? this.props.collider(this.form.prop) : undefined;
-  }
-
   /** Fraction of input messages to drop (simulated packet loss), and how many were dropped. */
   dropRate = 0;
   dropped = 0;
@@ -232,9 +234,19 @@ export class NetBot {
     for (let i = 0; i < ticks; i++) await this.tick(Button.Interact, yaw, pitch);
   }
 
-  /** Lobby: tell the server we're (not) ready. */
+  /**
+   * Lobby: tell the server we're (not) ready. A bot that hasn't picked a role
+   * yet picks Survivor first (Ready needs a pick; scripted tests that care
+   * about roles pick explicitly, and the `preferHunter` join option picks Hunter).
+   */
   setReady(ready: boolean): void {
+    if (ready && (this.room.state.players.get(this.id)?.pick ?? "") === "") this.pickRole("survivor");
     this.room.send(ClientMessage.Ready, ready);
+  }
+
+  /** Lobby: ask for a role. */
+  pickRole(role: "survivor" | "hunter"): void {
+    this.room.send(ClientMessage.PickRole, role);
   }
 
   /** Hunter: swing with this view (one frame with the Attack button). */

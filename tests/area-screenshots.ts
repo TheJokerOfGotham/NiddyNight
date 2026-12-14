@@ -57,7 +57,7 @@ await ctx.addInitScript("window.__name = (f) => f;");
 const page = await ctx.newPage();
 page.on("pageerror", (e) => console.log("pageerror", e.message));
 const t0 = Date.now();
-await page.goto(`${CLIENT_URL}/?debug=1${process.env.QUALITY ? `&quality=${process.env.QUALITY}` : ""}`);
+await page.goto(`${CLIENT_URL}/?debug=1&lineup=skip${process.env.QUALITY ? `&quality=${process.env.QUALITY}` : ""}`);
 await page.waitForFunction(() => !!(window as any).__niddy);
 console.log(`page ready in ${Date.now() - t0} ms`);
 await page.evaluate(() => { document.getElementById("lobby")!.hidden = true; });

@@ -175,6 +175,9 @@ export class CharacterRig {
     this.root.add(skinned);
   }
 
+  /** Seated blend 0..1 (bench). */
+  private sit = 0;
+
   /** One-shot actions (attack swing, slam, scan, a hit). */
   play(kind: RigAction): void {
     const dur = { swing: 0.34, slam: 1.4, scan: 1.0, flinch: 0.35 }[kind];
@@ -184,9 +187,10 @@ export class CharacterRig {
   /**
    * `speed`: horizontal m/s; `airborne`; `slumped`: sitting caged; `held`: the
    * slam's wind-up/recovery as reported by the movement state (keeps the pose
-   * in step with the server even if the play() call was missed).
+   * in step with the server even if the play() call was missed). `seated`:
+   * standing still on a bench seat, so the character sits on it.
    */
-  update(dt: number, speed: number, airborne: boolean, slumped: boolean): void {
+  update(dt: number, speed: number, airborne: boolean, slumped: boolean, seated = false): void {
     this.time += dt;
     const sprint = speed > 5.5;
     const moving = speed > 0.3;
@@ -209,6 +213,21 @@ export class CharacterRig {
     if (slumped) {
       // Sitting against the bars, head down.
       hipsY = -0.45; legL = legR = -1.4; kneeL = kneeR = 1.5; armL = armR = -0.2; elbowL = elbowR = -0.9; chestX = 0.35; headX = 0.5; bob = 0;
+    }
+
+    // Sitting eases in and out: the feet are on the seat, so the hips drop onto it,
+    // thighs go forward and the shins hang over the front edge.
+    this.sit += ((seated && !airborne && !slumped ? 1 : 0) - this.sit) * Math.min(1, dt * 6);
+    if (this.sit > 0.01) {
+      const k = this.sit;
+      hipsY += (-0.74 - hipsY) * k;
+      legL += (-1.45 - legL) * k;
+      legR += (-1.45 - legR) * k;
+      kneeL += (1.45 - kneeL) * k;
+      kneeR += (1.45 - kneeR) * k;
+      armL += (-0.35 - armL) * k;
+      armR += (-0.35 - armR) * k;
+      bob *= 1 - k;
     }
 
     // One-shot actions override the upper body.

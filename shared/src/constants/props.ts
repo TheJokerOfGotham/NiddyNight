@@ -130,13 +130,14 @@ export const ROLLING = {
   rollResistance: 1.4,
   rollDamping: 0.15,
   /** Rolling under player control: push acceleration (m/s²), steering rate (rad/s), top speed. */
-  rollAccel: 5,
+  rollAccel: 7,
   rollTurnRate: 1.6,
-  /** Top rolling speed: walk speed × this, at most `speedCap` (below the hunter's walk, 4.9) and `maxSpin`·radius. */
-  speedFactor: 1.1,
-  speedCap: 4.6,
-  /** Spin limit (rad/s): small cans roll slower instead of spinning wildly. */
-  maxSpin: 13,
+  /**
+   * Top rolling speed: the prop's upright walk speed × this (rolling is always faster than
+   * walking upright), at most `speedCap`, which never beats a sprinting survivor.
+   */
+  speedFactor: 1.35,
+  speedCap: BALANCE.survivor.sprintSpeed - 0.5,
   /** Fraction of gravity along a slope that accelerates a roll (a rolling cylinder: 1/(1 + I/mr²) ≈ 0.6). */
   rollGravity: 0.6,
   /** Landing / tipping over with at least this horizontal speed (m/s), a rollable prop rolls on. */

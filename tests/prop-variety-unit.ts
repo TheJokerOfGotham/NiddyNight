@@ -182,13 +182,15 @@ function startRoll(id: string, params?: MoveParams, x = 0, z = 3) {
     const b = startRoll("drum", params);
     b.run(input(Button.Forward), 40);
     const z0 = b.s.z;
-    b.run(IDLE, 240);
-    const d = b.s.z - z0;
+    // Short enough that neither coasts into anything.
+    b.run(IDLE, 60);
+    const d = Math.abs(b.s.z - z0), v = Math.hypot(b.s.vx, b.s.vz);
     b.dispose();
-    return d;
+    return { d, v };
   };
   const a = coast(drum), c = coast(plain);
-  check("an oil drum coasts further on its momentum than a default rollable and slows gradually", a > c * 1.2, `${a.toFixed(2)} m vs ${c.toFixed(2)} m`);
+  check("an oil drum coasts further on its momentum than a default rollable and slows gradually", a.d > c.d && a.v > c.v * 1.15 && a.v > 0,
+    `${a.d.toFixed(2)} m vs ${c.d.toFixed(2)} m, still ${a.v.toFixed(2)} vs ${c.v.toFixed(2)} m/s after 1 s`);
 }
 {
   // Tyre: steering fades at speed (hard to control), compared with the same tyre without the loss.

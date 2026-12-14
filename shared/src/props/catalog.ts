@@ -148,7 +148,7 @@ function poseProfile(size: PropSize, r: number, h: number, walkSpeed: number, ro
     rollable,
     // Gravity's torque about the base edge over its moment of inertia (g·R/I), scaled.
     fallAccel: ((TIPPING.gravity * R) / iEdge) * ROLLING.fallAccelScale,
-    maxRollSpeed: Math.min(walkSpeed * (o.speedFactor ?? ROLLING.speedFactor), ROLLING.speedCap, ROLLING.maxSpin * r),
+    maxRollSpeed: Math.min(walkSpeed * (o.speedFactor ?? ROLLING.speedFactor), ROLLING.speedCap),
     getUpTicks: rollable ? ROLLING.getUpTicks.rollable : ROLLING.getUpTicks.other,
     handoff: Math.min(ROLLING.riseHandoffMax, (TIPPING.bySize[size].maxTiltDeg * Math.PI) / 180 * 0.9),
     rollResistance: o.resistance ?? ROLLING.rollResistance,
@@ -184,7 +184,7 @@ export const PROP_TYPES: readonly PropType[] = [
   // Tractor tyre: rubber, rolls far and fast, and is hard to steer at speed.
   definePropType({
     id: "tire", name: "Tractor tyre", home: "outdoor", kit: tire, size: "large", rollable: true, material: "rubber",
-    roll: { resistance: 0.55, damping: 0.06, turnRate: 1.3, turnLoss: 0.75, speedFactor: 1.4 },
+    roll: { resistance: 0.55, damping: 0.06, turnRate: 1.3, turnLoss: 0.75, speedFactor: 1.7 },
   }),
   // Oil drum: wobbles, is knocked over by a hit, rings when it hits things, keeps rolling and slows gradually.
   definePropType({

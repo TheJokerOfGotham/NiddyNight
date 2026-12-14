@@ -86,7 +86,7 @@ async function lookAt(p: Page, t: { x: number; y: number; z: number }) {
 }
 
 const browser = await chromium.launch({ headless: true, args: BROWSER_ARGS });
-const hunter = await openPlayer(browser, "Hunter", "&hunter=1&fast=1");
+const hunter = await openPlayer(browser, "Hunter", "&hunter=1&fast=1&lineup=skip");
 await hunter.page.click("#create-btn");
 await hunter.page.waitForSelector("#hud:not([hidden])");
 const code = (await hunter.page.textContent("#room-code"))!.trim();
@@ -113,8 +113,20 @@ for (const n of ["Bot1", "Bot2", "Bot3", "Bot4"]) {
 await waitFor(async () => (await snap(hunter.page))?.local != null && (await snap(victim.page))?.local != null, 5000);
 
 // ---------------- lobby, ready, start ----------------
+const inLineup = await victim.page.evaluate(() => (window as any).__niddy.lineup()?.shown === true);
+const enter0 = await victim.page.isDisabled("#ln-enter");
+check("the survivor joined into the character lineup; without a role they can't enter the farm yet", inLineup && !(await victim.page.isHidden("#lineup")) && enter0);
+await victim.page.click("#lp-pick-survivor"); // the real role card, in the lineup
+await waitFor(async () => !(await victim.page.isDisabled("#ln-enter")), 3000);
+await victim.page.click("#ln-enter"); // the real button: fade to the farm
+const onFarm = await waitFor(async () => (await victim.page.evaluate(() => (window as any).__niddy.lineup()?.shown)) === false, 3000);
+await victim.page.evaluate(() => { document.exitPointerLock(); });
+await sleep(200);
+await victim.page.evaluate(() => { document.getElementById("pause")!.hidden = true; });
+const picked = await waitFor(async () => /Press Enter when ready/.test(await text(victim.page, "#match-banner")), 3000);
+check("picking Survivor in the lineup and entering the farm: the lobby now says how to get ready", onFarm && picked && (await victim.page.getAttribute("#lp-pick-survivor", "aria-pressed")) === "true");
 const lobbyBanner = await text(victim.page, "#match-banner");
-check("lobby HUD: warm-up badge and how to get ready", (await text(victim.page, "#role-badge")) === "WARM-UP" && /Enter/.test(lobbyBanner), lobbyBanner);
+check("lobby HUD on the farm: warm-up badge and how to get ready", (await text(victim.page, "#role-badge")) === "WARM-UP" && /Enter/.test(lobbyBanner), lobbyBanner);
 await victim.page.keyboard.press("Enter"); // the real key
 await hunter.page.evaluate(() => (window as any).__niddy.ready());
 bots.forEach((b) => b.setReady(true));
@@ -215,8 +227,18 @@ const botWork = async (pairs: Array<[NetBot, number]>) => {
 await botWork([[B1, 1], [B2, 2]]);
 const shut = !(await snap(hunter.page)).escapeOpen;
 await botWork([[B1, 3], [B2, 4]]);
+const powered = await waitFor(async () => /gates powered/.test(await text(hunter.page, "#round-status")), 4000);
+const stillShut = !(await snap(victim.page)).escapeOpen;
+check("three machines: gates unpowered; five of seven: gates powered but still shut", shut && powered && stillShut, await text(hunter.page, "#round-status"));
+// A bot opens the first gate at its switch (progress kept if interrupted).
+await botTo(B1, sites.escapes[0]!.lever.stand);
+await B1.hold(Math.round((T.gateWorkTicks / 60) * 30 * 0.4));
+await B1.tick(0, 0);
+const partialProgress = B1.room.state.gates.at(0)!.progress;
+const kept = partialProgress > 0.2 && !B1.room.state.gates.at(0)!.done;
+await B1.hold((T.gateWorkTicks / 60) * 30 + 20);
 const open = await waitFor(async () => (await snap(victim.page)).escapeOpen && (await snap(hunter.page)).escapeOpen, 4000);
-check("three machines: the doors stay shut; five of seven: both doors open on both screens", shut && open && /doors OPEN/.test(await text(hunter.page, "#round-status")));
+check("a survivor opens a gate at its switch; letting go keeps the progress; the gate opens on both screens", kept && open && /OPEN/.test(await text(hunter.page, "#round-status")), `${partialProgress.toFixed(2)} kept · ${await text(hunter.page, "#round-status")}`);
 const zone = sites.escapes[0]!.zone;
 const zoneMid = { x: (zone.minX + zone.maxX) / 2, y: 0.8, z: (zone.minZ + zone.maxZ) / 2 };
 await teleport(victim.page, zoneMid.x - 7, 0, zoneMid.z + 2);
@@ -305,12 +327,20 @@ const vd = await snap(victim.page);
 const downBanner = await text(victim.page, "#match-banner");
 check("three hits down the survivor: the copy stays, frozen; downed banner", isDown && vd.local!.prop === drum.id && /You are down/.test(downBanner), downBanner);
 await victim.page.screenshot({ path: `${OUT}/09-survivor-downed.png` });
+// A bowled-over drum rolls to a stop and stands itself back up (that moves its anchor):
+// wait for it to be upright and still; input is what must not move it.
+for (let i = 0, still = 0, last = (await snap(victim.page)).local!; i < 60 && still < 3; i++) {
+  await sleep(200);
+  const now = (await snap(victim.page)).local!;
+  still = Math.hypot(now.x - last.x, now.z - last.z) < 0.005 && (now as { pose?: number }).pose === 0 ? still + 1 : 0;
+  last = now;
+}
 const before = (await snap(victim.page)).local!;
 await victim.page.keyboard.down("KeyW");
 await sleep(500);
 await victim.page.keyboard.up("KeyW");
 const after = (await snap(victim.page)).local!;
-check("a downed survivor can't move", Math.hypot(after.x - before.x, after.z - before.z) < 0.05);
+check("a downed survivor can't move", Math.hypot(after.x - before.x, after.z - before.z) < 0.05, `${Math.hypot(after.x - before.x, after.z - before.z).toFixed(3)} m`);
 const hdown = await snap(hunter.page);
 const hcopies = (await hunter.page.evaluate(() => (window as any).__niddy.props().copies)) as Array<{ key: string; type: string }>;
 check("the hunter still sees the downed copy, only as an anonymous drum (no label, no marker, no player link)", hcopies.some((c) => c.key.startsWith("entity:") && c.type === "drum") && !hcopies.some((c) => c.key === vs.sessionId) && hdown.crosshair.state === "none");
@@ -324,9 +354,18 @@ await hunter.page.keyboard.down("KeyE");
 await sleep(900);
 const capText = await text(hunter.page, "#action-text");
 await hunter.page.screenshot({ path: `${OUT}/10-hunter-capturing.png` });
-const caught = await waitFor(async () => (await snap(victim.page)).me!.status === "captured", (T.captureTicks / 60) * 1000 + 3000);
+const carried = await waitFor(async () => (await snap(victim.page)).me!.status === "carried", (T.captureTicks / 60) * 1000 + 3000);
 await hunter.page.keyboard.up("KeyE");
-check("the hunter's capture bar fills while holding E", /Capturing/.test(capText), capText);
+check("the hunter's pick-up bar fills while holding E", /Picking up/.test(capText), capText);
+await sleep(400);
+const carryBanner = await text(victim.page, "#match-banner");
+check("picked up: the survivor is carried on the hunter's shoulder", carried && /carrying you/i.test(carryBanner), carryBanner);
+// Carry them to the barn cage's lock and hold E to lock them in.
+await teleport(hunter.page, ...(sites.prisons[0]!.lock.stand as [number, number, number]));
+await sleep(700);
+await hunter.page.keyboard.down("KeyE");
+const caught = await waitFor(async () => (await snap(victim.page)).me!.status === "captured", (T.imprisonTicks / 60) * 1000 + 3000);
+await hunter.page.keyboard.up("KeyE");
 await sleep(800);
 const vc = await snap(victim.page);
 const area = (prisonAt(vc.local!.x, vc.local!.z) ?? { site: sites.prisons[0]! }).site.area;

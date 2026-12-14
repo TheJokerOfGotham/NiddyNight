@@ -91,15 +91,16 @@ export class PlayerBodies {
     // The skill cooldown survives a form change (transforming must not reset it); a skill in progress ends.
     body.state.skillCd = skillCd;
     body.state.skillTicks = 0;
+    // A new form starts in its own pose (a human is never lying; a new copy stands upright).
+    if (body.state.pose !== 0 && !(form.params.pose && state.pose)) body.state.pose = body.state.poseTicks = 0;
     body.collider.setTranslation({ x: state.x, y: state.y, z: state.z });
   }
 
   step(id: string, input: MoveInput, dt: number): MoveState | undefined {
     const body = this.bodies.get(id);
     if (!body) return undefined;
-    // A copy starts inside the original it copies, and may always pass through it.
-    const original = body.form.prop >= 0 ? this.props.collider(body.form.prop) : undefined;
-    stepMovement(this.phys, body.collider, body.state, input, dt, body.form.params, original);
+    // A copy appears beside its original (PropSystem), and the original is as solid to it as to anyone.
+    stepMovement(this.phys, body.collider, body.state, input, dt, body.form.params);
     return body.state;
   }
 
@@ -113,6 +114,7 @@ export class PlayerBodies {
     s.z = Math.fround(feet[2]);
     s.vx = s.vy = s.vz = 0;
     s.tiltX = s.tiltZ = s.tiltVX = s.tiltVZ = 0;
+    s.pose = s.poseTicks = 0;
     s.heading = Math.fround(heading);
     s.grounded = false;
     body.collider.setTranslation({ x: s.x, y: s.y, z: s.z });

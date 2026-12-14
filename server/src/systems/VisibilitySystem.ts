@@ -1,6 +1,6 @@
 import RAPIER from "@dimforge/rapier3d-compat";
 import type { StateView } from "@colyseus/schema";
-import { NO_PROP, type MatchPhase } from "@niddynight/shared";
+import { NO_PROP, type MatchPhase, eyePoint } from "@niddynight/shared";
 import type { Body, PlayerBodies } from "../physics/PlayerBodies.js";
 import type { PlayerRecord } from "../rooms/PlayerRecord.js";
 
@@ -180,7 +180,7 @@ export class VisibilitySystem {
     const c = this.eyeCache.get(id);
     if (c && c.tick === tick) return c.eyes;
     const o = obs.state;
-    const eye = { x: o.x, y: o.y + obs.form.centerToEye, z: o.z };
+    const eye = eyePoint(obs.form, o);
     const eyes = [eye];
     const world = this.bodies.phys.world;
     for (const [ax, az] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {

@@ -31,6 +31,8 @@
           <button id="join-btn">Join</button>
         </div>
 
+        <button id="htp-title" class="htp-btn" type="button">How to Play</button>
+
         <p id="lobby-error" class="error" role="alert"></p>
         <p id="lobby-status" class="status"></p>
         <p class="server-line"><span id="server-dot" class="dot-status"></span><span id="server-status">Checking the server…</span></p>
@@ -54,10 +56,23 @@
       <div id="lobby-panel" class="panel lobby-panel" hidden>
         <div class="lp-code"><span class="muted">Room code</span><strong id="lp-code">-----</strong><button id="lp-copy" class="small">Copy invite link</button></div>
         <ul id="lp-roster"></ul>
+        <p id="lp-status" class="lp-status"></p>
         <div id="lp-countdown" hidden></div>
-        <button id="lp-ready" class="primary">Ready</button>
-        <p class="muted lp-hint">Press <b>Enter</b> to toggle ready. Warm up meanwhile: walk around, try becoming props. The match starts when 4+ players are ready.</p>
+        <div class="lp-actions">
+          <button id="lp-ready" class="primary">Ready</button>
+          <button id="lp-mic" class="small mic-btn" title="Mute / unmute your microphone (T)">Mic</button>
+          <button id="htp-lobby" class="small htp-btn" type="button" title="Survivor and Hunter tutorials">How to Play</button>
+        </div>
+        <p class="muted lp-hint">Press <b>Enter</b> when ready. Warm up meanwhile: walk around, try becoming props. To change role: <b>Esc</b> → Back to lineup. Voice chat is on for everyone here (<b>T</b> mutes your mic).</p>
       </div>
+      <!-- Voice chat in a match: the mode, your mic, who you can hear -->
+      <div id="voice-hud" hidden>
+        <div class="vh-row"><span id="voice-mode" class="vh-mode"></span><button id="voice-global" class="small" title="Toggle Global Voice for everyone (V)">Global: off</button></div>
+        <div class="vh-row"><button id="voice-mic" class="small mic-btn" title="Mute / unmute your microphone (T)">Mic</button><span class="muted vh-keys">T mic · V global</span></div>
+        <ul id="voice-peers"></ul>
+      </div>
+      <!-- Hunter proximity: darkens the screen edges for a survivor as the hunter gets close -->
+      <div id="dread"></div>
       <div id="vignette"></div>
       <div id="role-badge" hidden></div>
       <div id="match-banner" hidden></div>
@@ -86,10 +101,46 @@
       <div id="cooldown" hidden></div>
       <div id="crosshair"></div>
       <div id="health" hidden><div id="health-fill"></div><span id="health-text"></span></div>
+      <div id="prop-health" hidden><div id="prop-health-fill"></div><span id="prop-health-text"></span></div>
       <div id="notice" hidden></div>
       <div id="prompt" hidden></div>
       <div id="debug-overlay" hidden></div>
     </section>
+
+    <!-- Pre-match character lineup: everyone in the room on a night stage; pick a role, then enter the farm -->
+    <section id="lineup" hidden>
+      <div id="ln-tags"></div>
+      <header class="ln-top">
+        <div class="ln-brand">NiddyNight</div>
+        <div class="ln-code"><span class="muted">Room code</span><strong id="ln-code">-----</strong><button id="ln-copy" class="small">Copy invite link</button></div>
+      </header>
+      <div class="panel ln-panel">
+        <h2 class="ln-heading">Choose your role</h2>
+        <div class="lp-roles" role="group" aria-label="Choose your role">
+          <button id="lp-pick-survivor" class="role-card survivor" data-role="survivor" aria-pressed="false">
+            <span class="rc-title">Survivor</span><span class="rc-sub">Hide as props · repair machines · escape</span><span class="rc-meta" id="lp-survivor-meta"></span>
+          </button>
+          <button id="lp-pick-hunter" class="role-card hunter" data-role="hunter" aria-pressed="false">
+            <span class="rc-title">Hunter</span><span class="rc-sub">One per match · find and capture</span><span class="rc-meta" id="lp-hunter-meta">Free</span>
+          </button>
+        </div>
+        <p id="ln-status" class="lp-status"></p>
+        <div class="ln-actions">
+          <button id="ln-enter" class="primary" disabled>Pick a role first</button>
+          <button id="ln-mic" class="small mic-btn" title="Mute / unmute your microphone (T)">Mic</button>
+          <button id="htp-lineup" class="small htp-btn" type="button" title="Survivor and Hunter tutorials">How to Play</button>
+          <button id="ln-leave" class="small danger">Leave</button>
+        </div>
+        <p class="muted ln-hint"><b>1</b> Survivor · <b>2</b> Hunter · <b>Enter</b> go to the farm · <b>T</b> mic. Everyone in the room hears everyone here. Warm up on the farm and press <b>Enter</b> when you're ready.</p>
+      </div>
+    </section>
+    <div id="fade" aria-hidden="true"></div>
+
+    <!-- Spectating survivors: pick who to watch (outside #hud so it stays clickable over the pause menu) -->
+    <nav id="spectate-bar" aria-label="Spectate a survivor" hidden>
+      <span class="sb-title">Watching</span>
+      <ul id="spectate-list"></ul>
+    </nav>
 
     <!-- Shown while the pointer is not locked -->
     <section id="pause" class="overlay" hidden>
@@ -104,10 +155,12 @@
           <table class="controls">
             <tr><td>W A S D · Mouse</td><td>Move · look</td></tr>
             <tr><td>Space · Shift</td><td>Jump · sprint (normal form)</td></tr>
-            <tr><td>Enter</td><td>Ready / not ready (lobby)</td></tr>
+            <tr><td>Enter</td><td>Lineup: go to the farm · farm warm-up: ready / not ready</td></tr>
+            <tr><td>1 · 2</td><td>Lineup: pick Survivor · Hunter</td></tr>
+            <tr><td>T · V</td><td>Mute your microphone · Global Voice on/off (in a match)</td></tr>
             <tr><td>Left click</td><td>Survivor: become the prop under the crosshair<br>Hunter: swing</td></tr>
             <tr><td>R</td><td>Return to normal form</td></tr>
-            <tr><td>E (hold)</td><td>Survivor: work on an objective, rescue at the cage lock<br>Hunter: capture a downed survivor</td></tr>
+            <tr><td>E (hold)</td><td>Survivor: repair a machine, open a powered gate at its switch, rescue at a prison lock<br>Hunter: pick up a downed survivor, then lock them up at a prison lock</td></tr>
             <tr><td>E (press)</td><td>Doors, light switches · survivor: rig a distraction</td></tr>
             <tr><td>Q · F</td><td>Hunter: Prop Scan · Ground Slam<br>Survivor (disguised): decoy · burst</td></tr>
             <tr><td>M · Esc · F3</td><td>Mute · release mouse · network stats</td></tr>
@@ -117,6 +170,7 @@
           <div class="volume-row"><label for="volume">Master</label><input id="volume" type="range" min="0" max="100" step="5" /><button id="mute-btn" class="small">Mute</button></div>
           <div class="volume-row"><label for="vol-ambient">Ambience</label><input id="vol-ambient" type="range" min="0" max="100" step="5" /></div>
           <div class="volume-row"><label for="vol-effects">Effects</label><input id="vol-effects" type="range" min="0" max="100" step="5" /></div>
+          <div class="volume-row"><label for="vol-voice">Voice chat</label><input id="vol-voice" type="range" min="0" max="100" step="5" value="100" /></div>
           <p class="muted">Settings are remembered on this computer.</p>
         </div>
         <div class="tab-page" data-page="graphics" hidden>
@@ -125,6 +179,8 @@
         </div>
         <p class="muted conn-line"><span id="pause-dot" class="dot-status ok"></span><span id="pause-conn">Connected</span></p>
         <button id="resume-btn" class="primary">Play</button>
+        <button id="lineup-btn" type="button" hidden>Back to lineup (change role)</button>
+        <button id="htp-pause" class="htp-btn" type="button">How to Play</button>
         <button id="leave-btn" class="danger">Leave room</button>
       </div>
     </section>
@@ -134,6 +190,37 @@
     <!-- Connection lost: the client reconnects by itself within the grace period -->
     <section id="reconnect" class="overlay" hidden>
       <div class="panel reconnect-panel"><div class="spinner" aria-hidden="true"></div><h2>Connection lost</h2><p class="muted" id="reconnect-text">Reconnecting… your place is held for a few seconds.</p></div>
+    </section>
+
+    <!-- How to Play: optional per-role slideshow (client/src/ui/Tutorial.ts, slides in tutorialSlides.ts) -->
+    <section id="tutorial" class="overlay" role="dialog" aria-modal="true" aria-labelledby="tut-heading" hidden>
+      <div class="panel tut-panel">
+        <header class="tut-head">
+          <h2>How to Play</h2>
+          <div class="tut-tabs" role="tablist" aria-label="Role">
+            <button class="tut-tab" type="button" role="tab" data-role="survivor">Survivor<span class="tut-check" aria-label="completed">✓</span></button>
+            <button class="tut-tab" type="button" role="tab" data-role="hunter">Hunter<span class="tut-check" aria-label="completed">✓</span></button>
+          </div>
+          <button id="tut-close" class="tut-close" type="button" aria-label="Exit the tutorial" title="Exit (Esc)">✕</button>
+        </header>
+        <figure id="tut-stage" class="tut-stage">
+          <img id="tut-img" alt="" decoding="async" width="960" height="540" />
+          <svg id="tut-marks" viewBox="0 0 960 540" aria-hidden="true"></svg>
+          <div id="tut-labels" aria-hidden="true"></div>
+        </figure>
+        <div class="tut-body" aria-live="polite">
+          <span id="tut-step" class="tut-step"></span>
+          <h3 id="tut-heading"></h3>
+          <ul id="tut-lines"></ul>
+        </div>
+        <footer class="tut-foot">
+          <button id="tut-prev" type="button">← Previous</button>
+          <ol id="tut-dots" aria-label="Slides"></ol>
+          <button id="tut-skip" type="button" title="Skip this tutorial">Skip</button>
+          <button id="tut-next" class="primary" type="button">Next →</button>
+        </footer>
+        <p class="tut-keys muted">← → or A D to move · Enter next · Esc to exit</p>
+      </div>
     </section>
 
     <script type="module" src="/src/main.ts"></script>

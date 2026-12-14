@@ -95,11 +95,16 @@ async function down(h: NetBot, v: NetBot): Promise<void> {
     await sleep((BALANCE.melee.cooldownTicks / 60) * 1000 + 120);
   }
 }
+/** Pick a downed survivor up, carry them to the barn cage and lock them in. */
 async function capture(h: NetBot, v: NetBot): Promise<boolean> {
   await tp(h, [v.server.x, 0, v.server.z + 1.4]);
   const aim = h.aimAtPlayer(v.id);
   for (let i = 0; i < ((T.captureTicks / 60) * 30 + 15) && v.server.status === "downed"; i++) await h.tick(Button.Interact, aim.yaw, aim.pitch);
   await h.tick(0, aim.yaw);
+  if (!(await waitFor(() => v.server.status === "carried", 2000))) return false;
+  await tp(h, FARM_MAP.round.prisons[0]!.lock.stand);
+  for (let i = 0; i < ((T.imprisonTicks / 60) * 30 + 15) && v.server.status === "carried"; i++) await h.tick(Button.Interact, 0, 0);
+  await h.tick(0, 0);
   return waitFor(() => v.server.status === "captured", 2000);
 }
 const dist2 = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -172,7 +177,8 @@ try {
   S4.room.state.entities!.forEach((d, id) => { decoyId = id; decoyKeys = Object.keys((d as unknown as { toJSON(): object }).toJSON()).sort().join(); });
   const hunterHasIt = await waitFor(() => !!H.room.state.entities?.get(decoyId), 2000);
   check("decoy: appears for every client (for the hunter, as one more anonymous prop)", placed && hunterHasIt && S3.server.decoysLeft === AB.decoy.maxPerSurvivorPerRound - 1);
-  check("decoy: synced as type + pose only (no owner field)", decoyKeys === "heading,tiltX,tiltY,tiltZ,type,x,y,z".replace("tiltY,", ""), decoyKeys);
+  // flags: the prop's own visible state (a cupboard's doors), same field as every copy and original.
+  check("decoy: synced as type + pose (+ prop state flags) only (no owner field)", decoyKeys === "flags,heading,tiltX,tiltZ,type,x,y,z", decoyKeys);
   const dpos = S4.room.state.entities!.get(decoyId)!;
   check("decoy: a copy of the survivor's prop, beside them", dpos.type === "crate" && dist2(dpos, S3.server) > 1 && dist2(dpos, S3.server) < 2.6);
   await press(S3, Button.Ability1, 0);
@@ -270,7 +276,7 @@ try {
   check("leaks: the hunter never receives survivor-only events or 'hurt'", !H.events.some((x) => survivorOnly.has(x.kind)) && !hunterTypes.has("hurt"), [...hunterTypes].join(","));
   check("leaks: survivors never receive scan results or camping meters", survivors.every((s) => s.received.every((r) => r.type !== "scan" && r.type !== "camp")));
   const positional = H.received.filter((r) => r.type === "event" || r.type === "scan" || r.type === "camp").filter((r) => /"(x|y|z|pos|who)"/.test(JSON.stringify(r.msg)) && !/"who":"/.test(JSON.stringify(r.msg)));
-  const hunterWho = H.events.filter((x) => x.who && !["captured", "rescued", "eliminated", "escaped"].includes(x.kind));
+  const hunterWho = H.events.filter((x) => x.who && !["picked_up", "captured", "rescued", "eliminated", "escaped", "jump_rescue", "wriggled_free"].includes(x.kind));
   check("leaks: no message to the hunter carries a position; 'who' only on public outcomes (captured, rescued...)", positional.length === 0 && hunterWho.length === 0);
 
   // ---- The round ends with effects in flight

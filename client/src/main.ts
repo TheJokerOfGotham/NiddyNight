@@ -7,6 +7,7 @@ import { NetworkClient, describeJoinError, type GameRoom } from "./networking/Ne
 import { el } from "./ui/dom.js";
 import { Hud } from "./ui/Hud.js";
 import { Lobby } from "./ui/Lobby.js";
+import { Tutorial } from "./ui/Tutorial.js";
 import { buildEnvironment } from "./world/Environment.js";
 import { QUALITY_PRESETS, loadQuality, saveQuality, type QualityLevel } from "./core/quality.js";
 
@@ -46,8 +47,15 @@ async function main(): Promise<void> {
     onQuality: (level) => setQuality(level),
     onAmbient: (v) => session?.setAmbientVolume(v),
     onEffects: (v) => session?.setEffectsVolume(v),
+    onVoiceVolume: (v) => session?.setVoiceVolume(v),
   });
   hud.setQualityUI(env.quality.level);
+
+  // How to Play: optional, from the title screen, the lobby panel and the pause menu.
+  // In a room it opens on your role (or lobby pick); the game keeps running underneath.
+  const tutorial = new Tutorial();
+  el("htp-title").addEventListener("click", () => tutorial.open());
+  for (const id of ["htp-lobby", "htp-pause", "htp-lineup"]) el(id).addEventListener("click", () => tutorial.open(session?.tutorialRole ?? null));
 
   const enterRoom = (room: GameRoom) => {
     session?.dispose();
@@ -63,6 +71,9 @@ async function main(): Promise<void> {
       onEvent: (msg) => s.onEvent(msg),
       onScan: (msg) => s.onScan(msg),
       onSkillCheck: (msg) => s.onSkillCheck(msg),
+      onVoicePeers: (peers) => s.onVoicePeers(peers),
+      onVoiceSignal: (msg) => s.onVoiceSignal(msg),
+      onDread: (level) => s.onDread(level),
       onLeave: (consented, code) => {
         s.dispose();
         if (session === s) session = null;
@@ -136,6 +147,13 @@ async function main(): Promise<void> {
         /** Left click (transform) without pointer lock. */
         click: () => session?.debugClick(),
         ready: () => session?.debugReady(),
+        lineup: () => session?.debugLineup() ?? null,
+        enterFarm: () => session?.enterFarm(),
+        backToLineup: () => session?.backToLineup(),
+        pickRole: (role: "survivor" | "hunter") => session?.debugPickRole(role),
+        toggleMic: () => session?.debugToggleMic(),
+        toggleGlobalVoice: () => session?.debugToggleGlobalVoice(),
+        voiceStats: () => session?.debugVoiceStats() ?? Promise.resolve([]),
         /** Test-only (server TEST_HOOKS=1): teleport to a feet position. */
         teleport: (x: number, y: number, z: number) => net.send(ClientMessage.TestTeleport, [x, y, z]),
         /** Every prop instance's rendered pose, plus the batch's instance count. */
@@ -251,7 +269,9 @@ async function main(): Promise<void> {
     // The lobby backdrop has weather too (no server tick yet: a local clock).
     if (!session) env.updateWeather(now * 0.06, dt, renderer.camera.position, !!freeCam && freeCamUnderRoof);
     cpuRing[cpuN++ % cpuRing.length] = performance.now() - frameStart;
-    renderer.render();
+    // The character lineup is its own small scene, drawn instead of the farm.
+    if (session?.lineupActive) session.lineupView.render(renderer.renderer);
+    else renderer.render();
     requestAnimationFrame(loop);
   };
   requestAnimationFrame(loop);

@@ -121,7 +121,7 @@ export class LocalPlayer {
     this.pending.push({ seq, input });
     if (this.pending.length > MAX_PENDING) this.pending.shift();
     copyMoveState(this.state, this.prev);
-    stepMovement(this.phys, this.collider, this.state, input, FIXED_DT, this._form.params, this.original());
+    stepMovement(this.phys, this.collider, this.state, input, FIXED_DT, this._form.params);
     return seq;
   }
 
@@ -166,8 +166,9 @@ export class LocalPlayer {
     this.state.skillCd = server.skillCd;
     this.state.skillTicks = server.skillTicks;
     this.state.stun = server.stun ?? 0;
-    const original = this.original();
-    for (const p of this.pending) stepMovement(this.phys, this.collider, this.state, p.input, FIXED_DT, this._form.params, original);
+    this.state.pose = server.pose ?? 0;
+    this.state.poseTicks = server.poseTicks ?? 0;
+    for (const p of this.pending) stepMovement(this.phys, this.collider, this.state, p.input, FIXED_DT, this._form.params);
 
     if (formChanged || teleported) {
       // A form change moves the player to the prop (or out of it): not a misprediction.
@@ -213,11 +214,6 @@ export class LocalPlayer {
     out.x = this.prev.x + (this.state.x - this.prev.x) * alpha + this.offset.x;
     out.y = this.prev.y + (this.state.y - this.prev.y) * alpha + this.offset.y;
     out.z = this.prev.z + (this.state.z - this.prev.z) * alpha + this.offset.z;
-  }
-
-  /** The original prop our copy may pass through (it starts inside it). */
-  private original() {
-    return this._form.prop >= 0 ? this.props.collider(this._form.prop) : undefined;
   }
 
   /** Tip (pitch/roll) to render, interpolated between the last two ticks. */

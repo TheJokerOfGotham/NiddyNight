@@ -1,8 +1,10 @@
-import { BALANCE, DEFAULT_TIMING, type MatchPhase, type Role, type RoundTiming, type SurvivorStatus } from "@niddynight/shared";
+import { BALANCE, DEFAULT_TIMING, type MatchPhase, type Role, type RolePick, type RoundTiming, type SurvivorStatus } from "@niddynight/shared";
 
 /** The fields of a player the match logic reads and writes (the room's PlayerState has them all). */
 export interface MatchPlayer {
   role: Role;
+  /** Lobby role choice ("" = not chosen yet). Exactly one player may pick "hunter". */
+  pick: RolePick;
   ready: boolean;
   alive: boolean;
   health: number;
@@ -30,8 +32,9 @@ export type MatchEvent =
  *     │                                                         ▼
  *     └── ended (results, 10 s) ◄── active (9 min: objectives, capture, rescue, escape)
  *
- * Exactly one hunter per round, chosen at random among the players who have
- * been hunter the fewest times in this room. Roles never change mid-round.
+ * Players choose their own role in the lobby (`pickRole`): survivor, or the
+ * single hunter slot. A match starts only when everyone has chosen, exactly one
+ * player chose hunter, and everyone is ready. Roles never change mid-round.
  *
  * A round ends when no survivor is left in play (all escaped, captured or
  * eliminated), when time runs out, when the hunter leaves, or when fewer than
@@ -59,7 +62,7 @@ export class MatchSystem {
   }
 
   constructor(
-    private readonly rng: () => number = Math.random,
+    _rng: () => number = Math.random, // unused since roles are picked by players; kept so callers needn't change
     readonly timing: RoundTiming = DEFAULT_TIMING,
   ) {}
 
@@ -77,8 +80,38 @@ export class MatchSystem {
   startBlocker(players: ReadonlyMap<string, MatchPlayer>): string | null {
     if (this.phase !== "lobby" && this.phase !== "countdown") return "match in progress";
     if (players.size < BALANCE.match.minPlayers) return `need at least ${BALANCE.match.minPlayers} players`;
+    let hunters = 0;
+    for (const p of players.values()) {
+      if (p.pick === "") return "not everyone has picked a role";
+      if (p.pick === "hunter") hunters++;
+    }
+    if (hunters === 0) return "nobody picked Hunter";
+    if (hunters > 1) return "more than one Hunter"; // never reached through pickRole; kept as a hard guard
     for (const p of players.values()) if (!p.ready) return "not everyone is ready";
     return null;
+  }
+
+  /** Session id of the player holding the hunter pick, or "". */
+  hunterPick(players: ReadonlyMap<string, MatchPlayer>): string {
+    for (const [id, p] of players) if (p.pick === "hunter") return id;
+    return "";
+  }
+
+  /**
+   * A player asks for a role. Server-side and sequential (the room handles one
+   * message at a time), so of two simultaneous Hunter requests the first wins
+   * and the second is told the slot is taken. Only in the lobby / countdown.
+   */
+  pickRole(players: ReadonlyMap<string, MatchPlayer>, id: string, want: Exclude<RolePick, "">): "ok" | "hunter_taken" | "role_locked" | "invalid" {
+    const p = players.get(id);
+    if (!p) return "invalid";
+    if (this.phase !== "lobby" && this.phase !== "countdown") return "role_locked";
+    if (want === "hunter") {
+      const holder = this.hunterPick(players);
+      if (holder !== "" && holder !== id) return "hunter_taken";
+    }
+    p.pick = want;
+    return "ok";
   }
 
   /** Role for someone joining now. */
@@ -89,9 +122,8 @@ export class MatchSystem {
   /**
    * Advances the match. Mutates players' role/ready/alive/health/status on
    * start and reset; the room applies spawns and forms for the returned events.
-   * `preferredHunter` (test hook) wins the draw.
    */
-  tick(tick: number, players: ReadonlyMap<string, MatchPlayer>, preferredHunter?: string): MatchEvent[] {
+  tick(tick: number, players: ReadonlyMap<string, MatchPlayer>): MatchEvent[] {
     const events: MatchEvent[] = [];
     switch (this.phase) {
       case "lobby":
@@ -107,7 +139,7 @@ export class MatchSystem {
           this.phaseEndsTick = 0;
           events.push({ kind: "countdown_cancelled" });
         } else if (tick >= this.phaseEndsTick) {
-          events.push(this.start(tick, players, preferredHunter));
+          events.push(this.start(tick, players));
         }
         break;
       case "preparation":
@@ -134,6 +166,7 @@ export class MatchSystem {
           this.winner = "";
           this.hunter = "";
           for (const p of players.values()) {
+            // Role picks carry over to the next match (anyone can change theirs); mid-round joiners still have to pick.
             p.role = "none";
             p.ready = false;
             p.alive = true;
@@ -148,22 +181,14 @@ export class MatchSystem {
     return events;
   }
 
-  /** Picks the hunter: uniformly among the players who have hunted least in this room. */
-  pickHunter(ids: string[], preferred?: string): string {
-    if (preferred && ids.includes(preferred)) return preferred;
-    const least = Math.min(...ids.map((id) => this.hunterCount.get(id) ?? 0));
-    const pool = ids.filter((id) => (this.hunterCount.get(id) ?? 0) === least);
-    return pool[Math.min(pool.length - 1, Math.floor(this.rng() * pool.length))]!;
-  }
-
   /** A player left the room for good (their hunter count is forgotten too). */
   forget(id: string): void {
     this.hunterCount.delete(id);
   }
 
-  private start(tick: number, players: ReadonlyMap<string, MatchPlayer>, preferred?: string): MatchEvent {
+  private start(tick: number, players: ReadonlyMap<string, MatchPlayer>): MatchEvent {
     const ids = [...players.keys()].sort();
-    const hunter = this.pickHunter(ids, preferred);
+    const hunter = this.hunterPick(players); // startBlocker guaranteed exactly one
     this.hunterCount.set(hunter, (this.hunterCount.get(hunter) ?? 0) + 1);
     this.hunter = hunter;
     this.phase = "preparation";
@@ -202,7 +227,7 @@ export class MatchSystem {
     if (!players.has(this.hunter)) return "hunter_left";
     const survivors = [...players.values()].filter((p) => p.role === "survivor");
     if (survivors.length === 0) return "not_enough_players";
-    const inPlay = survivors.filter((p) => p.status === "active" || p.status === "downed");
+    const inPlay = survivors.filter((p) => p.status === "active" || p.status === "downed" || p.status === "carried");
     if (inPlay.length === 0) return survivors.some((p) => p.status === "escaped") ? "escaped" : "all_captured";
     return null;
   }

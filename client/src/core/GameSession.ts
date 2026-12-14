@@ -15,6 +15,10 @@ import {
   formSpec,
   propType,
   rayUprightCylinder,
+  bodyBounds,
+  eyePoint,
+  POSE,
+  ROLLING,
   viewDirection,
   viewOrigin,
   viewRayHit,
@@ -33,8 +37,14 @@ import {
   type ScanResultMessage,
   type SkillCheckMessage,
   PLAYER_CENTER_HEIGHT,
+  carryPose,
   SLAM_SKILL,
   doorCenter,
+  dreadIntensity,
+  smoothDread,
+  vignetteOpacity,
+  voiceModeLabel,
+  type VoiceSignalIn,
 } from "@niddynight/shared";
 import type { RoundView } from "../world/RoundView.js";
 import type { EnvironmentViews } from "../world/Environment.js";
@@ -44,13 +54,17 @@ import type { LocalSource } from "../player/LocalPlayer.js";
 import type { QualitySettings } from "./quality.js";
 import { FirstPersonLook } from "../camera/FirstPersonLook.js";
 import { Effects } from "../fx/Effects.js";
+import { VoiceChat } from "../networking/VoiceChat.js";
+import { clientConfig } from "./config.js";
 import { NetworkClient } from "../networking/NetworkClient.js";
 import { ServerClock } from "../networking/ServerClock.js";
 import { KeyboardInput } from "../player/KeyboardInput.js";
 import { LocalPlayer } from "../player/LocalPlayer.js";
 import { RemotePlayer, SWING_SECONDS } from "../player/RemotePlayer.js";
-import type { CrosshairState, Hud } from "../ui/Hud.js";
+import type { CrosshairState, Hud, LobbyRow } from "../ui/Hud.js";
+import { LineupView, type LineupRow } from "../ui/LineupView.js";
 import type { PropView } from "../world/PropView.js";
+import { PropFx } from "../world/PropFx.js";
 import type { Renderer } from "./Renderer.js";
 
 /** Don't simulate more than this much catch-up after a stall (e.g. background tab). */
@@ -77,6 +91,11 @@ const NOTICE_TEXT: Record<NoticeMessage["code"], string> = {
   not_disguised: "Disguise yourself first (a decoy copies your prop)",
   decoy_limit: "No decoys left",
   decoy_spot: "No room for a decoy here",
+  disguise_broken: "Your disguise just broke — wait a moment",
+  hunter_taken: "Someone else is already the Hunter",
+  pick_role: "Pick Survivor or Hunter first",
+  role_locked: "Roles can't change during a match",
+  voice_cooldown: "Voice mode just changed — wait a moment",
 };
 
 const RESULT_TEXT: Record<string, string> = {
@@ -86,7 +105,7 @@ const RESULT_TEXT: Record<string, string> = {
   hunter_left: "The hunter left the match",
   not_enough_players: "Not enough players to continue",
 };
-const ACTION_TEXT: Record<string, string> = { objective: "Working", capture: "Capturing", rescue: "Rescuing", escape: "Escaping" };
+const ACTION_TEXT: Record<string, string> = { objective: "Working", capture: "Picking up", imprison: "Locking up", rescue: "Rescuing", gate: "Opening the gate", escape: "Escaping" };
 /** Hunter slam: skill ticks left at the moment of impact (wind-up over). */
 const SLAM_IMPACT_AT = SLAM_SKILL.ticks - (SLAM_SKILL as { windupTicks: number }).windupTicks;
 const SLAM_WINDUP = (SLAM_SKILL as { windupTicks: number }).windupTicks;
@@ -123,6 +142,8 @@ export class GameSession {
   private pingTimer: number;
   private readonly renderPos = { x: 0, y: 0, z: 0 };
   private readonly renderTilt = { x: 0, z: 0 };
+  /** Rendered position plus pose, for the pose-aware eye (camera pivot) of a fallen / rolling prop. */
+  private readonly anchor = { x: 0, y: 0, z: 0, tiltX: 0, tiltZ: 0, pose: 0 };
   private latestPing = 0;
   private fps = 0;
   private lastDebugUpdate = 0;
@@ -132,11 +153,23 @@ export class GameSession {
   /** Latest room state (match phase etc.) and our own networked player. */
   private room: NetRoomState | null = null;
   private me: Me | null = null;
+  /** Voice chat (null with ?voice=0). */
+  private readonly voice: VoiceChat | null;
+  /** Hunter proximity: the server's level as intensity 0..1, and the smoothed value the effects use. */
+  private dreadTarget = 0;
+  private dreadValue = 0;
+  private lastSocialHud = 0;
+  private lastSocialPhase = "";
   /** Originals someone is copying right now (from the bodies we receive: teammates, or everyone in the lobby). */
   private readonly occupied = new Set<number>();
 
   /** Last networked state of every original prop (pose + who is copying it). */
   private readonly propState: NetProp[] = [];
+  /** Our own copy's prop flags (a cupboard's doors), from our body. */
+  private selfFlags = 0;
+  private propTime = 0;
+  /** Prop sounds, water trails (derived from what is drawn). */
+  private readonly propFx: PropFx;
   private readonly forms = new Map<number, FormSpec>();
   private readonly liveCopies = new Set<string>();
   private readonly groundRay = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
@@ -199,12 +232,24 @@ export class GameSession {
     this.roundView = env.round;
     for (const p of FARM_MAP.props) if (!this.firstPropOfType.has(p.type)) this.firstPropOfType.set(p.type, p.id);
     this.look = new FirstPersonLook(renderer.canvas);
-    this.look.onLockChanged((locked) => this.hud.showPause(!locked));
+    this.look.onLockChanged(() => this.refreshPause());
     this.keyboard.enabled = true;
     this.effects = new Effects(renderer.scene);
+    this.propFx = new PropFx(this.propView, this.effects);
     renderer.scene.add(this.abilityFx.group);
     this.hud.setVolumeUI(this.effects.volume, this.effects.muted, this.effects.ambientVolume, this.effects.effectsVolume);
     this.hud.onReady(() => this.toggleReady());
+    this.hud.onLineup({ enter: () => this.enterFarm(), back: () => this.backToLineup() });
+    this.hud.onSpectatePick = (id) => this.spectate(id);
+    this.voice = clientConfig.voice ? new VoiceChat(net, () => this.selfId, clientConfig.iceServers) : null;
+    // Joining was a click: the microphone prompt (once) and audio playback are allowed now.
+    void this.voice?.start();
+    this.hud.onVoiceAndRoles({
+      pick: (role) => this.pickRole(role),
+      mic: () => this.toggleMic(),
+      peerMute: (id) => this.voice?.setPeerMuted(id, !this.voice.isPeerMuted(id)),
+      global: () => this.toggleGlobalVoice(),
+    });
     env.doors.resync();
     env.devices.resync();
     env.doors.onSwing = (i, open) => {
@@ -249,8 +294,115 @@ export class GameSession {
     return this.net.sessionId;
   }
 
+  /**
+   * The character lineup (lobby / countdown): a separate screen with a free
+   * cursor where the player picks a role, then enters the farm warm-up. The
+   * server's `lineup` flag is the truth; `lineupShown` follows it except while
+   * a fade we started is running. On the farm the mouse works as in a match:
+   * locked, and the menu shows whenever it's free.
+   */
+  private lineupShown = false;
+  /** The lineup's own 3D scene (rendered instead of the farm while shown). */
+  readonly lineupView = new LineupView();
+  /** A lineup ↔ farm fade we started (until the server agrees or it times out). */
+  private lineupSwitch: { to: boolean; at: number } | null = null;
+  /** Lineup only: the menu opened with Esc. */
+  private lineupMenuOpen = false;
+  private lastPauseShown: boolean | null = null;
+  private lineupAsked = false;
+
+  get lineupActive(): boolean {
+    return this.lineupShown;
+  }
+
+  private get lobbyPhase(): boolean {
+    const phase = this.room?.phase;
+    return phase === "lobby" || phase === "countdown";
+  }
+
+  /** Lineup: go to the farm (needs a role pick). Called from a click or Enter, so the mouse can be locked right away. */
+  enterFarm(): void {
+    if (!this.lineupShown || this.lineupSwitch || !this.me?.pick) {
+      if (this.lineupShown && !this.me?.pick) this.hud.flashNotice("Pick Survivor or Hunter first");
+      return;
+    }
+    this.effects.unlockAudio();
+    void this.look.requestLock();
+    this.net.send(ClientMessage.Lineup, false);
+    this.switchLineup(false);
+  }
+
+  /** Pause menu (farm, lobby / countdown): back to the lineup to change role. Clears ready. */
+  backToLineup(): void {
+    if (this.lineupShown || this.lineupSwitch || !this.lobbyPhase) return;
+    this.net.send(ClientMessage.Lineup, true);
+    this.look.releaseLock();
+    this.switchLineup(true);
+  }
+
+  private switchLineup(to: boolean): void {
+    this.lineupSwitch = { to, at: performance.now() };
+    this.hud.setFade(true);
+    window.setTimeout(() => {
+      this.lineupShown = to;
+      this.lineupMenuOpen = false;
+      this.applyLineup();
+      this.hud.setFade(false);
+    }, 350);
+  }
+
+  /** Follow the server's lineup flag (and the phase); runs every frame. */
+  private syncLineup(): void {
+    const me = this.me;
+    if (clientConfig.skipLineup || !me) return;
+    if (!this.lobbyPhase) {
+      this.lineupSwitch = null;
+      this.lineupAsked = false;
+      if (this.lineupShown) { this.lineupShown = false; this.applyLineup(); }
+      return;
+    }
+    if (this.lineupSwitch) {
+      // Ours, in flight: done once the server agrees (or give up after 2 s and follow it).
+      if (me.lineup === this.lineupSwitch.to || performance.now() - this.lineupSwitch.at > 2000) this.lineupSwitch = null;
+      return;
+    }
+    // Back in the lobby without a role (joined mid-match, say): choose one in the lineup.
+    if (!me.lineup && !me.pick && !this.lineupAsked) {
+      this.lineupAsked = true;
+      this.net.send(ClientMessage.Lineup, true);
+    }
+    if (me.lineup !== this.lineupShown) {
+      this.lineupShown = me.lineup;
+      if (this.lineupShown) this.look.releaseLock();
+      this.applyLineup();
+    }
+  }
+
+  private applyLineup(): void {
+    this.hud.setLineupMode(this.lineupShown);
+    this.keyboard.enabled = !this.lineupShown;
+    this.refreshPause();
+  }
+
+  /** Lineup: the menu only when opened with Esc. Farm and match: the menu whenever the mouse is free. */
+  private refreshPause(): void {
+    this.hud.setLineupButton(this.lobbyPhase && !this.lineupShown && !clientConfig.skipLineup);
+    const show = this.lineupShown ? this.lineupMenuOpen : !this.look.locked;
+    // Only on a change, so anything else hiding or showing the menu isn't overridden every frame.
+    if (show !== this.lastPauseShown) {
+      this.lastPauseShown = show;
+      this.hud.showPause(show);
+    }
+  }
+
+  /** Canvas click / the menu's Play: capture the mouse; in the lineup just close the menu. */
   readonly requestLock = (): void => {
     this.effects.unlockAudio();
+    if (this.lineupShown) {
+      this.lineupMenuOpen = false;
+      this.refreshPause();
+      return;
+    }
     void this.look.requestLock();
   };
 
@@ -276,6 +428,13 @@ export class GameSession {
     return this.me?.role ?? "none";
   }
 
+  /** Which How to Play tutorial fits this player now: the role in a match, else the lobby pick (null: none yet). */
+  get tutorialRole(): "survivor" | "hunter" | null {
+    const phase = this.room?.phase;
+    const r = phase === "lobby" || phase === "countdown" ? this.room?.players.get(this.selfId)?.pick : this.role;
+    return r === "survivor" || r === "hunter" ? r : null;
+  }
+
   /** Apply a decoded server state patch (this client's filtered view of the room). */
   onState(state: NetRoomState): void {
     if (this.disposed) return;
@@ -286,12 +445,13 @@ export class GameSession {
     const myBody = state.bodies?.get(this.selfId);
     const myTeam = state.teams?.get(this.selfId);
     this.me = pub ? makeMe(pub, myTeam, myBody) : null;
+    this.selfFlags = myBody?.flags ?? 0;
 
     // Props first: the prediction world must match before we replay inputs against it.
     state.props.forEach((p, id) => {
       const c = this.propState[id];
-      if (c && c.x === p.x && c.y === p.y && c.z === p.z && c.yaw === p.yaw) return;
-      this.propState[id] = { x: p.x, y: p.y, z: p.z, yaw: p.yaw };
+      if (c && c.x === p.x && c.y === p.y && c.z === p.z && c.yaw === p.yaw && c.flags === (p.flags ?? 0)) return;
+      this.propState[id] = { x: p.x, y: p.y, z: p.z, yaw: p.yaw, flags: p.flags ?? 0 };
       this.local?.syncProp(id, p);
     });
     this.local?.props.refresh();
@@ -437,7 +597,16 @@ export class GameSession {
         this.effects.swing(r.renderPos.x, r.renderPos.y + 0.7, r.renderPos.z);
       }
     }
-    if (msg.impact) this.effects.impact(msg.impact[0], msg.impact[1], msg.impact[2]);
+    if (msg.impact) {
+      const [x, y, z] = msg.impact;
+      this.effects.impact(x, y, z);
+      // Struck a prop (original or copy alike): it sounds like what it is made of and its loose parts jump.
+      const hit = this.propView.nearestAt(x, y, z, 0.6);
+      if (hit) {
+        this.effects.propImpact(x, y, z, hit.type.behaviour.material, 0.8);
+        this.propView.jolt(hit, 1);
+      }
+    }
   }
 
   /** Round events: a short line in the feed (and a sound for the big ones). */
@@ -463,8 +632,13 @@ export class GameSession {
       skill_miss: "The machine banged — the hunter heard that",
       machine_fail: hunter ? `${objectiveName} banged — someone botched a repair` : `${objectiveName} banged`,
       stunned: hunter ? "Something landed on your head — stunned!" : "The hunter is stunned!",
-      jump_rescue: `A head-jump freed ${name === "You" ? "you" : name || "someone"}!`,
-      head_bonk: hunter ? "Something bounced off your head" : "Bonk! Nothing to free — or the hunter shrugged it off",
+      jump_rescue: hunter ? `You dropped ${name || "the survivor"}!` : `A head-jump freed ${name === "You" ? "you" : name || "someone"} from the hunter's grasp!`,
+      head_bonk: hunter ? "Something bounced off your head" : "Bonk! The hunter shrugged it off",
+      picked_up: hunter ? `You picked up ${name || "a survivor"} — take them to a prison`
+        : name === "You" ? "The hunter picked you up!"
+        : `The hunter picked ${name} up — land on the hunter's head to make them drop ${name}!`,
+      wriggled_free: hunter ? `${name || "The survivor"} struggled free!` : `${name} struggled free from the hunter!`,
+      gates_powered: hunter ? "The escape gates have power — the survivors can open them" : "The escape gates have power — hold E at a gate's switch to open it",
       downed: `${name} ${name === "You" ? "are" : "is"} down!`,
       got_up: `${name} got back up`,
       captured: `${name} ${name === "You" ? "were" : "was"} captured — rescue at the ${prisonName}`,
@@ -472,8 +646,11 @@ export class GameSession {
       eliminated: `${name} ${name === "You" ? "are" : "is"} out of the round`,
       escaped: `${name} escaped!`,
       objective_done: `${objectiveName} repaired (${e.count ?? this.room?.objectivesDone ?? 0}/${BALANCE.objectives.required})`,
-      escape_open: "Both escape doors are open — get out!",
+      escape_open: `The ${e.gate !== undefined ? R.escapes[e.gate]?.name ?? "escape gate" : "escape gate"} is open${hunter ? "!" : " — get out!"}`,
       hunter_released: "The hunter is loose",
+      birds: "Birds burst out of a birdhouse",
+      cupboard: "",
+      voice_mode: e.global ? `${name || "Someone"} turned Global Voice on — everyone can hear everyone` : `${name || "Someone"} turned Global Voice off — team voice only`,
     };
     if (e.kind === "skill_ok" || e.kind === "skill_miss") {
       this.skillResult = { ok: e.kind === "skill_ok", at: performance.now() };
@@ -481,10 +658,15 @@ export class GameSession {
       this.effects.skillCheckResult(e.kind === "skill_ok");
       if (e.kind === "skill_ok") return; // no feed line for routine success
     }
-    this.hud.feed(text[e.kind]);
+    if (e.kind === "birds" && e.at) this.effects.birds(e.at[0], e.at[1], e.at[2]);
+    if (e.kind === "cupboard" && e.at) this.effects.cupboard(e.at[0], e.at[1], e.at[2], e.open === true);
+    if (text[e.kind]) this.hud.feed(text[e.kind]);
     if (e.kind === "captured" && prison) this.effects.captureClank(prison.lock.point[0], 1.2, prison.lock.point[2]);
     else if (e.kind === "rescued" && prison) this.effects.rescueUnlock(prison.lock.point[0], 1.2, prison.lock.point[2]);
-    else if (e.kind === "escape_open") for (const g of R.escapes) this.effects.gateCreak(g.lamp[0], 1.5, g.lamp[2]);
+    else if (e.kind === "escape_open" && e.gate !== undefined && R.escapes[e.gate]) {
+      const g = R.escapes[e.gate]!;
+      this.effects.gateCreak(g.lamp[0], 1.5, g.lamp[2]);
+    }
     else if (e.kind === "escaped" && e.gate !== undefined && R.escapes[e.gate]) {
       const g = R.escapes[e.gate]!;
       this.effects.escapeWhoosh(g.lamp[0], 1.2, g.lamp[2]);
@@ -499,23 +681,21 @@ export class GameSession {
       this.stunUntil = performance.now() + BALANCE.headJump.stunTicks * (1000 / 60);
       this.stunned = e.who ?? "";
     }
-    if (e.kind === "jump_rescue") {
-      this.effects.chime(true);
-      if (prison) this.effects.rescueUnlock(prison.lock.point[0], 1.2, prison.lock.point[2]);
-    }
+    if (e.kind === "jump_rescue" || e.kind === "wriggled_free") this.effects.chime(!hunter);
     if (e.kind === "scanned" && e.detected) this.effects.chime(false);
     if (e.kind === "decoy_found" && hunter) {
       const c = this.renderer.camera.position;
       this.effects.decoyCrumble(c.x, c.y - 1, c.z);
     }
-    if (e.kind === "objective_done" || e.kind === "escape_open" || e.kind === "rescued" || e.kind === "escaped") this.effects.chime(true);
-    else if (e.kind === "downed" || e.kind === "captured" || e.kind === "hunter_released") this.effects.chime(false);
+    if (e.kind === "objective_done" || e.kind === "escape_open" || e.kind === "gates_powered" || e.kind === "rescued" || e.kind === "escaped") this.effects.chime(true);
+    else if (e.kind === "downed" || e.kind === "picked_up" || e.kind === "captured" || e.kind === "hunter_released") this.effects.chime(false);
   }
 
   /** We were hit (sent only to the survivor who was struck). */
-  onHurt(_msg: HurtMessage): void {
+  onHurt(msg: HurtMessage): void {
     this.hud.flashDamage();
     this.effects.hurt();
+    if (msg.disguiseBroken) this.hud.flashNotice("Your disguise broke!");
   }
 
   onDrop(): void {
@@ -526,10 +706,55 @@ export class GameSession {
     this.hud.showReconnect(false);
     this.hud.flashNotice("Reconnected");
     this.clock.reset();
+    // Voice connections are rebuilt from the list the server re-sends; the proximity level too.
+    this.voice?.reconnected();
+    this.voice?.announce();
+    this.dreadTarget = 0;
+  }
+
+  /** The server's list of who we may talk to (changes with the phase, roles and Global Voice). */
+  onVoicePeers(peers: string[]): void {
+    this.voice?.setPeers(peers);
+  }
+
+  onVoiceSignal(msg: VoiceSignalIn): void {
+    this.voice?.onSignal(msg);
+  }
+
+  /** Hunter proximity level (only survivors get these, only when it changes). */
+  onDread(level: number): void {
+    this.dreadTarget = dreadIntensity(level);
+  }
+
+  private pickRole(role: "survivor" | "hunter"): void {
+    const phase = this.room?.phase;
+    if (phase !== "lobby" && phase !== "countdown") return;
+    this.net.send(ClientMessage.PickRole, role);
+  }
+
+  private toggleMic(): void {
+    if (!this.voice) { this.hud.flashNotice("Voice chat is off"); return; }
+    if (this.voice.mic === "blocked") { this.hud.flashNotice("No microphone — check the browser's permission"); return; }
+    const muted = this.voice.toggleMute();
+    this.hud.flashNotice(muted ? "Microphone muted (T)" : "Microphone on");
+  }
+
+  private toggleGlobalVoice(): void {
+    const room = this.room;
+    if (!room) return;
+    if (room.phase !== "preparation" && room.phase !== "active") { this.hud.flashNotice("Everyone hears everyone in the lobby"); return; }
+    this.net.send(ClientMessage.VoiceMode, !room.voiceGlobal);
+  }
+
+  setVoiceVolume(v: number): void {
+    this.voice?.setVolume(v);
   }
 
   /** Called every animation frame. */
   frame(now: number, frameDt: number): void {
+    this.syncLineup();
+    this.refreshPause();
+    if (this.lineupShown && this.room) this.lineupView.update(this.lineupRows(this.room), this.selfId, frameDt);
     if (!this.local) return;
     this.lastFrameTime = now;
     this.fps += (1 / Math.max(frameDt, 1e-3) - this.fps) * 0.05;
@@ -538,7 +763,7 @@ export class GameSession {
     this.accumulator = Math.min(this.accumulator + frameDt, MAX_FRAME_DT);
     while (this.accumulator >= FIXED_DT) {
       this.accumulator -= FIXED_DT;
-      if (this.inPlay) this.tick(this.local);
+      if (this.inPlay && this.status !== "carried") this.tick(this.local);
     }
 
     const alpha = this.accumulator / FIXED_DT;
@@ -546,11 +771,16 @@ export class GameSession {
     local.renderPosition(alpha, frameDt, this.renderPos);
     local.renderTilt(alpha, this.renderTilt);
     const renderTime = this.clock.renderTime(now);
-    for (const remote of this.remotes.values()) remote.update(renderTime, frameDt);
+    for (const remote of this.remotes.values()) {
+      // Standing still on a bench seat: sit down (pose only, derived on every client).
+      remote.seated = remote.inPlay && remote.renderProp === NO_PROP && this.propView.seatAt(remote.renderPos.x, remote.renderPos.y - 0.9, remote.renderPos.z);
+      remote.update(renderTime, frameDt);
+    }
     for (const track of this.entityTracks.values()) track.update(renderTime, frameDt);
+    if (this.status === "carried") this.holdOnHunter();
 
     this.updateCamera(frameDt);
-    this.updateProps(alpha);
+    this.updateProps(alpha, frameDt);
     this.updateRoundWorld(now, frameDt);
     this.updateChaosWorld(now, frameDt);
     this.updateWeather(now, frameDt);
@@ -558,7 +788,9 @@ export class GameSession {
     this.effects.setListener(this.renderer.camera.position, this.look.yaw);
     this.updateFootsteps();
     this.effects.update(frameDt);
-    if (this.inPlay) this.updateCrosshair();
+    this.voice?.update(frameDt);
+    this.updateDread(frameDt);
+    if (this.inPlay && this.status !== "carried") this.updateCrosshair();
     else this.hud.setCrosshair("none");
     this.updateHud(now);
 
@@ -581,6 +813,34 @@ export class GameSession {
     }
   }
 
+  /** Heading the hunter carrying us is drawn with (null when not carried). */
+  private carriedHeading: number | null = null;
+
+  /**
+   * Carried: we don't predict; our body is drawn on the hunter's shoulder as we
+   * see the hunter (interpolated), with the same shared carryPose the server
+   * uses, so the two never drift apart on screen.
+   */
+  private holdOnHunter(): void {
+    const local = this.local;
+    let hunter: RemotePlayer | null = null;
+    for (const r of this.remotes.values()) if (r.role === "hunter") hunter = r;
+    if (!local || !hunter) { this.carriedHeading = null; return; }
+    const p = hunter.renderPos;
+    carryPose({ x: p.x, y: p.y, z: p.z, heading: hunter.renderHeading }, local.form.centerToBase, local.form.shape.radius, this.renderPos);
+    this.renderTilt.x = this.renderTilt.z = 0;
+    this.carriedHeading = hunter.renderHeading;
+  }
+
+  /** Where the local body is drawn, with its pose (see eyePoint). */
+  private viewAnchor(): { x: number; y: number; z: number; tiltX: number; tiltZ: number; pose: number } {
+    const a = this.anchor;
+    a.x = this.renderPos.x; a.y = this.renderPos.y; a.z = this.renderPos.z;
+    a.tiltX = this.renderTilt.x; a.tiltZ = this.renderTilt.z;
+    a.pose = this.local?.state.pose ?? 0;
+    return a;
+  }
+
   /**
    * Human/hunter: first person at head height. Prop copy: third person,
    * orbiting above and behind the prop (shared viewOrigin()); it snaps in front
@@ -597,7 +857,7 @@ export class GameSession {
       this.spectateCamera();
     } else {
       const form = this.local!.form;
-      const view = viewOrigin(this.local!.phys, form, this.renderPos, yaw, pitch);
+      const view = viewOrigin(this.local!.phys, form, this.viewAnchor(), yaw, pitch);
       if (form.cameraDistance > 0) {
         if (view.distance < this.camDistance) this.camDistance = view.distance;
         else this.camDistance += (view.distance - this.camDistance) * Math.min(1, dt * CAMERA_EASE_OUT);
@@ -642,11 +902,41 @@ export class GameSession {
     this.eye.set(pivot.x - d.x * dist, pivot.y - d.y * dist, pivot.z - d.z * dist);
   }
 
-  private spectateTarget(): RemotePlayer | null {
-    // Mid-round spectators watch the hunter (they receive what the hunter sees); survivors who are out
-    // watch their teammates (and the hunter when a teammate can see them).
+  /**
+   * A survivor who is out of the round (escaped or eliminated) while it goes on:
+   * they watch their teammates still in play and pick one from the spectate bar.
+   */
+  private get survivorSpectating(): boolean {
+    const phase = this.room?.phase;
+    return this.role === "survivor" && (phase === "preparation" || phase === "active") && !this.inPlay && this.status !== "captured" && this.status !== "downed";
+  }
+
+  /** Teammates a survivor who is out can watch: survivors still in play (not caged), in a stable order. */
+  private spectateCandidates(): RemotePlayer[] {
+    return [...this.remotes.values()]
+      .filter((r) => r.role === "survivor" && r.inPlay && r.status !== "captured")
+      .sort((a, b) => (a.sessionId < b.sessionId ? -1 : a.sessionId > b.sessionId ? 1 : 0));
+  }
+
+  /** Who the spectator camera can follow, in the order the bar and click-to-switch use. */
+  private spectatePool(): RemotePlayer[] {
+    // Survivors who are out watch their teammates; with none left in play (only while the round wraps
+    // up), or for mid-round spectators (who receive what the hunter sees), the hunter.
+    if (this.survivorSpectating) {
+      const team = this.spectateCandidates();
+      if (team.length > 0) return team;
+    }
     const roles = this.role === "spectator" ? ["hunter"] : ["survivor", "hunter"];
-    const alive = [...this.remotes.values()].filter((r) => r.inPlay && r.status !== "captured" && roles.includes(r.role));
+    return [...this.remotes.values()].filter((r) => r.inPlay && r.status !== "captured" && roles.includes(r.role));
+  }
+
+  /** Watch a given player (spectate bar, number keys), if they can be watched. */
+  private spectate(id: string): void {
+    if (this.spectatePool().some((r) => r.sessionId === id)) this.spectating = id;
+  }
+
+  private spectateTarget(): RemotePlayer | null {
+    const alive = this.spectatePool();
     if (alive.length === 0) return null;
     const cur = alive.find((r) => r.sessionId === this.spectating);
     if (cur) return cur;
@@ -698,18 +988,18 @@ export class GameSession {
    * (predicted for us, interpolated for others) and tipped by its
    * pitch/roll. A copy whose player switched, returned or was eliminated is removed.
    */
-  private updateProps(alpha: number): void {
+  private updateProps(alpha: number, frameDt: number): void {
     const local = this.local!;
     for (let id = 0; id < this.propState.length; id++) {
       const p = this.propState[id];
-      if (p) this.propView.setPose(id, p.x, p.y, p.z, p.yaw);
+      if (p) this.propView.setPose(id, p.x, p.y, p.z, p.yaw, p.flags);
     }
     const live = this.liveCopies;
     live.clear();
     if (local.form.type && this.inPlay) {
       const tilted = this.renderTilt.x !== 0 || this.renderTilt.z !== 0;
       const base = tilted ? this.renderPos.y + local.form.centerToBase : this.settleOnGround(this.renderPos.x, this.renderPos.y + local.form.centerToBase, this.renderPos.z, local.form.prop);
-      this.propView.setCopy(this.selfId, local.form.type.id, this.renderPos.x, base, this.renderPos.z, local.renderHeading(alpha), this.renderTilt.x, this.renderTilt.z);
+      this.propView.setCopy(this.selfId, local.form.type.id, this.renderPos.x, base, this.renderPos.z, this.status === "carried" && this.carriedHeading !== null ? this.carriedHeading : local.renderHeading(alpha), this.renderTilt.x, this.renderTilt.z, this.selfFlags);
       live.add(this.selfId);
     }
     for (const [id, r] of this.remotes) {
@@ -717,7 +1007,7 @@ export class GameSession {
       const f = this.formOf(r.renderProp);
       const tilted = r.renderTiltX !== 0 || r.renderTiltZ !== 0;
       const base = tilted ? r.renderPos.y + f.centerToBase : this.settleOnGround(r.renderPos.x, r.renderPos.y + f.centerToBase, r.renderPos.z, r.renderProp);
-      this.propView.setCopy(id, f.type!.id, r.renderPos.x, base, r.renderPos.z, r.renderHeading, r.renderTiltX, r.renderTiltZ);
+      this.propView.setCopy(id, f.type!.id, r.renderPos.x, base, r.renderPos.z, r.renderHeading, r.renderTiltX, r.renderTiltZ, r.flags);
       live.add(id);
     }
     // Decoys: drawn exactly like a player's copy (same geometry, same settling on the ground).
@@ -727,13 +1017,17 @@ export class GameSession {
       const tilted = r.renderTiltX !== 0 || r.renderTiltZ !== 0;
       const base = tilted ? r.renderPos.y + f.centerToBase : this.settleOnGround(r.renderPos.x, r.renderPos.y + f.centerToBase, r.renderPos.z, r.renderProp);
       const key = `entity:${id}`;
-      this.propView.setCopy(key, f.type!.id, r.renderPos.x, base, r.renderPos.z, r.renderHeading, r.renderTiltX, r.renderTiltZ);
+      this.propView.setCopy(key, f.type!.id, r.renderPos.x, base, r.renderPos.z, r.renderHeading, r.renderTiltX, r.renderTiltZ, r.flags);
       live.add(key);
     }
     this.propView.pruneCopies(live);
     // Distance culling (same rule for originals, copies and decoys).
     const cam = this.renderer.camera.position;
     this.propView.updateCulling(cam.x, cam.z, this.env.quality.propDistance);
+    // Ambient and part animation (same for originals and copies), then the sounds it makes.
+    this.propTime += frameDt;
+    this.propView.animate(this.propTime, frameDt, cam.x, cam.z);
+    this.propFx.update(frameDt, cam.x, cam.y, cam.z);
     this.updateBlobShadows();
   }
 
@@ -937,6 +1231,16 @@ export class GameSession {
         best = `E  ${room.lights.at(g)?.on === false ? "Switch on" : "Switch off"}: ${sw.name.toLowerCase()}`;
       }
     });
+    if (this.role === "survivor" && room.phase === "active" && room.gatesPowered) {
+      FARM_MAP.round.escapes.forEach((e, i) => {
+        const g = room.gates.at(i);
+        const dist = Math.hypot(e.lever.stand[0] - s.x, e.lever.stand[2] - s.z);
+        if (g && !g.done && dist <= BALANCE.gate.range && dist < bestD) {
+          bestD = dist;
+          best = `Hold E  Open the ${e.name} (${Math.round(g.progress * 100)}%, ${Math.ceil((1 - g.progress) * BALANCE.gate.workTicks / 60)} s left)`;
+        }
+      });
+    }
     if (this.role === "survivor" && room.phase === "active") {
       FARM_MAP.interactives.devices.forEach((dv) => {
         const dist = Math.hypot(dv.stand[0] - s.x, dv.stand[2] - s.z);
@@ -957,7 +1261,9 @@ export class GameSession {
     room.objectives.forEach((o, i) => { objectives[i] = o; });
     const counts: number[] = [];
     room.prisons.forEach((p, i) => { counts[i] = p.count; });
-    this.roundView.update(objectives, counts, room.escapeOpen, now / 1000, dt);
+    const gates: Array<{ progress: number; done: boolean; busy: boolean } | undefined> = [];
+    room.gates.forEach((g, i) => { gates[i] = g; });
+    this.roundView.update(objectives, counts, gates, room.gatesPowered, now / 1000, dt);
     if (now - this.workSparkAt > 450) {
       this.workSparkAt = now;
       objectives.forEach((o, i) => {
@@ -1037,7 +1343,7 @@ export class GameSession {
     let prop = NO_PROP;
     if (canTransform) {
       const cam = this.renderer.camera.position;
-      const eye = { x: this.renderPos.x, y: this.renderPos.y + local.form.centerToEye, z: this.renderPos.z };
+      const eye = eyePoint(local.form, this.viewAnchor());
       const { yaw, pitch } = this.look;
       const range = PROP_RULES.transformRange;
       const reach = range + Math.hypot(cam.x - eye.x, cam.y - eye.y, cam.z - eye.z) + 1;
@@ -1052,7 +1358,9 @@ export class GameSession {
       for (const r of [...this.remotes.values(), ...this.entityTracks.values()]) {
         if (r.renderProp === NO_PROP || !r.inPlay) continue;
         const f = this.formOf(r.renderProp);
-        const c = f.type!.collision;
+        // Pose-aware like the server's swing: a copy lying on its side is longer and lower.
+        const lying = Math.hypot(r.renderTiltX, r.renderTiltZ) > ROLLING.lieRampFrom;
+        const c = bodyBounds(f, { pose: lying ? POSE.lying : POSE.upright });
         const d = rayUprightCylinder(cam, dir, r.renderPos.x, r.renderPos.y + f.centerToBase, r.renderPos.z, c.radius, c.height);
         if (d !== null && d <= nearest && fromEye({ x: cam.x + dir.x * d, y: cam.y + dir.y * d, z: cam.z + dir.z * d }) <= range) {
           nearest = d;
@@ -1089,7 +1397,7 @@ export class GameSession {
       // Exact status for ourselves and teammates; the hunter only gets the coarse public one.
       const st = room.teams?.get(id)?.status ?? coarseStatus(p);
       if (st === "active") active++;
-      else if (st === "downed") down++;
+      else if (st === "downed" || st === "carried") down++;
       else if (st === "captured" || st === "eliminated") caged++;
       else if (st === "escaped") escaped++;
     });
@@ -1097,19 +1405,32 @@ export class GameSession {
     if (room.phase === "lobby" || room.phase === "countdown") {
       banner = room.phase === "countdown"
         ? `Match starts in <strong>${secondsTo(room.phaseEndsTick)}</strong>`
-        : `${me.ready ? "Ready" : "Press <strong>Enter</strong> when ready"} · ${ready}/${n} ready` +
+        : `${me.ready ? "Ready" : me.pick === "" ? "Pick <strong>Survivor</strong> or <strong>Hunter</strong>, then press <strong>Enter</strong>" : "Press <strong>Enter</strong> when ready"} · ${ready}/${n} ready` +
           (n < BALANCE.match.minPlayers ? ` · need ${BALANCE.match.minPlayers} players` : "");
     } else if (room.phase === "preparation" && role === "survivor") {
       banner = `Hide! The hunter is released in <strong>${secondsTo(room.phaseEndsTick)}</strong>`;
     } else if (inRound && status === "downed") {
       banner = "You are down — wait for help or get up in a moment";
+    } else if (inRound && status === "carried") {
+      banner = "The hunter is carrying you to a prison — a teammate landing on the hunter's head makes them drop you";
     } else if (inRound && status === "captured") {
-      banner = "You were captured — a teammate can rescue you at the cage lock";
+      banner = "You were captured — a teammate can rescue you at the prison lock";
     } else if (inRound && !me.alive) {
       const watched = this.spectateTarget();
       const name = watched ? escapeHtml(this.nameOf(watched.sessionId)) : "";
       const why = role === "spectator" ? "Match in progress" : status === "escaped" ? "You escaped!" : "You are out of this round";
-      banner = `${why}${name ? ` · watching <strong>${name}</strong> · click to switch` : ""}`;
+      banner = `${why}${name ? ` · watching <strong>${name}</strong> · click${this.survivorSpectating ? " or 1–9" : ""} to switch` : ""}`;
+    }
+    // Spectate bar: the teammates still in play, for a survivor who is out.
+    if (this.survivorSpectating) {
+      const team = this.spectateCandidates();
+      this.spectateTarget(); // keeps the selection valid
+      this.hud.setSpectate(team.length > 0 ? team.map((r) => ({
+        id: r.sessionId, name: this.nameOf(r.sessionId) || "Survivor", color: room.players.get(r.sessionId)?.colorIndex ?? 0,
+        status: r.status === "downed" ? "down" : r.renderProp !== NO_PROP ? "disguised" : "",
+      })) : null, this.spectating);
+    } else {
+      this.hud.setSpectate(null, "");
     }
     const badge = role === "spectator" || (inRound && !me.alive) ? "spectator" : role;
     this.hud.setMatch(badge, banner);
@@ -1117,7 +1438,10 @@ export class GameSession {
     // Timer strip: remaining round time, plus objectives and survivors.
     if (inRound) {
       const left = room.phase === "preparation" ? secondsTo(room.phaseEndsTick) : secondsTo(room.phaseEndsTick);
-      const obj = `Machines ${room.objectivesDone}/${BALANCE.objectives.required}${room.escapeOpen ? " · doors OPEN" : ""}`;
+      const open: string[] = [];
+      room.gates.forEach((g, i) => { if (g.done) open.push(FARM_MAP.round.escapes[i]?.name ?? "gate"); });
+      const gates = open.length > 0 ? ` · ${open.join(" + ")} OPEN` : room.gatesPowered ? " · gates powered" : "";
+      const obj = `Machines ${room.objectivesDone}/${BALANCE.objectives.required}${gates}`;
       // The hunter sees "in play" (active + down together): a decoy going down must not show up as a change.
       const surv = role === "hunter" ? ` · survivors ${active + down} in play, ${caged} captured, ${escaped} escaped` : "";
       this.hud.setRoundInfo(room.phase === "preparation" ? `Head start ${fmtTime(left)}` : fmtTime(left), room.phase === "active" && left <= 60, obj + surv);
@@ -1140,6 +1464,14 @@ export class GameSession {
       const o = FARM_MAP.round.objectives[bang.objective]!;
       const dx = o.stand[0] - this.renderPos.x, dz = o.stand[2] - this.renderPos.z;
       this.hud.setGuide(`${o.name} banged · ${Math.hypot(dx, dz).toFixed(0)} m`, Math.atan2(-dx, -dz) - this.look.yaw);
+    } else if (role === "hunter" && room.phase === "active" && me.carrying) {
+      const pr = this.nearestFreePrison();
+      if (pr) {
+        const dx = pr.x - this.renderPos.x, dz = pr.z - this.renderPos.z;
+        this.hud.setGuide(`Lock them in the ${pr.name} · ${Math.hypot(dx, dz).toFixed(0)} m`, Math.atan2(-dx, -dz) - this.look.yaw);
+      } else {
+        this.hud.setGuide(null);
+      }
     } else if (role === "survivor" && status === "active" && room.phase === "active") {
       const guide = this.guideTarget();
       if (guide) {
@@ -1158,6 +1490,8 @@ export class GameSession {
     this.hud.setAction(me.action ? ACTION_TEXT[me.action] ?? me.action : null, me.actionProgress);
 
     this.hud.setHealth(role === "survivor" && me.alive && status !== "captured" && room.phase !== "lobby" ? me.health : null, BALANCE.survivor.maxHealth);
+    const disguise = this.local?.form.type;
+    this.hud.setPropHealth(disguise && role === "survivor" && status === "active" && room.phase !== "lobby" && me.propHealth > 0 ? me.propHealth : null, disguise ? BALANCE.propHealth[disguise.size] : 1);
     const swingReady = Math.min(1, (now - this.lastSwingAt) / SWING_COOLDOWN_MS);
     this.hud.setCooldown(role === "hunter" && room.phase === "active" ? swingReady : null);
 
@@ -1186,22 +1520,21 @@ export class GameSession {
       this.hud.setResults(null);
     }
 
-    // In-room lobby panel (warm-up / countdown).
-    if (room.phase === "lobby" || room.phase === "countdown") {
-      const players: Array<{ id: string; name: string; color: number; ready: boolean; hunts: number; connected: boolean }> = [];
-      room.players.forEach((p, id) => players.push({ id, name: p.name, color: p.colorIndex, ready: p.ready, hunts: p.hunts ?? 0, connected: p.connected }));
-      players.sort((a, b) => a.color - b.color);
-      this.hud.setLobbyPanel({ code: this.net.roomCode, me: this.selfId, players, countdown: room.phase === "countdown" ? secondsTo(room.phaseEndsTick) : null, minPlayers: BALANCE.match.minPlayers });
-    } else {
-      this.hud.setLobbyPanel(null);
+    // In-room lobby panel (warm-up / countdown) and the in-match voice widget: 10 times a second is plenty
+    // (speaking meters update at that rate), and saves rebuilding lists every frame.
+    if (now - this.lastSocialHud >= 100 || room.phase !== this.lastSocialPhase) {
+      this.lastSocialHud = now;
+      this.lastSocialPhase = room.phase;
+      this.updateSocialHud(room, secondsTo);
     }
 
     const local = this.local!;
-    const interact = this.inPlay && status !== "downed" && me.action === "" ? this.interactPrompt() : "";
-    const prompt = !this.inPlay || status === "downed" ? ""
+    const interact = this.inPlay && status !== "downed" && status !== "carried" && me.action === "" ? this.interactPrompt() : "";
+    const prompt = !this.inPlay || status === "downed" || status === "carried" ? ""
+      : role === "hunter" && me.carrying && me.action === "" ? "Carrying a survivor  ·  hold E at a prison lock to lock them in"
       : interact ? interact
       : local.form.type ? `You are a ${local.form.type.name.toLowerCase()}  ·  R to return to normal${role === "survivor" && room.phase === "active" ? "  ·  hold E at a machine" : ""}`
-      : role === "hunter" && room.phase === "active" ? "Left click to swing  ·  hold E next to a downed prop to capture"
+      : role === "hunter" && room.phase === "active" ? "Left click to swing  ·  hold E next to a downed prop to pick it up"
       : role === "survivor" && room.phase === "active" ? "Hold E at a machine or a prison lock"
       : "";
     if (prompt !== this.lastPrompt) {
@@ -1269,14 +1602,43 @@ export class GameSession {
     this.hud.setSkillCheck({ pos: Math.max(0, Math.min(1, pos)), start: this.skillCheck.windowStart, size: this.skillCheck.windowSize, waiting: pos < 0 }, null);
   }
 
-  /** Where survivor guidance points: the nearest open escape door, else the nearest unfinished machine. */
+  /** The hunter's nearest prison lock with room for one more (while carrying). */
+  private nearestFreePrison(): { x: number; z: number; name: string } | null {
+    const room = this.room!;
+    let best: { x: number; z: number; name: string } | null = null;
+    let bestD = Infinity;
+    FARM_MAP.round.prisons.forEach((p, i) => {
+      if ((room.prisons.at(i)?.count ?? 0) >= p.slots.length) return;
+      const d = Math.hypot(p.lock.stand[0] - this.renderPos.x, p.lock.stand[2] - this.renderPos.z);
+      if (d < bestD) { bestD = d; best = { x: p.lock.stand[0], z: p.lock.stand[2], name: p.name }; }
+    });
+    return best;
+  }
+
+  /**
+   * Where survivor guidance points: the nearest open escape gate; else, once the
+   * gates have power, the nearest gate switch; else the nearest unfinished machine.
+   */
   private guideTarget(): { x: number; z: number; text: string } | null {
     const room = this.room!;
     const sites = FARM_MAP.round;
+    if (room.gatesPowered && !room.escapeOpen) {
+      let sw: { x: number; z: number; text: string } | null = null;
+      let dd = Infinity;
+      sites.escapes.forEach((e, i) => {
+        const d = Math.hypot(e.lever.stand[0] - this.renderPos.x, e.lever.stand[2] - this.renderPos.z);
+        if (d >= dd) return;
+        dd = d;
+        const pct = Math.round((room.gates.at(i)?.progress ?? 0) * 100);
+        sw = { x: e.lever.stand[0], z: e.lever.stand[2], text: `Open the ${e.name}${pct > 0 ? ` (${pct}%)` : ""}` };
+      });
+      return sw;
+    }
     if (room.escapeOpen) {
       let door: { x: number; z: number; text: string } | null = null;
       let dd = Infinity;
-      for (const e of sites.escapes) {
+      for (const [i, e] of sites.escapes.entries()) {
+        if (!room.gates.at(i)?.done) continue;
         const x = (e.zone.minX + e.zone.maxX) / 2, z = (e.zone.minZ + e.zone.maxZ) / 2;
         const d = Math.hypot(x - this.renderPos.x, z - this.renderPos.z);
         if (d < dd) { dd = d; door = { x, z, text: `Escape through the ${e.name}` }; }
@@ -1302,6 +1664,7 @@ export class GameSession {
   }
 
   private readonly onMouseDown = (e: MouseEvent): void => {
+    // The click that locks the mouse doesn't act; only clicks while locked do.
     if (e.button !== 0 || !this.look.locked) return;
     this.primaryAction();
   };
@@ -1309,8 +1672,7 @@ export class GameSession {
   /** Left click: hunter swings, survivor (or warm-up player) transforms, spectator switches target. */
   private primaryAction(): void {
     if (!this.inPlay) {
-      const roles = this.role === "spectator" ? ["hunter"] : ["survivor", "hunter"];
-      const alive = [...this.remotes.values()].filter((r) => r.inPlay && roles.includes(r.role));
+      const alive = this.spectatePool();
       const i = alive.findIndex((r) => r.sessionId === this.spectating);
       this.spectating = alive[(i + 1) % Math.max(1, alive.length)]?.sessionId ?? "";
       return;
@@ -1333,7 +1695,28 @@ export class GameSession {
     this.pendingClick = true;
   }
 
+  /**
+   * Hunter proximity: the server's coarse level, smoothed (builds up quickly,
+   * eases off slowly), drives the vignette and the music / heartbeat. Only for
+   * a survivor in a round; anything else fades it out.
+   */
+  private updateDread(dt: number): void {
+    const phase = this.room?.phase;
+    const survivor = this.role === "survivor" && (phase === "preparation" || phase === "active");
+    const target = survivor ? this.dreadTarget : 0;
+    this.dreadValue = smoothDread(this.dreadValue, target, dt);
+    this.hud.setDread(vignetteOpacity(this.dreadValue));
+    this.effects.setDread(this.dreadValue);
+  }
+
   private readonly onKeyDown = (e: KeyboardEvent): void => {
+    if (this.lineupShown && !e.repeat && !(e.target instanceof HTMLInputElement)) {
+      // Lineup keys: 1 / 2 pick a role, Enter goes to the farm, Esc toggles the menu.
+      if (e.code === "Escape") { this.lineupMenuOpen = !this.lineupMenuOpen; this.refreshPause(); return; }
+      if (e.code === "Enter") { e.preventDefault(); if (!this.lineupMenuOpen) this.enterFarm(); return; }
+      if (e.code === "Digit1" || e.code === "Numpad1") { this.pickRole("survivor"); return; }
+      if (e.code === "Digit2" || e.code === "Numpad2") { this.pickRole("hunter"); return; }
+    }
     if (e.code === "F3") {
       e.preventDefault();
       this.hud.toggleDebug();
@@ -1342,12 +1725,82 @@ export class GameSession {
       this.toggleReady();
     } else if (e.code === "KeyM" && !e.repeat && !(e.target instanceof HTMLInputElement)) {
       this.toggleMute();
+    } else if (e.code === "KeyT" && !e.repeat && !(e.target instanceof HTMLInputElement)) {
+      this.toggleMic();
+    } else if (e.code === "KeyV" && !e.repeat && !(e.target instanceof HTMLInputElement)) {
+      this.toggleGlobalVoice();
+    } else if (/^Digit[1-9]$/.test(e.code) && !e.repeat && !(e.target instanceof HTMLInputElement) && this.survivorSpectating) {
+      // Spectate bar: 1–9 watch that teammate.
+      const r = this.spectateCandidates()[Number(e.code.slice(5)) - 1];
+      if (r) this.spectate(r.sessionId);
     }
   };
+
+  /** Lobby panel (roles, roster, mics, status) or the in-match voice widget. */
+  /** Who is talking right now (voice peers we hear, and ourselves). */
+  private speakingIds(): Set<string> {
+    const speaking = new Set<string>();
+    if (this.voice) {
+      for (const v of this.voice.peerInfo()) if (v.speaking) speaking.add(v.id);
+      if (this.voice.speaking) speaking.add(this.selfId);
+    }
+    return speaking;
+  }
+
+  private updateSocialHud(room: NetRoomState, secondsTo: (tick: number) => number): void {
+    const speaking = this.speakingIds();
+    if (room.phase === "lobby" || room.phase === "countdown") {
+      const players: LobbyRow[] = [];
+      room.players.forEach((p, id) => players.push({
+        id, name: p.name, color: p.colorIndex, ready: p.ready, hunts: p.hunts ?? 0, connected: p.connected,
+        pick: p.pick ?? "", mic: p.mic ?? "off", speaking: speaking.has(id), mutedByMe: this.voice?.isPeerMuted(id) ?? false, lineup: p.lineup ?? false,
+      }));
+      players.sort((a, b) => a.color - b.color);
+      const { text, ok } = this.lobbyStatus(players);
+      this.hud.setLobbyPanel({ code: this.net.roomCode, me: this.selfId, players, countdown: room.phase === "countdown" ? secondsTo(room.phaseEndsTick) : null, minPlayers: BALANCE.match.minPlayers, status: text, statusOk: ok, inLineup: this.lineupShown });
+      this.hud.setVoiceHud(null);
+    } else {
+      this.hud.setLobbyPanel(null);
+      // Voice widget in a match (and on the results screen): mode, own mic, who we can hear.
+      const peers: Array<{ id: string; name: string; mic: string; speaking: boolean; connected: boolean; mutedByMe: boolean }> = [];
+      for (const v of this.voice?.peerInfo() ?? []) {
+        const p = room.players.get(v.id);
+        if (p) peers.push({ id: v.id, name: p.name, mic: p.mic ?? "off", speaking: v.speaking, connected: v.connected, mutedByMe: v.mutedByMe });
+      }
+      peers.sort((a, b) => a.name.localeCompare(b.name));
+      this.hud.setVoiceHud(this.voice ? { mode: voiceModeLabel(room.phase, room.voiceGlobal), global: room.voiceGlobal, mic: this.voice.mic, peers } : null);
+    }
+  }
+
+  /** Why the match isn't starting yet, in the order a group fixes it. */
+  private lobbyStatus(players: LobbyRow[]): { text: string; ok: boolean } {
+    const min = BALANCE.match.minPlayers;
+    if (this.room?.phase === "countdown") return { text: "Everyone's ready — starting!", ok: true };
+    if (players.length < min) return { text: `Waiting for players: ${players.length}/${min} (share the code)`, ok: false };
+    const undecided = players.filter((p) => !p.pick);
+    if (undecided.length > 0) return { text: `Waiting for ${undecided.length === 1 ? undecided[0]!.name : `${undecided.length} players`} to pick a role`, ok: false };
+    if (!players.some((p) => p.pick === "hunter")) return { text: "Someone has to pick Hunter (exactly one)", ok: false };
+    const ready = players.filter((p) => p.ready).length;
+    return { text: ready === players.length ? "Everyone's ready" : `Roles set · ${ready}/${players.length} ready`, ok: ready === players.length };
+  }
+
+  /** Everyone in the room, in a stable order (by colour slot), for the lineup. */
+  private lineupRows(room: NetRoomState): LineupRow[] {
+    const rows: LineupRow[] = [];
+    const speaking = this.speakingIds();
+    room.players.forEach((p, id) => rows.push({ id, name: p.name, color: p.colorIndex, pick: p.pick ?? "", connected: p.connected, ready: p.ready, lineup: p.lineup ?? false, mic: p.mic ?? "off", speaking: speaking.has(id) }));
+    return rows.sort((a, b) => a.color - b.color);
+  }
+
+  /** Tests: the lineup as shown. */
+  debugLineup() {
+    return { shown: this.lineupShown, slots: this.lineupShown ? this.lineupView.debugSlots() : [] };
+  }
 
   private toggleReady(): void {
     const phase = this.room?.phase;
     if (phase !== "lobby" && phase !== "countdown") return;
+    if (!this.me?.ready && !this.me?.pick) { this.hud.flashNotice(NOTICE_TEXT.pick_role); return; }
     this.net.send(ClientMessage.Ready, !(this.me?.ready ?? false));
   }
 
@@ -1363,8 +1816,9 @@ export class GameSession {
       roomCode: this.net.roomCode,
       /** Timestamp of the frame the remote positions below were computed for. */
       frameTime: this.lastFrameTime,
+      clockSnaps: this.clock.snaps,
       local: local ? { ...local.state, pending: local.pendingCount, corrections: local.corrections, lastCorrection: local.lastCorrection, maxCorrection: local.maxCorrection, prop: local.form.prop } : null,
-      me: this.me ? { role: this.me.role, health: this.me.health, alive: this.me.alive, ready: this.me.ready, status: this.me.status, action: this.me.action, actionProgress: this.me.actionProgress, captures: this.me.captures, abilityReadyTick: this.me.abilityReadyTick, decoysLeft: this.me.decoysLeft, scanTick: this.me.scanTick } : null,
+      me: this.me ? { role: this.me.role, health: this.me.health, alive: this.me.alive, ready: this.me.ready, status: this.me.status, action: this.me.action, actionProgress: this.me.actionProgress, captures: this.me.captures, abilityReadyTick: this.me.abilityReadyTick, decoysLeft: this.me.decoysLeft, scanTick: this.me.scanTick, propHealth: this.me.propHealth } : null,
       skill: this.local ? { cd: this.local.state.skillCd, ticks: this.local.state.skillTicks } : null,
       entities: Object.fromEntries([...this.entityTracks].map(([id, r]) => [id, { x: r.renderPos.x, y: r.renderPos.y, z: r.renderPos.z, prop: r.renderProp }])),
       doors: FARM_MAP.interactives.doors.map((_, i) => ({ open: this.room?.doors.at(i)?.open ?? true, openness: this.env.doors.openness(i) })),
@@ -1379,6 +1833,12 @@ export class GameSession {
       volume: { volume: this.effects.volume, muted: this.effects.muted, ambient: this.effects.ambientVolume, effects: this.effects.effectsVolume },
       voices: this.effects.voiceCount,
       thunders: this.thunders.slice(-5),
+      voice: this.voice ? {
+        mic: this.voice.mic, muted: this.voice.muted, mode: this.room ? voiceModeLabel(this.room.phase, this.room.voiceGlobal) : "lobby",
+        global: this.room?.voiceGlobal ?? false, allowed: this.voice.allowedPeers, peers: this.voice.peerInfo(), speaking: this.voice.speaking,
+      } : null,
+      dread: { target: this.dreadTarget, value: this.dreadValue, vignette: Number(getComputedStyle(document.getElementById("dread")!).opacity), audio: this.effects.dreadState() },
+      lobbyStatus: this.room && (this.room.phase === "lobby" || this.room.phase === "countdown") ? (document.getElementById("lp-status")?.textContent ?? "") : "",
       copies: this.propView.copyList().map((c) => c.key),
       objectives: this.room ? Array.from({ length: this.room.objectives.length }, (_, i) => ({ ...this.room!.objectives.at(i)! })) : [],
       escapeOpen: this.room?.escapeOpen ?? false,
@@ -1395,6 +1855,9 @@ export class GameSession {
       viewModelVisible: this.viewModel.visible,
       effectsActive: this.effects.active,
       effectsEmitted: this.effects.emitted,
+      fps: this.fps,
+      spectating: this.inPlay ? "" : this.spectateTarget()?.sessionId ?? "",
+      propFx: { sounds: { ...this.effects.propSounds }, flocks: this.effects.flocks, wet: this.effects.wetPatches, parts: this.propView.partState() },
       remotes,
     };
   }
@@ -1411,6 +1874,23 @@ export class GameSession {
   /** Test hook: toggle ready (same as pressing Enter). */
   debugReady(): void {
     this.toggleReady();
+  }
+
+  /** Test hooks: role cards, mic key, Global Voice key, transport stats per voice peer. */
+  debugPickRole(role: "survivor" | "hunter"): void {
+    this.pickRole(role);
+  }
+
+  debugToggleMic(): void {
+    this.toggleMic();
+  }
+
+  debugToggleGlobalVoice(): void {
+    this.toggleGlobalVoice();
+  }
+
+  async debugVoiceStats() {
+    return (await this.voice?.stats()) ?? [];
   }
 
   /** Test hook: set view direction without a mouse. */
@@ -1431,11 +1911,16 @@ export class GameSession {
     for (const t of this.entityTracks.values()) t.dispose();
     this.entityTracks.clear();
     this.env.doors.onSwing = null;
+    this.hud.onSpectatePick = null;
+    this.lineupView.dispose();
+    this.hud.setLineupMode(false);
+    this.hud.setFade(false);
     this.env.devices.hooks = null;
     // Lobby backdrop: doors open, lights on.
     this.env.doors.update([], 10);
     this.env.lights.update([], 0, 10);
     this.effects.dispose();
+    this.voice?.dispose();
     this.look.releaseLock();
     this.look.dispose();
     this.keyboard.dispose();

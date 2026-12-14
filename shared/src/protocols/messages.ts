@@ -1,12 +1,26 @@
 import { MOVEMENT } from "../constants/movement.js";
 import { PLAYER_NAME_MAX_LENGTH, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH } from "../constants/game.js";
 import { ALL_BUTTONS_MASK, type MoveInput } from "../types/player.js";
+import { MIC_STATES, VOICE, type MicState } from "../social.js";
 
 /** Client -> server message types. */
 export const ClientMessage = {
   Input: "input",
-  /** Lobby: payload `true` / `false` (ready to start the match). */
+  /** Lobby: payload `true` / `false` (ready to start the match). Needs a role pick first. */
   Ready: "ready",
+  /** Lobby: payload "survivor" | "hunter" (the role this player wants; the hunter slot is exclusive). */
+  PickRole: "pick_role",
+  /**
+   * Lobby: payload boolean. true = back to the character lineup (choosing a role;
+   * clears ready), false = entered the farm warm-up (needs a role pick).
+   */
+  Lineup: "lineup",
+  /** Voice: payload MicState (the player's own microphone, shown to everyone). */
+  VoiceMic: "voice_mic",
+  /** Voice: payload VoiceSignalOut (WebRTC offer / answer / ICE / bye for one peer; relayed only if allowed). */
+  VoiceSignal: "voice_signal",
+  /** Voice: payload boolean (Global Voice on / off for the whole room). */
+  VoiceMode: "voice_mode",
   /** Test hook (server must run with TEST_HOOKS=1): payload [x, y, z] feet position. */
   TestTeleport: "test_teleport",
 } as const;
@@ -25,6 +39,12 @@ export const ServerMessage = {
   Scan: "scan",
   /** A skill check starts (SkillCheckMessage), sent only to the survivor doing it. */
   SkillCheck: "skill_check",
+  /** Voice: the session ids this client may have a voice connection with right now (string[]). */
+  VoicePeers: "voice_peers",
+  /** Voice: a relayed signal from an allowed peer (VoiceSignalIn). */
+  VoiceSignal: "voice_signal",
+  /** Hunter proximity level 0..PROXIMITY.levels (number), sent only to that survivor, only when it changes. */
+  Dread: "dread",
 } as const;
 
 export interface RoundEventMessage {
@@ -40,8 +60,16 @@ export interface RoundEventMessage {
     | "skill_ok" | "skill_miss" // to the survivor who did the check
     | "machine_fail" // to everyone: a machine banged (failed skill check); `objective` says which, never who
     | "stunned" // to everyone: the hunter was jumped on; `who` = the hunter, `until` = server tick the stun ends
-    | "jump_rescue" // to everyone: a head-jump freed `who` (from `prison`)
-    | "head_bonk"; // to everyone: something landed on the hunter's head without a rescue (nobody captured / immune)
+    | "jump_rescue" // to everyone: a head-jump made the hunter drop `who`, the survivor they were carrying
+    | "head_bonk" // to everyone: something landed on the hunter's head without a stun (immune / cooldown)
+    // Carrying and gates
+    | "picked_up" // to everyone: the hunter picked up `who` (downed) and is carrying them
+    | "wriggled_free" // to everyone: `who` struggled free after being carried too long
+    | "gates_powered" // to everyone: enough machines are repaired; the gate switches are live
+    | "voice_mode" // to everyone: `who` switched Global Voice `global` on / off
+    // Prop variety
+    | "birds" // to everyone: birds burst out of a birdhouse `at` (a public distraction)
+    | "cupboard"; // to everyone: a cupboard's doors at `at` were `open`ed / shut (for the creak)
   /** Player concerned (session id), if any. */
   who?: string;
   /** Objective station index, for objective_done. */
@@ -52,7 +80,7 @@ export interface RoundEventMessage {
   detected?: boolean;
   /** thunder: drives the flash pattern and rumble so every client plays the same one. */
   seed?: number;
-  /** escaped: which escape door (index into the map's escapes), for the whoosh at that door. */
+  /** escaped / escape_open: which escape gate (index into the map's escapes). */
   gate?: number;
   /** Prison index, for captured / rescued. */
   prison?: number;
@@ -62,6 +90,10 @@ export interface RoundEventMessage {
   until?: number;
   /** stunned / head_bonk: where (the hunter's head), for positional sound. Never who jumped. */
   at?: [number, number, number];
+  /** voice_mode: the new mode. */
+  global?: boolean;
+  /** cupboard: the doors' new state. */
+  open?: boolean;
 }
 
 /**
@@ -101,6 +133,10 @@ export interface HurtMessage {
   /** Where the blow came from (hunter position), for the damage direction indicator. */
   fromX: number;
   fromZ: number;
+  /** Health left in the disguise (0 in human form). */
+  propHealth: number;
+  /** This hit broke the disguise: the survivor is forced back to human form. */
+  disguiseBroken: boolean;
 }
 
 /** Why the server refused a prop action. Clients map these to short HUD hints. */
@@ -114,7 +150,12 @@ export type NoticeCode =
   | "no_exit" // no room for a standing player here
   | "not_disguised" // decoy: only while disguised
   | "decoy_limit" // decoy: none left this round, or one already out
-  | "decoy_spot"; // decoy: no valid spot beside you
+  | "decoy_spot" // decoy: no valid spot beside you
+  | "disguise_broken" // a disguise just broke: no new one for a few seconds
+  | "hunter_taken" // lobby: someone else already picked Hunter
+  | "pick_role" // lobby: pick Survivor or Hunter before getting ready (or before entering the farm)
+  | "role_locked" // roles can't change while a match is running
+  | "voice_cooldown"; // Global Voice was toggled a moment ago
 
 export interface NoticeMessage {
   code: NoticeCode;
@@ -122,10 +163,44 @@ export interface NoticeMessage {
   seq: number;
 }
 
+/** A WebRTC signal for one peer (client -> server). ICE candidates travel in batches. */
+export type VoiceSignalOut =
+  | { to: string; kind: "offer" | "answer"; sdp: string }
+  | { to: string; kind: "ice"; candidates: string[] }
+  | { to: string; kind: "bye" };
+/** The same signal as the receiving client gets it (server -> client). */
+export type VoiceSignalIn =
+  | { from: string; kind: "offer" | "answer"; sdp: string }
+  | { from: string; kind: "ice"; candidates: string[] }
+  | { from: string; kind: "bye" };
+
+/** Validates an untrusted voice signal (shape and size only; the server decides whether to relay it). */
+export function parseVoiceSignal(raw: unknown): VoiceSignalOut | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  if (typeof r.to !== "string" || r.to.length === 0 || r.to.length > 64) return null;
+  if (r.kind === "offer" || r.kind === "answer") {
+    if (typeof r.sdp !== "string" || r.sdp.length === 0 || r.sdp.length > VOICE.maxSdp) return null;
+    return { to: r.to, kind: r.kind, sdp: r.sdp };
+  }
+  if (r.kind === "ice") {
+    const c = r.candidates;
+    if (!Array.isArray(c) || c.length === 0 || c.length > VOICE.maxCandidates) return null;
+    if (!c.every((x) => typeof x === "string" && x.length <= VOICE.maxCandidate)) return null;
+    return { to: r.to, kind: "ice", candidates: c as string[] };
+  }
+  if (r.kind === "bye") return { to: r.to, kind: "bye" };
+  return null;
+}
+
+export function isMicState(v: unknown): v is MicState {
+  return typeof v === "string" && (MIC_STATES as readonly string[]).includes(v);
+}
+
 /** Options sent with create/join. */
 export interface JoinOptions {
   name?: string;
-  /** Test hook, honoured only when the server runs with TEST_HOOKS=1: make this player the hunter. */
+  /** Test hook, honoured only when the server runs with TEST_HOOKS=1: pick Hunter on joining (if the slot is free). */
   preferHunter?: boolean;
   /** Test hook (TEST_HOOKS=1, room creator only): short round timings for automated end-to-end tests. */
   fastRound?: boolean;

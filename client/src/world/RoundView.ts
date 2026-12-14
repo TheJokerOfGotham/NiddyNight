@@ -9,12 +9,13 @@ const OFF = new THREE.Color(0x3a2a26);
 /**
  * World feedback for round sites, cheap by construction:
  *  - one InstancedMesh of small glowing lamps (7 machines + 4 prison locks + 2
- *    doors): red = to do, flashing amber = someone is repairing it (everyone
- *    sees that, the hunter too: repairing is a risk), green = done; a prison
- *    lamp flashes red while it holds someone;
- *  - the escape doors: one InstancedMesh of gate leaves that swing open when
- *    enough machines are repaired;
- *  - a glowing ring on the ground in each escape zone once they are open.
+ *    gates): red = to do, flashing amber = someone is repairing / opening it
+ *    (everyone sees that, the hunter too: it's a risk), green = done; a prison
+ *    lamp flashes red while it holds someone; a gate lamp is steady amber once
+ *    the gates have power;
+ *  - the escape gates: one InstancedMesh of gate leaves; each gate's leaves
+ *    swing open when that gate has been opened at its switch;
+ *  - a glowing ring on the ground in each open gate's escape zone.
  * 2 + doors draw calls; nothing is allocated per frame.
  */
 export class RoundView {
@@ -24,7 +25,8 @@ export class RoundView {
   private readonly zones: THREE.Mesh[] = [];
   private readonly nObj: number;
   private readonly nPrison: number;
-  private gateOpen = 0;
+  /** Per gate: 0 = closed .. 1 = swung open. */
+  private readonly gateOpen: number[];
   private readonly m = new THREE.Matrix4();
   private readonly q = new THREE.Quaternion();
   private readonly p = new THREE.Vector3();
@@ -35,6 +37,7 @@ export class RoundView {
     const sites = map.round;
     this.nObj = sites.objectives.length;
     this.nPrison = sites.prisons.length;
+    this.gateOpen = sites.escapes.map(() => 0);
     const lampAt = [...sites.objectives.map((o) => o.lamp), ...sites.prisons.map((p) => p.lamp), ...sites.escapes.map((e) => e.lamp)];
     this.lamps = new THREE.InstancedMesh(new THREE.BoxGeometry(0.16, 0.16, 0.16), new THREE.MeshBasicMaterial(), lampAt.length);
     lampAt.forEach((l, i) => {
@@ -49,7 +52,7 @@ export class RoundView {
     this.leaves = new THREE.InstancedMesh(leafGeo, new THREE.MeshLambertMaterial({ color: 0x6a4a2e, flatShading: true }), Math.max(1, nLeaves));
     this.leaves.count = nLeaves;
     this.leaves.name = "escape-gate";
-    this.setGate(0);
+    this.writeLeaves();
 
     const ring = new THREE.RingGeometry(0.9, 1.25, 24).rotateX(-Math.PI / 2);
     const ringMat = new THREE.MeshBasicMaterial({ color: 0x6dff8a, transparent: true, opacity: 0.55, depthWrite: false });
@@ -67,30 +70,38 @@ export class RoundView {
   }
 
   /** Lamp states and doors from the room state; `time` (s) drives flashing and the gate swing. */
-  update(objectives: ArrayLike<NetObjective | undefined>, prisonCounts: ArrayLike<number>, escapeOpen: boolean, time: number, dt: number): void {
+  update(objectives: ArrayLike<NetObjective | undefined>, prisonCounts: ArrayLike<number>, gates: ArrayLike<NetObjective | undefined>, powered: boolean, time: number, dt: number): void {
     const flash = Math.sin(time * 12) > 0;
     for (let i = 0; i < this.nObj; i++) {
       const o = objectives[i];
       this.lamps.setColorAt(i, !o ? RED : o.done ? GREEN : o.busy ? (flash ? AMBER : OFF) : RED);
     }
     for (let i = 0; i < this.nPrison; i++) this.lamps.setColorAt(this.nObj + i, (prisonCounts[i] ?? 0) > 0 ? (flash ? RED : OFF) : GREEN);
-    for (let i = this.nObj + this.nPrison; i < this.lamps.count; i++) this.lamps.setColorAt(i, escapeOpen ? GREEN : RED);
+    let moved = false;
+    this.gateOpen.forEach((cur, g) => {
+      const o = gates[g];
+      const open = !!o?.done;
+      this.lamps.setColorAt(this.nObj + this.nPrison + g, open ? GREEN : !powered ? RED : o?.busy ? (flash ? AMBER : OFF) : AMBER);
+      const target = open ? 1 : 0;
+      if (cur !== target) {
+        this.gateOpen[g] = cur + Math.sign(target - cur) * Math.min(Math.abs(target - cur), dt * 0.8);
+        moved = true;
+      }
+      const z = this.zones[g];
+      if (z) {
+        z.visible = open;
+        if (open) z.scale.setScalar(1 + Math.sin(time * 3) * 0.06);
+      }
+    });
     this.lamps.instanceColor!.needsUpdate = true;
-    const target = escapeOpen ? 1 : 0;
-    if (this.gateOpen !== target) {
-      this.setGate(this.gateOpen + Math.sign(target - this.gateOpen) * Math.min(Math.abs(target - this.gateOpen), dt * 0.8));
-    }
-    for (const z of this.zones) {
-      z.visible = escapeOpen;
-      if (escapeOpen) z.scale.setScalar(1 + Math.sin(time * 3) * 0.06);
-    }
+    if (moved) this.writeLeaves();
   }
 
-  /** 0 = closed (leaves along the fence line), 1 = swung open outward. */
-  private setGate(open: number): void {
-    this.gateOpen = open;
+  /** Each gate's leaves: 0 = closed (along the fence line), 1 = swung open outward. */
+  private writeLeaves(): void {
     let k = 0;
-    for (const e of this.map.round.escapes) {
+    for (const [g, e] of this.map.round.escapes.entries()) {
+      const open = this.gateOpen[g] ?? 0;
       e.hinges.forEach((hinge, i) => {
         // Leaf geometry runs along +Z from its hinge. Closed, leaf 0 points to leaf 1 and vice versa.
         const base = e.axis === "z" ? (i === 0 ? 0 : Math.PI) : i === 0 ? Math.PI / 2 : -Math.PI / 2;
@@ -103,8 +114,13 @@ export class RoundView {
     this.leaves.instanceMatrix.needsUpdate = true;
   }
 
-  /** Door opening 0..1 (tests). */
+  /** How far the gates are open, 0..1 (the most open one; tests). */
   get gate(): number {
-    return this.gateOpen;
+    return Math.max(0, ...this.gateOpen);
+  }
+
+  /** Each gate's opening 0..1 (tests). */
+  get gateOpenings(): number[] {
+    return [...this.gateOpen];
   }
 }

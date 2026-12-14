@@ -14,7 +14,7 @@
  *             paused cage timeout, faster escape) and the hunter's counterplay.
  */
 import {
-  BALANCE, Button, DEFAULT_TIMING, FARM_MAP, FIXED_DT, HUMAN_FORM, HUNTER_FORM, NO_PROP, SLAM_SKILL, allowedButtons, createMoveState,
+  BALANCE, Button, DEFAULT_TIMING, FARM_MAP, FIXED_DT, HUMAN_FORM, HUNTER_FORM, NO_PROP, POSE, SLAM_SKILL, allowedButtons, createMoveState,
   doorCenter, formSpec, initPhysics, insideRect, propType,
   type RoundEventMessage, type SurvivorStatus, type Vec3,
 } from "@niddynight/shared";
@@ -56,7 +56,7 @@ function world() {
     capture: () => {}, release: () => {}, remove: () => {},
     event: (e) => events.push(e),
     decoyFound: (id) => { found.push(id); abilities.remove(id); },
-    private: () => {}, skillCheck: () => {},
+    private: () => {}, skillCheck: () => {}, pickUp: () => {},
   };
   let tick = 5000;
   const place = (id: string, feet: Vec3, heading = 0) => {
@@ -152,7 +152,17 @@ section("Ground Slam");
   const ids = hits.map((h) => h.id).sort().join();
   const nb = v.bodies.get("N")!.state;
   check("the shockwave hits disguised survivors within the radius, not those outside, in human form or protected", ids === "L,N", ids);
-  check("hit: knocked outward with a hop and tipped", nb.vx > 4 && nb.vy > 3 && Math.hypot(nb.tiltVX, nb.tiltVZ) > 0.1, `v (${nb.vx.toFixed(1)}, ${nb.vy.toFixed(1)}, ${nb.vz.toFixed(1)})`);
+  // A barrel is round and top-heavy: the shockwave bowls it over (most of the push goes into the fall).
+  check("hit: a barrel is bowled over outward with a hop", nb.vx > 2 && nb.vy > 3 && nb.pose === POSE.falling, `v (${nb.vx.toFixed(1)}, ${nb.vy.toFixed(1)}, ${nb.vz.toFixed(1)}), pose ${nb.pose}`);
+  {
+    // Any other prop: knocked outward with a hop and tipped (it rocks and stays up).
+    const k = world();
+    k.add("H", "hunter", YARD);
+    k.add("C", "survivor", off(YARD, 2.5, 0), firstOf("crate"));
+    k.abilities.slam("H", k.tick, k.actors());
+    const cb = k.bodies.get("C")!.state;
+    check("hit: knocked outward with a hop and tipped", cb.vx > 4 && cb.vy > 3 && Math.hypot(cb.tiltVX, cb.tiltVZ) > 0.1 && cb.pose === POSE.upright, `v (${cb.vx.toFixed(1)}, ${cb.vy.toFixed(1)}, ${cb.vz.toFixed(1)})`);
+  }
   check("a little damage, but a slam never downs", near.health === 100 - AB.slam.damage && low.health === AB.slam.minHealthLeft, `health ${near.health}, ${low.health}`);
   // Walls shield: hunter on the porch outside, survivor inside the living room.
   const wall = world();
@@ -267,7 +277,8 @@ section("Decoys");
   const gr = g.abilities.placeDecoy("O", go, g.tick, true);
   if (gr.ok) {
     g.bodies.placeAt(gr.decoy.id, [(zone.minX + zone.maxX) / 2, 0, (zone.minZ + zone.maxZ) / 2], 0);
-    g.round.escapeOpen = true;
+    g.round.gatesPowered = true;
+    for (const gate of g.round.gates) gate.done = true;
     for (let i = 0; i < DEFAULT_TIMING.escapeTicks + 30; i++) g.round.update(g.tick++, g.actors() as Map<string, RoundPlayer>, none, true, g.fx);
     check("a decoy standing in the open gate's zone never escapes", gr.decoy.status === "active" && !g.events.some((e) => e.kind === "escaped"));
   } else check("decoy placed for the escape test", false, gr.code);
@@ -440,7 +451,7 @@ section("Prisons and doors: no anti-camping");
 {
   const T = DEFAULT_TIMING;
   const sites = FARM_MAP.round;
-  /** Downs `id` in the yard and has a hunter capture them properly (so the round tracks the captive). */
+  /** Downs `id` in the yard and has a hunter pick them up and lock them in the barn cage properly (so the round tracks the captive). */
   const imprison = (w: ReturnType<typeof world>, id: string) => {
     const c = w.add(id, "survivor", YARD, NO_PROP, "active");
     c.status = "downed";
@@ -450,6 +461,9 @@ section("Prisons and doors: no anti-camping");
     w.place("HC", [cb.x, 0, cb.z + 1.2]);
     const hc = new Set(["HC"]);
     for (let i = 0; i < T.captureTicks + 2; i++) w.round.update(w.tick++, w.actors() as Map<string, RoundPlayer>, held(hc), true, w.fx);
+    w.round.update(w.tick++, w.actors() as Map<string, RoundPlayer>, none, true, w.fx);
+    w.place("HC", sites.prisons[0]!.lock.stand);
+    for (let i = 0; i < T.imprisonTicks + 2; i++) w.round.update(w.tick++, w.actors() as Map<string, RoundPlayer>, held(hc), true, w.fx);
     w.players.delete("HC");
     w.bodies.despawn("HC");
     return c;
@@ -486,6 +500,9 @@ section("Prisons and doors: no anti-camping");
   w3.place("H", [cb.x, 0, cb.z + 1.2]);
   const hh = new Set(["H"]);
   for (let i = 0; i < T.captureTicks + 2; i++) w3.round.update(w3.tick++, w3.actors() as Map<string, RoundPlayer>, held(hh), true, w3.fx);
+  w3.round.update(w3.tick++, w3.actors() as Map<string, RoundPlayer>, none, true, w3.fx);
+  w3.place("H", sites.prisons[0]!.lock.stand);
+  for (let i = 0; i < T.imprisonTicks + 2; i++) w3.round.update(w3.tick++, w3.actors() as Map<string, RoundPlayer>, held(hh), true, w3.fx);
   hh.clear();
   const prison = sites.prisons[w3.round.prisonOf("C")]!;
   w3.place("H", [prison.lock.stand[0], 0, prison.lock.stand[2]]);
@@ -498,7 +515,8 @@ section("Prisons and doors: no anti-camping");
     const w4 = world();
     const e = w4.add("E", "survivor", zc);
     w4.add("H", "hunter", [zc[0] - 3 * (esc.axis === "z" ? esc.openSide : 0), 0, zc[2] - 3 * (esc.axis === "x" ? esc.openSide : 0)]);
-    w4.round.escapeOpen = true;
+    w4.round.gatesPowered = true;
+    for (const gate of w4.round.gates) gate.done = true;
     let escAt = -1;
     for (let i = 1; i <= T.escapeTicks + 5; i++) {
       w4.round.update(w4.tick++, w4.actors() as Map<string, RoundPlayer>, none, true, w4.fx);
@@ -507,7 +525,8 @@ section("Prisons and doors: no anti-camping");
     check(`${esc.name}: a hunter at the door doesn't change the escape time`, Math.abs(escAt - T.escapeTicks) <= 1, `${(escAt / 60).toFixed(1)} s`);
     const w5 = world();
     const e5 = w5.add("E", "survivor", zc);
-    w5.round.escapeOpen = true;
+    w5.round.gatesPowered = true;
+    for (const gate of w5.round.gates) gate.done = true;
     for (let i = 0; i < T.escapeTicks - 30; i++) w5.round.update(w5.tick++, w5.actors() as Map<string, RoundPlayer>, none, true, w5.fx);
     w5.place("E", [zc[0] - 3 * (esc.axis === "z" ? esc.openSide : 0), 0, zc[2] - 3 * (esc.axis === "x" ? esc.openSide : 0)]);
     w5.round.update(w5.tick++, w5.actors() as Map<string, RoundPlayer>, none, true, w5.fx);

@@ -1,4 +1,4 @@
-import { BALANCE, NO_PROP, type ActionKind, type MoveState, type Role, type SurvivorStatus } from "@niddynight/shared";
+import { BALANCE, NO_PROP, type ActionKind, type MicState, type MoveState, type Role, type RolePick, type SurvivorStatus } from "@niddynight/shared";
 
 /**
  * The server's own record of a player: everything the game rules read and
@@ -16,6 +16,10 @@ export class PlayerRecord implements MoveState {
   alive = true;
   ready = false;
   spawnSeq = 0;
+  pick: RolePick = "";
+  /** Lobby: in the character lineup (choosing a role), not yet on the farm. */
+  lineup = false;
+  mic: MicState = "off";
   // team
   health: number = BALANCE.survivor.maxHealth;
   status: SurvivorStatus = "none";
@@ -25,6 +29,22 @@ export class PlayerRecord implements MoveState {
   protectedUntil = 0;
   abilityReadyTick = 0;
   decoysLeft = 0;
+  /** Health of the current disguise (0 in human form); see BALANCE.propHealth. */
+  propHealth = 0;
+  // server only
+  /** Tick of the last damage (or rescue / getting up): human health regenerates only well after it. */
+  lastHurtTick = -Infinity;
+  /** Fractional human health regenerated but not yet whole. */
+  regenCarry = 0;
+  /** No new disguise before this tick (a disguise just broke). */
+  disguiseLockedUntil = 0;
+  /** The disguise broke but there was no room to stand up as a human yet: retried every tick. */
+  breakPending = false;
+  /** Last Global Voice toggle (rate limit). */
+  voiceModeTick = -Infinity;
+  /** Last hunter-proximity level sent to this player, and when. */
+  dreadSent = 0;
+  dreadSentTick = -Infinity;
   // body
   x = 0;
   y = 0;
@@ -46,13 +66,17 @@ export class PlayerRecord implements MoveState {
   skillCd = 0;
   skillTicks = 0;
   stun = 0;
+  pose = 0;
+  poseTicks = 0;
   scanTick = 0;
+  /** Disguised: the copy's prop flags (PROP_FLAG; mirrored from PropActions). */
+  flags = 0;
 
   /** Coarse public status. Never "downed": a downed decoy must look like anything else to the hunter. */
   get publicStatus(): string {
     if (this.role === "spectator") return "spectator";
     if (this.role !== "survivor") return "none";
-    if (this.status === "active" || this.status === "downed") return "in_play";
+    if (this.status === "active" || this.status === "downed" || this.status === "carried") return "in_play";
     return this.status;
   }
 }

@@ -29,7 +29,7 @@ const browser = await chromium.launch({ headless: true, args: BROWSER_ARGS });
 const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1 });
 await ctx.addInitScript("window.__name = (f) => f;");
 const page = await ctx.newPage();
-await page.goto(`${CLIENT_URL}/?debug=1${QUALITY}`);
+await page.goto(`${CLIENT_URL}/?debug=1&lineup=skip${QUALITY}`);
 await page.waitForFunction(() => !!(window as any).__niddy);
 const gpu = await page.evaluate(() => {
   const gl = document.createElement("canvas").getContext("webgl2")!;
@@ -130,7 +130,7 @@ const plan: Array<[number, number, number]> = [
 ];
 const results = await Promise.all(propBots.map(async (b, i) => { await b.walk([[plan[i]![0], plan[i]![1]]]); return b.transform(plan[i]![2]); }));
 console.log(`\nIn a room with 5 players transformed into props (${results.filter((r) => r.ok).length}/5 transformed), all moving:`);
-await page2.goto(`${CLIENT_URL}/?debug=1${QUALITY}`);
+await page2.goto(`${CLIENT_URL}/?debug=1&lineup=skip${QUALITY}`);
 await page2.fill("#name-input", "Perf");
 await page2.fill("#code-input", host.roomId);
 await page2.click("#join-btn");
@@ -152,7 +152,7 @@ if (process.env.CHAOS !== "0") {
   const ctx3 = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1 });
   await ctx3.addInitScript("window.__name = (f) => f;");
   const page3 = await ctx3.newPage();
-  await page3.goto(`${CLIENT_URL}/?debug=1&hunter=1&fast=1&thunder=3${QUALITY}`);
+  await page3.goto(`${CLIENT_URL}/?debug=1&lineup=skip&hunter=1&fast=1&thunder=3${QUALITY}`);
   await page3.fill("#name-input", "PerfHunter");
   await page3.click("#create-btn");
   await page3.waitForSelector("#hud:not([hidden])");

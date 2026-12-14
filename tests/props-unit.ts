@@ -6,12 +6,14 @@
  * maps for edge cases. Covers: transform validation (range, line of sight,
  * occupancy, invalid ids, cooldown, simultaneous claims), the return-to-normal
  * lifecycle (safe exit spot, no space, mid-air, someone in the way, forced
- * release), ownership invariants, and prop movement (speeds by size,
+ * release), where a copy appears (beside its original: open ground, blocked
+ * sides, tight rooms, simultaneous transforms, every prop on the farm),
+ * ownership invariants, and prop movement (speeds by size,
  * collision dimensions, doors, under-table gaps, walls, stairs, determinism).
  */
 import {
   CELLAR, FARM_MAP, FIXED_DT, HOUSE, HUMAN_FORM, NO_PROP, PLAYER_SHAPE, PROP_RULES, PROP_TYPES, Button,
-  createFormCollider, createMoveState, createPhysicsWorld, formFitsAt, formSpec, initPhysics, propType, viewOrigin,
+  createFormCollider, createMoveState, createPhysicsWorld, findCopySpot, formFitsAt, formSpec, generatePropLayout, initPhysics, propType, viewOrigin,
   stepMovement, PropColliders, type MapDefinition, type MapShape, type MoveInput, type MoveState,
 } from "@niddynight/shared";
 import { PlayerBodies } from "../server/src/physics/PlayerBodies.js";
@@ -95,13 +97,20 @@ section("Transform validation");
   const a = w.bodies.get("A")!;
   const rec = w.props.records[chair]!;
   check("valid transformation succeeds", r.ok && r.changed, JSON.stringify(r));
-  check("the copy begins exactly at the original's position and orientation", a.form.prop === chair && a.state.x === rec.pose.x && a.state.z === rec.pose.z && a.state.heading === rec.pose.yaw && Math.abs(a.state.y + a.form.centerToBase - rec.pose.y) < 1e-5,
-    `copy at (${a.state.x.toFixed(3)}, ${a.state.z.toFixed(3)}), original at (${rec.pose.x.toFixed(3)}, ${rec.pose.z.toFixed(3)})`);
+  const r0 = propType("chair").collision.radius;
+  const apart = Math.hypot(a.state.x - rec.pose.x, a.state.z - rec.pose.z);
+  check("the copy appears beside the original (not on it), with its orientation, on the same floor",
+    a.form.prop === chair && apart >= 2 * r0 + PROP_RULES.copyGap - 1e-4 && apart <= 2 * r0 + PROP_RULES.copyGap + 0.6 + 1e-4 &&
+    a.state.heading === rec.pose.yaw && Math.abs(a.state.y + a.form.centerToBase - rec.pose.y) < 0.01 && formFitsAt(w.bodies.phys, a.form, a.state.x, a.state.y, a.state.z),
+    `copy at (${a.state.x.toFixed(3)}, ${a.state.z.toFixed(3)}), original at (${rec.pose.x.toFixed(3)}, ${rec.pose.z.toFixed(3)}), ${apart.toFixed(2)} m apart (touching at ${(2 * r0).toFixed(2)})`);
   check("the original stays where it is, solid, and is marked as copied", rec.owner === "A" && invariants(w) === null, invariants(w) ?? "");
-  // The copy overlaps its original at first, and can walk out of it (it ignores that one collider).
-  for (let i = 0; i < 60; i++) w.bodies.step("A", { buttons: Button.Forward, yaw: -Math.PI / 2, pitch: 0 }, FIXED_DT);
-  const out = Math.hypot(a.state.x - rec.pose.x, a.state.z - rec.pose.z);
-  check("the copy walks out of the original it started inside", out > 1.0, `moved ${out.toFixed(2)} m away`);
+  // The original is as solid to its own copy as to anyone: walking straight at it stops at contact.
+  let nearest = Infinity;
+  for (let i = 0; i < 90; i++) {
+    w.bodies.step("A", { buttons: Button.Forward, yaw: Math.atan2(-(rec.pose.x - a.state.x), -(rec.pose.z - a.state.z)), pitch: 0 }, FIXED_DT);
+    nearest = Math.min(nearest, Math.hypot(a.state.x - rec.pose.x, a.state.z - rec.pose.z));
+  }
+  check("the copy can't walk into its own original", nearest > 2 * r0 - 0.03 && invariants(w) === null, `closest approach ${nearest.toFixed(2)} m (radii ${(2 * r0).toFixed(2)} m)`);
   // Everyone else still collides with the original.
   human(w, "Z", rec.pose.x + 1.5, HOUSE.floorY, rec.pose.z);
   const z = w.bodies.get("Z")!.state;
@@ -170,6 +179,189 @@ section("Ownership: occupied, simultaneous, repeated, switching");
   const sw = w.props.transform("A", third, aim(w, "A", third), tick);
   check("switching props (aimed from the third-person camera) ends the previous copy", sw.ok && w.props.records[drum]!.owner === null && w.props.records[third]!.owner === "A" && w.bodies.get("A")!.form.prop === third && invariants(w) === null, JSON.stringify(sw));
   check("the previous original is free again", w.props.transform("B", drum, aim(w, "B", drum), tick).ok);
+}
+
+// ------------------------------------------------------------------ where a copy appears
+section("Where a copy appears (beside its original)");
+{
+  const box = (x: number, y: number, z: number, sx: number, sy: number, sz: number): MapShape => ({ kind: "box", pos: [x, y, z], size: [sx, sy, sz], color: 0 });
+  /** A flat 40 × 40 m test yard (no doors) with the given props and extra shapes. */
+  const yard = (props: MapDefinition["props"], shapes: MapShape[] = []): MapDefinition => ({
+    ...FARM_MAP, name: "copy-yard", shapes: [box(0, -0.5, 0, 40, 1, 40), ...shapes], props, spawnPoints: [[0, 0, 15]],
+    interactives: { ...FARM_MAP.interactives, doors: [] },
+  });
+  const radiusOf = (w: W, id: number) => propType(w.map.props[id]!.type).collision.radius;
+  /** Everything a valid spawn must satisfy; returns a description of the first problem, or null. */
+  const spawnProblem = (w: W, pid: string, prop: number): string | null => {
+    const b = w.bodies.get(pid)!, rec = w.props.records[prop]!, r = radiusOf(w, prop);
+    const apart = Math.hypot(b.state.x - rec.pose.x, b.state.z - rec.pose.z);
+    if (b.form.prop !== prop) return "not transformed";
+    if (apart < 2 * r + PROP_RULES.copyGap - 1e-4) return `overlaps / touches its original (${apart.toFixed(3)} m apart)`;
+    if (b.state.heading !== rec.pose.yaw) return "orientation differs from the original";
+    if (!formFitsAt(w.bodies.phys, b.form, b.state.x, b.state.y, b.state.z)) return "collider overlaps the world";
+    for (const [oid, o] of w.bodies.entries()) {
+      if (oid === pid) continue;
+      const gap = Math.hypot(o.state.x - b.state.x, o.state.z - b.state.z);
+      if (gap < r + (o.form.shape.radius) - 1e-4) return `overlaps player ${oid} (${gap.toFixed(2)} m)`;
+    }
+    if (invariants(w) !== null) return invariants(w);
+    return null;
+  };
+  /** Pose of the original before / after: never moved. */
+  const poseKey = (w: W, id: number) => JSON.stringify(w.props.records[id]!.pose);
+
+  // 1. Open ground, one prop per size: on the original's own side (perpendicular to its front), the side
+  //    facing the player, touching distance + gap, resting exactly on the ground, same orientation.
+  for (const [type, yaw] of [["bucket", 0.4], ["barrel", 1.1], ["hay_bale", -0.7]] as const) {
+    const w = world(yard([{ id: 0, type, pos: [0, 0, 0], yaw }]));
+    const before = poseKey(w, 0);
+    human(w, "A", 1.2, 0, 2.6);
+    const res = w.props.transform("A", 0, aim(w, "A", 0), tick);
+    const a = w.bodies.get("A")!.state, rec = w.props.records[0]!, r = radiusOf(w, 0);
+    const dx = a.x - rec.pose.x, dz = a.z - rec.pose.z, d = Math.hypot(dx, dz);
+    const front = { x: Math.sin(rec.pose.yaw), z: Math.cos(rec.pose.yaw) };
+    const side = Math.abs((dx * front.x + dz * front.z) / d) < 1e-3; // perpendicular to the front: a side
+    const towardPlayer = dx * (1.2 - rec.pose.x) + dz * (2.6 - rec.pose.z) > 0;
+    const size = propType(type).size;
+    check(`${size} (${type}) in the open: the copy appears beside it, on the side facing the player, ${(PROP_RULES.copyGap * 100).toFixed(0)} cm from touching`,
+      res.ok && spawnProblem(w, "A", 0) === null && side && towardPlayer && Math.abs(d - (2 * r + PROP_RULES.copyGap)) < 1e-3,
+      `${JSON.stringify(res)} ${spawnProblem(w, "A", 0) ?? ""} ${d.toFixed(3)} m apart (radius ${r.toFixed(2)}), side ${side}, toward player ${towardPlayer}`);
+    const baseY = a.y + w.bodies.get("A")!.form.centerToBase;
+    idle(w, "A", 30);
+    check(`${size}: rests exactly on the ground (no drop, no sinking) and the original never moved`,
+      Math.abs(baseY - rec.pose.y) < 1e-5 && Math.abs(a.y + w.bodies.get("A")!.form.centerToBase - rec.pose.y) < 0.01 && a.grounded && poseKey(w, 0) === before,
+      `base ${baseY.toFixed(4)} -> ${(a.y + w.bodies.get("A")!.form.centerToBase).toFixed(4)}, original y ${rec.pose.y}`);
+  }
+
+  // 2. The preferred side is blocked by a wall: the other side. Both sides blocked (a wall and another
+  //    player standing there): a diagonal or the front/back, still valid.
+  {
+    const r = propType("barrel").collision.radius;
+    const wallX = 2 * r + 0.05; // a wall right where the +X side copy would stand
+    const w = world(yard([{ id: 0, type: "barrel", pos: [0, 0, 0], yaw: 0 }], [box(wallX + 0.1, 1, 0, 0.2, 2, 6)]));
+    human(w, "A", 0.6, 0, 2.6); // nearer the +X side, which the wall blocks
+    const res = w.props.transform("A", 0, aim(w, "A", 0), tick);
+    const a = w.bodies.get("A")!.state;
+    check("preferred side blocked by a wall: the copy appears on the other side", res.ok && spawnProblem(w, "A", 0) === null && a.x < -2 * r && Math.abs(a.z) < 1e-3,
+      `${JSON.stringify(res)} ${spawnProblem(w, "A", 0) ?? ""} copy at (${a.x.toFixed(2)}, ${a.z.toFixed(2)})`);
+
+    const w2 = world(yard([{ id: 0, type: "barrel", pos: [0, 0, 0], yaw: 0 }], [box(wallX + 0.1, 1, 0, 0.2, 2, 6)]));
+    human(w2, "B", -(2 * r + PROP_RULES.copyGap), 0, 0); // a player standing on the other side spot
+    human(w2, "A", 0.6, 0, 2.6);
+    const res2 = w2.props.transform("A", 0, aim(w2, "A", 0), tick);
+    const a2 = w2.bodies.get("A")!.state;
+    const onSide = Math.abs(a2.z) < 1e-3;
+    check("both sides blocked (a wall, a player standing there): a diagonal or front/back spot, overlapping nobody", res2.ok && spawnProblem(w2, "A", 0) === null && !onSide,
+      `${JSON.stringify(res2)} ${spawnProblem(w2, "A", 0) ?? ""} copy at (${a2.x.toFixed(2)}, ${a2.z.toFixed(2)})`);
+  }
+
+  // 3. Tight spaces.
+  {
+    // A corridor just wider than a crate: never beside it, but along the corridor.
+    const r = propType("crate").collision.radius;
+    const half = r + 0.15;
+    const w = world(yard([{ id: 0, type: "crate", pos: [0, 0, 0], yaw: 0 }], [box(-half - 0.1, 1, 0, 0.2, 2, 12), box(half + 0.1, 1, 0, 0.2, 2, 12)]));
+    human(w, "A", 0, 0, 3);
+    const res = w.props.transform("A", 0, aim(w, "A", 0), tick);
+    const a = w.bodies.get("A")!.state;
+    check("narrow corridor: the copy appears along the corridor (toward the player), inside the walls", res.ok && spawnProblem(w, "A", 0) === null && Math.abs(a.x) + r < half && a.z > 2 * r,
+      `${JSON.stringify(res)} ${spawnProblem(w, "A", 0) ?? ""} copy at (${a.x.toFixed(2)}, ${a.z.toFixed(2)})`);
+  }
+  {
+    // A bucket in a low pen (seen over its wall) with no room beside it inside: the copy appears where the player stands
+    // (outside the pen, never through its wall, never overlapping the original).
+    const r = propType("bucket").collision.radius, half = r + 0.12;
+    const pen = [box(-half - 0.05, 0.15, 0, 0.1, 0.3, 2 * half + 0.2), box(half + 0.05, 0.15, 0, 0.1, 0.3, 2 * half + 0.2), box(0, 0.15, -half - 0.05, 2 * half + 0.2, 0.3, 0.1), box(0, 0.15, half + 0.05, 2 * half + 0.2, 0.3, 0.1)];
+    const w = world(yard([{ id: 0, type: "bucket", pos: [0, 0, 0], yaw: 0 }], pen));
+    const pa = human(w, "A", 0, 0, 2.2);
+    const stood = { x: pa.state.x, z: pa.state.z };
+    const res = w.props.transform("A", 0, aim(w, "A", 0), tick);
+    const a = w.bodies.get("A")!.state;
+    check("no room beside it (a pen): the copy appears where the player stands instead",
+      res.ok && spawnProblem(w, "A", 0) === null && Math.hypot(a.x - stood.x, a.z - stood.z) < 1e-3,
+      `${JSON.stringify(res)} ${spawnProblem(w, "A", 0) ?? ""} copy at (${a.x.toFixed(2)}, ${a.z.toFixed(2)}), player stood at (${stood.x.toFixed(2)}, ${stood.z.toFixed(2)})`);
+
+    // ...and if someone else stands right there too, it is refused: nothing changes, nobody overlaps.
+    const w2 = world(yard([{ id: 0, type: "bucket", pos: [0, 0, 0], yaw: 0 }], pen));
+    human(w2, "B", 0, 0, 2.2);
+    human(w2, "A", 0, 0, 2.2);
+    const before = { ...w2.bodies.get("A")!.state };
+    const res2 = w2.props.transform("A", 0, aim(w2, "A", 0), tick);
+    const a2 = w2.bodies.get("A")!;
+    check("no valid spot anywhere: the transformation is refused (no_room) and nothing changes",
+      !res2.ok && res2.code === "no_room" && a2.form === HUMAN_FORM && a2.state.x === before.x && a2.state.z === before.z && w2.props.records[0]!.owner === null && invariants(w2) === null,
+      JSON.stringify(res2));
+  }
+  {
+    // Indoors on the farm: the kitchen chair (table, walls and other chairs around it) and the kitchen bucket.
+    for (const [type, near, from] of [["chair", [-12.4, 5.5], [-13.6, 7.3]], ["bucket", [-8.65, 4.65], [-9.9, 5.2]]] as const) {
+      const w = world();
+      const id = idOf(type, near as [number, number]);
+      human(w, "A", from[0], HOUSE.floorY, from[1]);
+      const res = w.props.transform("A", id, aim(w, "A", id), tick);
+      const a = w.bodies.get("A")!.state;
+      check(`farmhouse kitchen ${type}: a valid spot beside it, on the floor`, res.ok && spawnProblem(w, "A", id) === null && Math.abs(a.y + w.bodies.get("A")!.form.centerToBase - HOUSE.floorY) < 0.01,
+        `${JSON.stringify(res)} ${spawnProblem(w, "A", id) ?? ""} copy at (${a.x.toFixed(2)}, ${a.z.toFixed(2)})`);
+    }
+  }
+
+  // 4. Simultaneous transformations in one tick into neighbouring props, and one with a player in the way.
+  {
+    const w = world(yard([
+      { id: 0, type: "drum", pos: [0, 0, 0], yaw: 0 }, { id: 1, type: "drum", pos: [1.3, 0, 0], yaw: 0 },
+      { id: 2, type: "tire", pos: [-2.6, 0, 0.2], yaw: 0.3 },
+    ]));
+    human(w, "A", 0.2, 0, 2.6);
+    human(w, "B", 1.1, 0, 2.6);
+    human(w, "C", -2.3, 0, 2.9);
+    // A and B, same tick (the room handles them one after another): B's preferred spot is A's new copy.
+    const ra = w.props.transform("A", 0, aim(w, "A", 0), tick);
+    const rb = w.props.transform("B", 1, aim(w, "B", 1), tick);
+    const rc = w.props.transform("C", 2, aim(w, "C", 2), tick);
+    const problems = ([["A", 0], ["B", 1], ["C", 2]] as const).map(([p, id]) => spawnProblem(w, p, id)).filter(Boolean);
+    const pa = w.bodies.get("A")!.state, pb = w.bodies.get("B")!.state, pc = w.bodies.get("C")!.state;
+    const ab = Math.hypot(pa.x - pb.x, pa.z - pb.z), rD = propType("drum").collision.radius;
+    let originalsClear = true;
+    for (const p of [pa, pb, pc]) for (const id of [0, 1, 2]) {
+      const rec = w.props.records[id]!, need = propType(w.map.props[id]!.type).collision.radius;
+      const me = p === pc ? propType("tire").collision.radius : rD;
+      if (Math.hypot(p.x - rec.pose.x, p.z - rec.pose.z) < me + need - 1e-4) originalsClear = false;
+    }
+    check("three transformations in one tick: all succeed, each copy beside its own original", ra.ok && rb.ok && rc.ok && problems.length === 0, `${JSON.stringify([ra, rb, rc])} ${problems.join("; ")}`);
+    check("...and no copy overlaps another copy or any original", ab >= 2 * rD - 1e-4 && originalsClear, `A–B ${ab.toFixed(2)} m (radii ${(2 * rD).toFixed(2)})`);
+    idle(w, "A", 1); idle(w, "B", 1); idle(w, "C", 1);
+    check("...and every original stays exactly where it was", [0, 1, 2].every((id) => {
+      const p = w.map.props[id]!, rec = w.props.records[id]!;
+      return rec.pose.x === Math.fround(p.pos[0]) && rec.pose.z === Math.fround(p.pos[2]) && rec.pose.y === Math.fround(p.pos[1]);
+    }) && invariants(w) === null, invariants(w) ?? "");
+  }
+
+  // 5. Every prop on the farm, in the authored layout and two seeded ones: where a beside-spot exists it is
+  //    valid (fits, clear of the original and the map bounds, on the original's level); report the coverage.
+  {
+    const w = world();
+    const isStatic = (c: Parameters<typeof w.bodies.props.propOf>[0]) => w.bodies.props.propOf(c) === undefined && !w.bodies.doors.isDoor(c);
+    const bySize: Record<string, [number, number]> = { small: [0, 0], medium: [0, 0], large: [0, 0] };
+    let bad = "";
+    for (const seed of [0, 2024, 31337]) {
+      if (seed) w.props.applyLayout(generatePropLayout(FARM_MAP, seed, w.bodies.phys, isStatic).poses);
+      for (const p of FARM_MAP.props) {
+        const f = formSpec(FARM_MAP.props, p.id), rec = w.props.records[p.id]!, r = f.shape.radius, size = propType(p.type).size;
+        const s = findCopySpot(w.bodies.phys, f, rec.pose, { x: rec.pose.x + 2, z: rec.pose.z + 2 }, FARM_MAP.bounds, [],
+          w.bodies.props.collider(p.id), (c) => w.bodies.props.propOf(c) !== undefined);
+        bySize[size]![1]++;
+        if (!s) continue;
+        bySize[size]![0]++;
+        const apart = Math.hypot(s.x - rec.pose.x, s.z - rec.pose.z), baseY = s.y + f.centerToBase;
+        if (!bad && (apart < 2 * r + PROP_RULES.copyGap - 1e-4 || !formFitsAt(w.bodies.phys, f, s.x, s.y, s.z) || Math.abs(baseY - rec.pose.y) > PROP_RULES.copyMaxStep ||
+          s.x - r < FARM_MAP.bounds.minX || s.x + r > FARM_MAP.bounds.maxX || s.z - r < FARM_MAP.bounds.minZ || s.z + r > FARM_MAP.bounds.maxZ)) bad = `${p.type} #${p.id} (seed ${seed})`;
+      }
+    }
+    const found = Object.values(bySize).reduce((n, [a]) => n + a, 0), total = Object.values(bySize).reduce((n, [, b]) => n + b, 0);
+    check("every prop on the farm (3 layouts): each spot found is valid", bad === "", bad);
+    check("a spot beside the original exists for at least 90% of farm props of every size (the rest use the fallback)",
+      Object.values(bySize).every(([a, b]) => a >= 0.9 * b), Object.entries(bySize).map(([k, [a, b]]) => `${k} ${a}/${b}`).join(", ") + `, all ${found}/${total}`);
+  }
 }
 
 // ------------------------------------------------------------------ return to normal

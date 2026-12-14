@@ -39,8 +39,13 @@ export const BodyState = schema(
     skillTicks: t.uint16().default(0),
     /** Milestone 8: head-jump stun ticks left (predicted like the skill). */
     stun: t.uint16().default(0),
+    /** Prop body pose (0 upright, 1 falling over, 2 lying / rolling, 3 getting up) and ticks in it (predicted). */
+    pose: t.uint8().default(0),
+    poseTicks: t.uint16().default(0),
     /** Hunter: tick of the latest Prop Scan (drives the pulse others see). */
     scanTick: t.uint32().default(0),
+    /** Disguised: the copy's prop state bits (PROP_FLAG: a cupboard's doors). */
+    flags: t.uint8().default(0),
   },
   "BodyState",
 );
@@ -50,10 +55,10 @@ export type BodyState = SchemaType<typeof BodyState>;
 export const TeamState = schema(
   {
     health: t.uint8().default(100),
-    /** Exact survivor state: none / active / downed / captured / escaped / eliminated. */
+    /** Exact survivor state: none / active / downed / carried / captured / escaped / eliminated. */
     status: t.string().default("none"),
     captures: t.uint8().default(0),
-    /** Current channel ("objective", "capture", "rescue", "escape" or "") and its progress 0..1. */
+    /** Current channel ("objective", "capture", "imprison", "rescue", "gate", "escape" or "") and its progress 0..1. */
     action: t.string().default(""),
     actionProgress: t.float32().default(0),
     /** Rescued survivors can't be hurt until this tick. */
@@ -61,6 +66,10 @@ export const TeamState = schema(
     /** Ability 1 (Q: scan / decoy) is ready again at this tick. */
     abilityReadyTick: t.uint32().default(0),
     decoysLeft: t.uint8().default(0),
+    /** Health of the current disguise (0 in human form). */
+    propHealth: t.uint8().default(0),
+    /** Hunter: carrying a survivor right now. */
+    carrying: t.boolean().default(false),
   },
   "TeamState",
 );
@@ -81,6 +90,12 @@ export const PlayerState = schema(
     publicStatus: t.string().default("none"),
     /** Rounds hunted in this room (lobby roster). */
     hunts: t.uint8().default(0),
+    /** Lobby role choice ("" / "survivor" / "hunter"); public so everyone sees who holds the hunter slot. */
+    pick: t.string().default(""),
+    /** Microphone state ("off" / "live" / "muted" / "blocked"). */
+    mic: t.string().default("off"),
+    /** Lobby: in the character lineup (choosing a role), not yet on the farm warm-up. */
+    lineup: t.boolean().default(false),
   },
   "PlayerState",
 );
@@ -96,6 +111,8 @@ export const PropState = schema(
     y: t.float32().default(0),
     z: t.float32().default(0),
     yaw: t.float32().default(0),
+    /** PROP_FLAG bits (a cupboard's doors). */
+    flags: t.uint8().default(0),
   },
   "PropState",
 );
@@ -115,6 +132,8 @@ export const EntityState = schema(
     heading: t.float32().default(0),
     tiltX: t.float32().default(0),
     tiltZ: t.float32().default(0),
+    /** PROP_FLAG bits, exactly as an original's (a cupboard's doors). */
+    flags: t.uint8().default(0),
   },
   "EntityState",
 );
@@ -158,9 +177,16 @@ export const NiddyRoomState = schema(
     capturedCount: t.uint8().default(0),
     objectivesDone: t.uint8().default(0),
     roundSeconds: t.uint16().default(0),
+    /** At least one escape gate is open. */
     escapeOpen: t.boolean().default(false),
+    /** Enough machines repaired: the gate switches are live. */
+    gatesPowered: t.boolean().default(false),
+    /** Escape gates (map order): progress, open (done), busy. */
+    gates: t.array(ObjectiveState),
     /** Milestone 8: seed of the current prop layout (0 = the authored layout). */
     layoutSeed: t.uint32().default(0),
+    /** Global Voice: everyone hears everyone during a round (otherwise teammates only). */
+    voiceGlobal: t.boolean().default(false),
     objectives: t.array(ObjectiveState),
     players: t.map(PlayerState),
     /**

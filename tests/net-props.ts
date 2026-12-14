@@ -12,7 +12,7 @@ import { Client, type Room } from "@colyseus/sdk";
 import { spawn } from "node:child_process";
 import {
   Button, FARM_MAP, MAX_PLAYERS, NO_PROP, PLAYER_SHAPE, RECONNECT_GRACE_SECONDS, ROOM_NAME,
-  HUMAN_FORM, formFitsAt, initPhysics, propType, type NetRoomState,
+  HUMAN_FORM, POSE, PROP_RULES, formFitsAt, initPhysics, propType, type NetRoomState,
 } from "@niddynight/shared";
 import { NetBot, seenIn, sleep } from "./support/netBot.js";
 
@@ -95,9 +95,18 @@ const views = rooms.map(ownershipView);
 check("all clients receive the transformed state", rooms.every((r) => seenIn(r, winner.id)?.prop === drum && ownerOf(r, drum) === winner.id));
 check("prop ownership is consistent across all clients", views.every((v) => v === views[0]), views[0]!);
 const orig = FARM_MAP.props[drum]!;
-check("the copy begins at the original's position and orientation; the original did not move", Math.abs(winner.server.x - orig.pos[0]) < 1e-4 && Math.abs(winner.server.z - orig.pos[2]) < 1e-4 && Math.abs(winner.server.heading - orig.yaw) < 1e-6 &&
-  rooms.every((r) => { const p = r.state.props.at(drum)!; return p.x === Math.fround(orig.pos[0]) && p.z === Math.fround(orig.pos[2]); }),
-  `copy at (${winner.server.x.toFixed(2)}, ${winner.server.z.toFixed(2)}), original at (${orig.pos[0]}, ${orig.pos[2]})`);
+{
+  // The server picks the spot beside the original; every client receives that same spot.
+  const r0 = propType(orig.type).collision.radius;
+  const apart = Math.hypot(winner.server.x - orig.pos[0], winner.server.z - orig.pos[2]);
+  const maxApart = 2 * r0 + PROP_RULES.copyGap + Math.max(...PROP_RULES.copyRingExtras);
+  check("the copy appears beside the original (not on it) with its orientation; the original did not move",
+    apart >= 2 * r0 + PROP_RULES.copyGap - 1e-4 && apart <= maxApart + 1e-4 && Math.abs(winner.server.heading - orig.yaw) < 1e-6 &&
+    rooms.every((r) => { const p = r.state.props.at(drum)!; return p.x === Math.fround(orig.pos[0]) && p.z === Math.fround(orig.pos[2]); }),
+    `copy at (${winner.server.x.toFixed(2)}, ${winner.server.z.toFixed(2)}), original at (${orig.pos[0]}, ${orig.pos[2]}), ${apart.toFixed(2)} m apart`);
+  check("every client sees the copy at the server's spot", rooms.every((r) => { const s = seenIn(r, winner.id); return !!s && s.x === winner.server.x && s.z === winner.server.z; }),
+    rooms.map((r) => { const s = seenIn(r, winner.id); return s ? `(${s.x.toFixed(3)}, ${s.z.toFixed(3)})` : "none"; }).join(" "));
+}
 
 // Rapid repeated clicks from both.
 const restBefore = { ...rooms[0]!.state.props.at(drum)! };
@@ -264,6 +273,29 @@ section(`Transformed movement under ${LATENCY_MS} ms simulated latency`);
     check("tipping (pitch/roll) stays identical under latency: no rotation corrections", bot.maxTiltError === 0 && s.tiltX === bot.state.tiltX && s.tiltZ === bot.state.tiltZ, `largest tilt disagreement ${(bot.maxTiltError * 57.3).toFixed(4)}°`);
     const rv = await bot.revert();
     check("return to normal works under latency", rv.ok, JSON.stringify(rv));
+
+    // Rolling under latency: a tyre tips over (C), rolls, steers, bumps into things and gets up again,
+    // all predicted with the same shared step: no corrections, identical pose and spin.
+    const tyre = propNear("tire", 4.6, -11.6);
+    const route = await bot.walk([[10, -6.0], [3.5, -6.0], [4.6, -9.1]]);
+    if (route) console.log(`      (walk: ${route})`);
+    await bot.settle();
+    const tt = await bot.transform(tyre);
+    const c0 = bot.corrections;
+    let lay = 0, maxSp = 0;
+    const watch = () => { if (bot.state.pose === POSE.lying) { lay++; maxSp = Math.max(maxSp, Math.hypot(bot.state.vx, bot.state.vz)); } };
+    for (let i = 0; i < 12; i++) { await bot.tick(Button.Forward, Math.PI / 2); watch(); }
+    await bot.tick(Button.Forward | Button.Roll, Math.PI / 2); watch();
+    for (let i = 0; i < 30; i++) { await bot.tick(Button.Forward, Math.PI / 2); watch(); }
+    for (let i = 0; i < 20; i++) { await bot.tick(Button.Forward | Button.Left, Math.PI / 2); watch(); }
+    for (let i = 0; i < 150 && bot.state.pose !== POSE.upright; i++) { await bot.tick(0, Math.PI / 2); watch(); }
+    await bot.settle(120);
+    const rs = bot.server;
+    const rerr = Math.hypot(rs.x - bot.state.x, rs.y - bot.state.y, rs.z - bot.state.z);
+    check("rolling stays consistent under latency: tips over, rolls, gets up, no corrections", tt.ok && lay > 10 && bot.corrections === c0 && rerr < 0.01 && rs.pose === bot.state.pose && rs.pose === POSE.upright,
+      `${JSON.stringify(tt)}, lying ${lay} ticks at up to ${maxSp.toFixed(2)} m/s, corrections ${bot.corrections - c0}, final error ${(rerr * 1000).toFixed(2)} mm`);
+    check("...orientation identical too (tilt and spin)", bot.maxTiltError === 0 && rs.heading === bot.state.heading && rs.tiltX === bot.state.tiltX && rs.tiltZ === bot.state.tiltZ);
+    await bot.revert();
     await room.leave(true);
   } finally {
     server.kill("SIGTERM");

@@ -48,6 +48,8 @@ export interface MoveParams {
   slopeKeepsSpeed: boolean;
   /** Visual tipping (pitch/roll) dynamics; null = never tips (humans). */
   tip: TipProfile | null;
+  /** Toppling / lying / rolling of a prop body; null = always upright (humans). */
+  pose: PoseProfile | null;
   /** Movement skill on Ability2 (F): props burst, the hunter slams; null = none (humans). */
   skill: SkillParams | null;
 }
@@ -95,9 +97,51 @@ export interface TipProfile {
   stiffness: number;
   /** Damping (rad/s² per rad/s). */
   damping: number;
-  /** Max tilt from upright (rad) and max tilt rate (rad/s). */
+  /** Max tilt from upright (rad): absolute limit (in the air), and the limit on the ground. Max tilt rate (rad/s). */
   maxTilt: number;
+  groundMaxTilt: number;
   maxAngVel: number;
+  /** Critical tilt (rad): the centre of mass is over the base edge (atan(2r/h)). */
+  critical: number;
+  /** A hunter's hit knocks it over (top-heavy or round things: ladder, drums, barrels) instead of only tipping it. */
+  hitTopple: boolean;
+  /** Running into a wall losing at least this much speed (m/s) knocks it over; 0 = never. */
+  bumpTopple: number;
+}
+
+/**
+ * A prop body's toppling and rolling (derived from its collision cylinder in
+ * catalog.ts). The body's position stays its "anchor": the upright collider's
+ * centre, so the base (anchor + centerToBase) is on the ground in every pose.
+ * Lying, the collider is the prop's cylinder on its side, centred `lyingOffY`
+ * above the anchor.
+ */
+export interface PoseProfile {
+  /** Collision cylinder (radius, height) of the prop itself. */
+  radius: number;
+  length: number;
+  /** Half-height of the upright (controlled, camera-headroom) collider. */
+  uprightHalf: number;
+  /** Anchor -> centre of the lying collider (y). */
+  lyingOffY: number;
+  /** Anchor -> camera pivot while lying. */
+  lyingEye: number;
+  /** Tyres, drums, barrels and other round bodies roll on their side; the rest just lie and slide. */
+  rollable: boolean;
+  /** Angular acceleration falling over its base edge (rad/s²). */
+  fallAccel: number;
+  /** Top rolling speed (m/s). */
+  maxRollSpeed: number;
+  /** Lying still this long (ticks) it gets up by itself. */
+  getUpTicks: number;
+  /** Tilt (rad) at which a rising prop hands over to the upright spring. */
+  handoff: number;
+  /** Rolling friction (m/s²) and damping (1/s): low keeps momentum (a drum coasts), high stops it soon. */
+  rollResistance: number;
+  rollDamping: number;
+  /** Steering rate while rolling (rad/s) and how much of it is lost at top speed (0..1: a fast tyre is hard to steer). */
+  rollTurnRate: number;
+  turnLoss: number;
 }
 
 export const HUMAN_MOVE: MoveParams = {
@@ -111,6 +155,7 @@ export const HUMAN_MOVE: MoveParams = {
   minSlopeSlideDeg: 50,
   slopeKeepsSpeed: false,
   tip: null,
+  pose: null,
   skill: null,
 };
 

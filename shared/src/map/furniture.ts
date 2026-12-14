@@ -232,11 +232,16 @@ export const metalDrum = (): MapShape[] => [
 /** Wheel at the front (-Z), handles toward +Z. */
 export const wheelbarrow = (): MapShape[] => [
   box(0, 0.5, -0.05, 0.62, 0.26, 0.8, C.canGreen), // tray
-  cylinder(0, 0.2, -0.55, 0.2, 0.08, C.dark, { segments: 10, rot: [0, 0, Math.PI / 2] }), // wheel
+  box(0, 0.36, -0.4, 0.3, 0.04, 0.34, C.hoop), // fork down to the wheel
   box(-0.2, 0.18, 0.2, 0.04, 0.36, 0.04, C.hoop), // legs
   box(0.2, 0.18, 0.2, 0.04, 0.36, 0.04, C.hoop),
   box(-0.25, 0.48, 0.42, 0.04, 0.04, 0.6, C.plankDark), // handles
   box(0.25, 0.48, 0.42, 0.04, 0.04, 0.6, C.plankDark),
+];
+/** The wheelbarrow's wheel (an animated part: it turns as the barrow moves), axle along X at (0, 0.2, -0.55). */
+export const wheelbarrowWheel = (): MapShape[] => [
+  cylinder(0, 0.2, -0.55, 0.2, 0.08, C.dark, { segments: 10, rot: [0, 0, Math.PI / 2] }),
+  box(0, 0.2, -0.55, 0.09, 0.36, 0.05, C.hoop), // spoke, so the turning reads
 ];
 
 export const sack = (): MapShape[] => [
@@ -287,6 +292,10 @@ export const oilLantern = (): MapShape[] => [
 
 export const toolbox = (): MapShape[] => [
   box(0, 0.12, 0, 0.5, 0.24, 0.24, 0x8a2a22),
+  box(-0.26, 0.17, 0, 0.02, 0.05, 0.08, C.dark), box(0.26, 0.17, 0, 0.02, 0.05, 0.08, C.dark), // latches
+];
+/** The toolbox lid and handle (an animated part: it rattles on its hinge at the back edge, y 0.24, z 0.12). */
+export const toolboxLid = (): MapShape[] => [
   box(0, 0.255, 0, 0.5, 0.03, 0.25, 0x6e221c),
   box(0, 0.31, 0, 0.26, 0.03, 0.04, C.dark),
   box(-0.12, 0.285, 0, 0.03, 0.05, 0.03, C.dark), box(0.12, 0.285, 0, 0.03, 0.05, 0.03, C.dark),
@@ -366,4 +375,110 @@ export const rockingChair = (): MapShape[] => [
     box(x, 0.04, 0, 0.05, 0.05, 0.78, C.plankDark),
     box(x, 0.62, 0, 0.04, 0.04, 0.44, C.plankDark),
   ]),
+];
+
+// ---------------------------------------------------------------------------
+// Prop variety: new props, and the animated parts some of them have (drawn as
+// separate pieces that move about a pivot: see PropType.parts).
+// ---------------------------------------------------------------------------
+
+const STRAW = 0xb89a4a;
+const BRASS = 0xb08d3a;
+const PUMPKIN = 0xd2691e;
+
+/** Scarecrow on a staked cross foot: pole, sack shirt, pumpkin head, hat. Arms are a part (they sway). */
+export const scarecrow = (): MapShape[] => [
+  box(0, 0.03, 0, 0.6, 0.06, 0.08, C.plankDark), box(0, 0.03, 0, 0.08, 0.06, 0.6, C.plankDark), // foot
+  cylinder(0, 1.0, 0, 0.05, 1.9, C.plankDark, { segments: 6 }), // pole
+  box(0, 1.33, 0, 0.46, 0.66, 0.26, C.fabricRed), // shirt
+  box(0, 0.98, 0, 0.36, 0.1, 0.22, STRAW), // straw spilling from the hem
+  box(0, 1.03, 0, 0.48, 0.05, 0.28, C.twine), // belt
+  cylinder(0, 1.86, 0, 0.19, 0.32, PUMPKIN, { segments: 8 }), // head
+  cylinder(0, 2.04, 0, 0.27, 0.03, C.dark, { segments: 8 }), // hat brim
+  cylinder(0, 2.13, 0, 0.14, 0.16, C.dark, { segments: 8, radiusTop: 0.12 }), // hat crown
+];
+/** Scarecrow arms: crossbar, sleeves and straw hands; pivot at the pole (0, 1.6, 0). */
+export const scarecrowArms = (): MapShape[] => [
+  box(0, 1.6, 0, 1.06, 0.06, 0.06, C.plankDark),
+  box(-0.36, 1.6, 0, 0.3, 0.15, 0.15, C.fabricRed), box(0.36, 1.6, 0, 0.3, 0.15, 0.15, C.fabricRed),
+  box(-0.55, 1.6, 0, 0.08, 0.1, 0.1, STRAW), box(0.55, 1.6, 0, 0.08, 0.1, 0.1, STRAW),
+];
+
+/** Small two-door cupboard on short feet. The body is open at the front (shelf inside); the doors are parts. */
+export const cupboard = (): MapShape[] => [
+  box(-0.335, 0.56, 0.02, 0.03, 1.0, 0.38, C.plank), box(0.335, 0.56, 0.02, 0.03, 1.0, 0.38, C.plank), // sides
+  box(0, 1.075, 0.02, 0.72, 0.03, 0.42, C.plankDark), // top
+  box(0, 0.075, 0.02, 0.64, 0.03, 0.38, C.plank), // bottom
+  box(0, 0.56, 0.195, 0.64, 1.0, 0.03, C.plankDark), // back
+  box(0, 0.58, 0.04, 0.64, 0.025, 0.3, C.plank), // shelf
+  box(-0.1, 0.15, 0.04, 0.16, 0.12, 0.14, C.burlap), box(0.14, 0.66, 0.05, 0.12, 0.14, 0.12, C.terracotta), // jars and a sack inside
+  ...[[-0.3, -0.13], [0.3, -0.13], [-0.3, 0.17], [0.3, 0.17]].map(([x, z]) => box(x!, 0.03, z!, 0.05, 0.06, 0.05, C.plankDark)), // feet
+];
+/** Left / right cupboard door: hinged at the outer edge, front face z = -0.18. */
+export const cupboardDoor = (side: -1 | 1) => (): MapShape[] => [
+  box(side * 0.17, 0.56, -0.175, 0.33, 0.96, 0.025, C.plankDark),
+  box(side * 0.17, 0.56, -0.19, 0.27, 0.86, 0.01, C.plank), // panel
+  box(side * 0.03, 0.6, -0.2, 0.025, 0.06, 0.02, BRASS), // knob
+];
+
+/** Rocking horse: body on legs, standing on two curved rockers. Rocks about X (front/back). */
+export const rockingHorse = (): MapShape[] => [
+  ...[-0.14, 0.14].flatMap((x) => [
+    box(x, 0.06, 0, 0.04, 0.05, 0.56, C.plankDark),
+    box(x, 0.085, -0.38, 0.04, 0.05, 0.22, C.plankDark, { rot: [0.35, 0, 0] }),
+    box(x, 0.085, 0.38, 0.04, 0.05, 0.22, C.plankDark, { rot: [-0.35, 0, 0] }),
+  ]),
+  ...[[-0.1, -0.2], [0.1, -0.2], [-0.1, 0.2], [0.1, 0.2]].map(([x, z]) => box(x!, 0.3, z!, 0.05, 0.42, 0.05, 0xd8cfc0)), // legs
+  box(0, 0.58, 0, 0.22, 0.2, 0.6, 0xd8cfc0), // body
+  box(0, 0.7, 0.02, 0.24, 0.04, 0.24, C.fabricRed), // saddle
+  box(0, 0.8, -0.3, 0.14, 0.32, 0.12, 0xd8cfc0, { rot: [-0.4, 0, 0] }), // neck
+  box(0, 0.95, -0.4, 0.13, 0.14, 0.24, 0xd8cfc0), // head
+  box(0, 0.92, -0.25, 0.04, 0.26, 0.1, C.dark, { rot: [-0.4, 0, 0] }), // mane
+  box(0, 0.58, 0.33, 0.06, 0.22, 0.05, C.dark, { rot: [0.5, 0, 0] }), // tail
+  box(0, 0.62, -0.18, 0.26, 0.03, 0.03, C.dark), // handles
+];
+
+/** Wooden A-frame stepladder: front rails with four steps, splayed back legs, a cap on top. */
+export const stepLadder = (): MapShape[] => [
+  ...[-0.22, 0.22].flatMap((x) => [
+    box(x, 0.87, -0.12, 0.05, 1.72, 0.06, C.plank, { rot: [0.16, 0, 0] }), // front rail
+    box(x * 0.9, 0.84, 0.16, 0.05, 1.66, 0.05, C.plankDark, { rot: [-0.18, 0, 0] }), // back leg
+  ]),
+  ...[0.35, 0.7, 1.05, 1.4].map((y) => box(0, y, -0.12 - (0.85 - y) * 0.16, 0.44, 0.04, 0.13, C.plank)), // steps
+  box(0, 1.73, 0.02, 0.5, 0.05, 0.22, C.plankDark), // cap
+  box(0, 0.6, 0.03, 0.36, 0.02, 0.02, C.twine), // spreader cord
+];
+
+/** Grandfather clock: plinth, trunk with a dark window, hood with the dial. The pendulum is a part. */
+export const grandfatherClock = (): MapShape[] => [
+  box(0, 0.15, 0, 0.54, 0.3, 0.34, C.plankDark), // plinth
+  box(0, 0.85, 0, 0.42, 1.1, 0.28, C.barrelWood), // trunk
+  box(0, 0.86, -0.141, 0.26, 0.8, 0.005, C.dark), // window
+  box(0, 1.65, 0, 0.5, 0.5, 0.34, C.plankDark), // hood
+  cylinder(0, 1.65, -0.17, 0.16, 0.02, C.trim, { segments: 12, rot: [Math.PI / 2, 0, 0] }), // dial
+  box(0, 1.7, -0.183, 0.015, 0.12, 0.006, C.dark), box(0.04, 1.64, -0.183, 0.09, 0.012, 0.006, C.dark), // hands
+  box(0, 1.94, 0, 0.56, 0.08, 0.38, C.plankDark), // crown
+];
+/** Pendulum (rod and brass bob) in front of the trunk window; pivot (0, 1.3, -0.15). */
+export const clockPendulum = (): MapShape[] => [
+  box(0, 0.99, -0.15, 0.015, 0.62, 0.01, BRASS),
+  cylinder(0, 0.66, -0.15, 0.07, 0.015, BRASS, { segments: 10, rot: [Math.PI / 2, 0, 0] }),
+];
+
+/** Birdhouse on a post with a cross foot: little house, pitched roof, round entrance and a perch. */
+export const birdhouse = (): MapShape[] => [
+  box(0, 0.03, 0, 0.5, 0.06, 0.08, C.plankDark), box(0, 0.03, 0, 0.08, 0.06, 0.5, C.plankDark),
+  box(0, 0.72, 0, 0.07, 1.32, 0.07, C.plankDark), // post
+  box(0, 1.5, 0, 0.26, 0.24, 0.24, 0x8a6c4a), // house
+  box(-0.08, 1.67, 0, 0.2, 0.03, 0.3, C.barnRed, { rot: [0, 0, 0.6] }), box(0.08, 1.67, 0, 0.2, 0.03, 0.3, C.barnRed, { rot: [0, 0, -0.6] }), // roof
+  cylinder(0, 1.53, -0.12, 0.045, 0.01, C.dark, { segments: 8, rot: [Math.PI / 2, 0, 0] }), // entrance
+  box(0, 1.44, -0.15, 0.015, 0.015, 0.07, C.plankDark), // perch
+];
+
+/** Round hay bale standing on end, with twine rings. Rolls when it tips onto its round side. */
+export const roundBale = (): MapShape[] => [
+  cylinder(0, 0.45, 0, 0.6, 0.9, C.hay, { segments: 12 }),
+  cylinder(0, 0.25, 0, 0.605, 0.025, C.twine, { segments: 12 }),
+  cylinder(0, 0.65, 0, 0.605, 0.025, C.twine, { segments: 12 }),
+  cylinder(0, 0.905, 0, 0.45, 0.01, 0xb08a3a, { segments: 12 }),
 ];

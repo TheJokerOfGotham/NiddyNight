@@ -81,7 +81,7 @@ for (const level of (process.env.LEVELS?.split(",") ?? ["low", "medium", "high"]
   const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1 });
   await ctx.addInitScript("window.__name = (f) => f;");
   const page = await ctx.newPage();
-  await page.goto(`${CLIENT_URL}/?debug=1&quality=${level}`);
+  await page.goto(`${CLIENT_URL}/?debug=1&lineup=skip&quality=${level}`);
   await page.waitForFunction(() => !!(window as any).__niddy);
   await page.evaluate(() => { document.getElementById("lobby")!.hidden = true; (window as any).__niddy.setRain(false); });
   for (const [name, v] of Object.entries(process.env.AB || process.env.ROUND_ONLY ? {} : FREE)) {
@@ -95,7 +95,7 @@ for (const level of (process.env.LEVELS?.split(",") ?? ["low", "medium", "high"]
   const ctx2 = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1 });
   await ctx2.addInitScript("window.__name = (f) => f;");
   const hp = await ctx2.newPage();
-  await hp.goto(`${CLIENT_URL}/?debug=1&quality=${level}&hunter=1&fast=1&thunder=3`);
+  await hp.goto(`${CLIENT_URL}/?debug=1&lineup=skip&quality=${level}&hunter=1&fast=1&thunder=3`);
   await hp.fill("#name-input", "PerfHunter");
   await hp.click("#create-btn");
   await hp.waitForSelector("#hud:not([hidden])");

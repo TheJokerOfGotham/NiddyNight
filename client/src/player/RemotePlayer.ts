@@ -61,6 +61,10 @@ export class RemotePlayer {
   renderTiltZ = 0;
   /** Skill ticks left at the render time (drives slam / burst effects in step with the movement). */
   renderSkillTicks = 0;
+  /** Standing still on a bench seat (set by the session each frame): sit down. */
+  seated = false;
+  /** Latest prop state flags (PROP_FLAG) of the player's copy. */
+  flags = 0;
   /** Hunter: tick of their latest scan (a change plays the pulse). */
   scanTick = 0;
   /** In the room and connected (a dropped player's human body is hidden; their prop stays put). */
@@ -123,6 +127,7 @@ export class RemotePlayer {
     if (p.role !== this.role) this.setRole(p.role);
     this.status = p.status;
     this.scanTick = p.scanTick ?? 0;
+    this.flags = p.flags ?? 0;
     if (p.alive !== this.alive) {
       this.alive = p.alive;
       this.applyVisibility();
@@ -279,7 +284,7 @@ export class RemotePlayer {
     }
     this.prevSkill = skillTicks;
     if (this.root.visible) {
-      this.rig.update(dt, sprinting ? Math.max(this.speed, 6) : this.speed, Math.abs(this.vy) > 1.2, this.status === "captured");
+      this.rig.update(dt, sprinting ? Math.max(this.speed, 6) : this.speed, Math.abs(this.vy) > 1.2, this.status === "captured", this.seated && this.speed < 0.3);
       this.rig.look(pitch);
     }
   }

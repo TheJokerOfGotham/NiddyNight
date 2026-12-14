@@ -105,6 +105,12 @@ button.small { padding: 3px 8px; font-size: 12px; }
 #health-fill { height: 100%; width: 100%; background: #6fcf7c; transition: width 150ms ease-out, background-color 150ms linear; }
 #health.injured #health-fill { background: #e8a23a; }
 #health.critical #health-fill { background: #e2574c; }
+#prop-health {
+  position: absolute; left: 16px; bottom: 38px; width: 180px; height: 12px; border-radius: 6px;
+  background: rgba(8, 12, 28, 0.7); border: 1px solid var(--border); overflow: hidden;
+}
+#prop-health-fill { height: 100%; width: 100%; background: #b58cf0; transition: width 150ms ease-out; }
+#prop-health-text { position: absolute; inset: 0; font-size: 9px; line-height: 12px; text-align: center; color: #fff; text-shadow: 0 0 2px #000; }
 #health-text { position: absolute; inset: 0; font-size: 11px; line-height: 16px; text-align: center; color: #fff; text-shadow: 0 0 2px #000; }
 #cooldown {
   position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%;
@@ -308,9 +314,241 @@ select { font: inherit; padding: 6px 8px; border-radius: 6px; background: rgba(2
 }
 @media (min-width: 2000px) {
   #hud { font-size: 18px; }
-  #round-info, #role-badge, #abilities, #health, .room-card, .net-card { zoom: 1.25; }
+  #round-info, #role-badge, #abilities, #health, #prop-health, .room-card, .net-card { zoom: 1.25; }
 }
 #lp-roster .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
 #lp-roster li.away { opacity: 0.45; }
 /* While the lobby panel is open, the room card only shows the code (the panel has the roster). */
 #hud.in-lobby #player-list { display: none; }
+
+/* Lobby role selection: two cards, the chosen one lit; the hunter card shows who holds the one slot. */
+.lp-roles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.role-card {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 10px 10px 8px; text-align: left;
+  border-radius: 10px; border: 1px solid var(--border); background: rgba(255, 255, 255, 0.05); color: var(--text); cursor: pointer;
+  transition: background 120ms, border-color 120ms, box-shadow 120ms;
+}
+.role-card:hover:not(:disabled) { background: rgba(255, 255, 255, 0.09); }
+.role-card .rc-title { font-weight: 800; font-size: 15px; letter-spacing: 0.04em; text-transform: uppercase; }
+.role-card .rc-sub { font-size: 11px; color: var(--muted); line-height: 1.3; }
+.role-card .rc-meta { font-size: 11px; font-weight: 700; margin-top: 2px; }
+.role-card.survivor .rc-title, .role-card.survivor .rc-meta { color: #7fc8ff; }
+.role-card.hunter .rc-title, .role-card.hunter .rc-meta { color: #ff8a75; }
+.role-card.survivor[aria-pressed="true"] { border-color: #7fc8ff; background: rgba(127, 200, 255, 0.14); box-shadow: 0 0 0 1px #7fc8ff inset; }
+.role-card.hunter[aria-pressed="true"] { border-color: #ff8a75; background: rgba(255, 138, 117, 0.14); box-shadow: 0 0 0 1px #ff8a75 inset; }
+.role-card.taken { opacity: 0.55; cursor: not-allowed; }
+.role-card.taken .rc-meta { color: var(--muted); }
+#lp-roster .lp-role { font-size: 10px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; padding: 1px 6px; border-radius: 4px; flex: none; }
+#lp-roster .lp-role.survivor { color: #0b1a26; background: #7fc8ff; }
+#lp-roster .lp-role.hunter { color: #2a0d08; background: #ff8a75; }
+#lp-roster .lp-role.none { color: var(--muted); background: rgba(255, 255, 255, 0.08); }
+.lp-status { margin: 0; font-size: 12px; color: var(--muted); }
+.lp-status.ok { color: #7ee08a; }
+.lp-status.warn { color: #f2c14d; }
+.lp-actions { display: flex; gap: 8px; align-items: stretch; }
+.lp-actions #lp-ready { flex: 1; }
+
+/* Microphone badges and buttons (roster, voice HUD). */
+.mic { font-size: 10px; font-weight: 700; padding: 1px 5px; border-radius: 4px; flex: none; letter-spacing: 0.03em; }
+.mic.live { color: #0d2412; background: #7ee08a; }
+.mic.live.speaking { box-shadow: 0 0 0 2px rgba(126, 224, 138, 0.55), 0 0 10px #7ee08a; }
+.mic.muted { color: #2b2207; background: #f2c14d; }
+.mic.blocked { color: #fff; background: #8c3a34; }
+.mic.off { color: var(--muted); background: rgba(255, 255, 255, 0.08); }
+.peer-mute { padding: 1px 6px; font-size: 10px; border-radius: 4px; flex: none; }
+.peer-mute.on { background: #8c3a34; color: #fff; }
+.mic-btn.muted { background: #6b5520; color: #fff2cc; }
+.mic-btn.blocked { background: #5a2723; color: #ffd9d5; }
+
+/* In-match voice widget (bottom left, above the health bars). */
+#voice-hud {
+  position: absolute; left: 16px; bottom: 64px; min-width: 170px; max-width: 240px; padding: 8px 10px; border-radius: 10px;
+  background: rgba(8, 12, 28, 0.72); border: 1px solid var(--border); font-size: 12px; display: flex; flex-direction: column; gap: 6px; pointer-events: auto;
+}
+.vh-row { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
+.vh-mode { font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; font-size: 11px; padding: 2px 7px; border-radius: 4px; }
+.vh-mode.team { background: #23415a; color: #bfe4ff; }
+.vh-mode.global { background: #6a3d10; color: #ffd9a8; }
+.vh-mode.lobby { background: rgba(255, 255, 255, 0.1); color: var(--text); }
+.vh-keys { font-size: 10px; }
+#voice-peers { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+#voice-peers li { display: flex; align-items: center; gap: 6px; }
+#voice-peers li .vp-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#voice-peers li.silent .vp-name { color: var(--muted); }
+
+/* Hunter proximity: dark edges, a faint cold-red tint, centre always clear. Opacity is set per frame (no transition). */
+#dread {
+  position: absolute; inset: 0; pointer-events: none; opacity: 0; will-change: opacity;
+  background: radial-gradient(ellipse at center, transparent 42%, rgba(18, 2, 6, 0.55) 72%, rgba(10, 0, 3, 0.96) 100%);
+}
+
+/* Spectating survivors: a horizontal list of who is still in play, bottom right. Above the pause menu so it
+   can be clicked with the mouse released; number keys pick while the mouse is captured. */
+#spectate-bar {
+  position: fixed; right: 16px; bottom: 16px; z-index: 30; display: flex; align-items: center; gap: 8px;
+  max-width: calc(100vw - 32px); padding: 6px 8px; border-radius: 12px;
+  background: rgba(8, 12, 28, 0.78); border: 1px solid var(--border); font-size: 12px;
+}
+#spectate-bar[hidden] { display: none; }
+#spectate-bar .sb-title { color: var(--muted); padding: 0 2px 0 4px; white-space: nowrap; }
+#spectate-list { list-style: none; margin: 0; padding: 0; display: flex; gap: 6px; overflow-x: auto; }
+#spectate-list button {
+  display: flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 8px; white-space: nowrap;
+  background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.15); color: inherit; font: inherit; cursor: pointer;
+}
+#spectate-list button:hover { background: rgba(255, 255, 255, 0.12); }
+#spectate-list button.selected { border-color: var(--accent); background: rgba(255, 200, 90, 0.16); }
+#spectate-list .sb-key { display: inline-block; min-width: 16px; text-align: center; border-radius: 4px; background: rgba(255, 255, 255, 0.15); font-size: 11px; }
+#spectate-list .sb-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+#spectate-list .sb-status { color: var(--muted); }
+#spectate-list .down .sb-status { color: #ff9a7a; }
+
+/* ---------------------------------------------------------------- How to Play */
+.htp-btn { position: relative; }
+.htp-btn.fresh::after {
+  content: "New"; position: absolute; top: -7px; right: -6px; padding: 1px 6px; border-radius: 999px;
+  font-size: 10px; font-weight: 700; letter-spacing: 0.04em; background: var(--accent); color: #1b1205;
+}
+#htp-title { background: transparent; border-style: dashed; color: var(--muted); }
+#htp-title:hover { color: var(--text); }
+
+#tutorial { z-index: 35; background: rgba(3, 5, 14, 0.72); backdrop-filter: blur(3px); }
+.tut-panel { width: max(320px, min(900px, 100%, calc((100vh - 300px) * 1.7778))); padding: 18px 20px 14px; gap: 12px; animation: tut-pop 180ms ease-out; }
+@keyframes tut-pop { from { opacity: 0; transform: translateY(8px) scale(0.985); } }
+.tut-head { display: flex; align-items: center; gap: 14px; }
+.tut-head h2 { margin: 0; font-size: 20px; letter-spacing: 0.02em; }
+.tut-tabs { display: flex; gap: 4px; padding: 3px; border-radius: 10px; background: rgba(255, 255, 255, 0.05); margin-right: auto; }
+.tut-tab { padding: 6px 14px; font-size: 14px; border: none; background: transparent; color: var(--muted); border-radius: 7px; display: flex; align-items: center; gap: 6px; }
+.tut-tab.active { background: rgba(255, 255, 255, 0.12); color: var(--text); }
+.tut-tab[data-role="survivor"].active { box-shadow: inset 0 -2px 0 #6fb8ff; }
+.tut-tab[data-role="hunter"].active { box-shadow: inset 0 -2px 0 #ff8a75; }
+.tut-check { display: none; color: #7ee08a; font-weight: 700; }
+.tut-tab.done .tut-check { display: inline; }
+.tut-close { width: 34px; height: 34px; padding: 0; border-radius: 50%; font-size: 15px; line-height: 1; }
+
+.tut-stage {
+  position: relative; margin: 0; width: 100%; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden;
+  background: #070a16; border: 1px solid var(--border);
+}
+.tut-stage img, #tut-marks, #tut-labels { position: absolute; inset: 0; width: 100%; height: 100%; }
+.tut-stage img { display: block; object-fit: cover; transition: opacity 160ms; }
+.tut-stage.loading img { opacity: 0; }
+.tut-stage.loading::before {
+  content: ""; position: absolute; left: 50%; top: 50%; width: 30px; height: 30px; margin: -15px 0 0 -15px; border-radius: 50%;
+  border: 3px solid rgba(255, 255, 255, 0.15); border-top-color: var(--accent); animation: spin 0.9s linear infinite;
+}
+.tut-stage.enter img { animation: tut-fade 240ms ease-out; }
+@keyframes tut-fade { from { opacity: 0.35; } }
+#tut-marks { pointer-events: none; }
+#tut-marks .tut-dim { animation: tut-fade-in 300ms ease-out both; }
+#tut-marks .tut-hl {
+  fill: none; stroke: var(--warm); stroke-width: 3; filter: drop-shadow(0 0 6px rgba(255, 180, 106, 0.8));
+  animation: tut-mark-in 360ms ease-out both, tut-pulse 1.8s ease-in-out 600ms infinite;
+}
+#tut-marks .tut-arrow { animation: tut-mark-in 360ms ease-out both; }
+#tut-marks .tut-arrow line { stroke: var(--warm); stroke-width: 4; stroke-linecap: round; filter: drop-shadow(0 0 4px rgba(0, 0, 0, 0.7)); }
+#tut-marks .tut-arrow polygon { fill: var(--warm); }
+@keyframes tut-mark-in { from { opacity: 0; } }
+@keyframes tut-fade-in { from { opacity: 0; } }
+@keyframes tut-pulse { 50% { stroke-opacity: 0.55; } }
+#tut-labels { pointer-events: none; }
+.tut-label {
+  position: absolute; white-space: nowrap; padding: 3px 9px; border-radius: 6px; font-size: 13px; font-weight: 700;
+  background: var(--warm); color: #1b1205; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.55);
+  animation: tut-mark-in 360ms ease-out both;
+}
+.tut-label.above { transform: translate(-50%, -100%); }
+.tut-label.below { transform: translate(-50%, 0); }
+.tut-label.left { transform: translate(-100%, -50%); }
+.tut-label.right { transform: translate(0, -50%); }
+
+.tut-body { display: flex; flex-direction: column; gap: 4px; min-height: 104px; }
+.tut-step { font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+.tut-body h3 { margin: 0; font-size: 21px; color: var(--text); }
+#tut-lines { margin: 2px 0 0; padding: 0 0 0 18px; display: flex; flex-direction: column; gap: 3px; font-size: 15px; line-height: 1.35; color: #cfd5ea; }
+#tut-lines li::marker { color: var(--warm); }
+#tut-lines .tut-offer-row { list-style: none; margin: 8px 0 0 -18px; }
+.tut-offer { border-color: var(--warm); color: var(--warm); background: transparent; }
+
+.tut-foot { display: flex; align-items: center; gap: 10px; }
+#tut-dots { list-style: none; margin: 0 auto; padding: 0; display: flex; gap: 6px; }
+.tut-dot { width: 10px; height: 10px; padding: 0; border-radius: 50%; border: none; background: rgba(255, 255, 255, 0.2); }
+.tut-dot.seen { background: rgba(255, 180, 106, 0.5); }
+.tut-dot.active { background: var(--warm); transform: scale(1.3); }
+#tut-skip { background: transparent; border-color: transparent; color: var(--muted); }
+#tut-skip:hover { color: var(--text); }
+#tut-next { min-width: 112px; }
+#tut-next.finish { background: #6ad07a; }
+.tut-keys { margin: 0; font-size: 11px; text-align: center; }
+.tut-panel button:focus-visible { outline: 2px solid var(--warm); outline-offset: 2px; }
+
+@media (max-height: 760px) {
+  .tut-panel { width: max(320px, min(820px, 100%, calc((100vh - 270px) * 1.7778))); padding: 12px 16px 10px; gap: 8px; }
+  .tut-body { min-height: 88px; }
+  .tut-body h3 { font-size: 18px; }
+  #tut-lines { font-size: 14px; }
+  .tut-label { font-size: 11px; padding: 2px 7px; }
+  .tut-keys { display: none; }
+}
+@media (max-width: 620px) {
+  .tut-head h2 { display: none; }
+  .tut-foot { flex-wrap: wrap; }
+  #tut-dots { order: -1; width: 100%; justify-content: center; }
+  #tut-next { margin-left: auto; }
+  .tut-label { font-size: 10px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tut-panel, .tut-stage.enter img, #tut-marks *, .tut-label { animation: none !important; }
+}
+
+/* Pre-match character lineup (its own 3D scene is drawn on the canvas behind this). */
+#lineup { position: fixed; inset: 0; z-index: 10; pointer-events: none; }
+#lineup > * { pointer-events: auto; }
+#ln-tags { position: absolute; inset: 0; pointer-events: none !important; overflow: hidden; }
+.ln-tag {
+  position: absolute; left: 0; top: 0; display: flex; flex-direction: column; align-items: center; gap: 3px;
+  padding: 4px 8px; border-radius: 8px; background: rgba(6, 9, 20, 0.62); border: 1px solid rgba(255, 255, 255, 0.08);
+  white-space: nowrap; font-size: 13px; will-change: transform; max-width: 150px;
+}
+.ln-tag.away { opacity: 0.6; }
+.ln-tag-top { display: flex; align-items: center; gap: 6px; }
+.ln-name { font-weight: 800; max-width: 100px; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8); }
+.ln-you { font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.08em; color: #0b1024; background: var(--accent); border-radius: 4px; padding: 1px 5px; }
+.ln-dot { width: 8px; height: 8px; border-radius: 50%; }
+.ln-dot.on { background: #6fdc85; box-shadow: 0 0 6px #6fdc85; }
+.ln-dot.away { background: #f2c14d; box-shadow: 0 0 6px #f2c14d; animation: ln-blink 1s steps(2) infinite; }
+@keyframes ln-blink { 50% { opacity: 0.25; } }
+.ln-chips { display: flex; gap: 4px; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; }
+.ln-role, .ln-where { padding: 1px 6px; border-radius: 4px; background: rgba(255, 255, 255, 0.08); }
+.ln-role.survivor { color: #7fc8ff; }
+.ln-role.hunter { color: #ff8a75; }
+.ln-role.none, .ln-where { color: var(--muted); }
+.ln-where.ready { color: #7ee08a; }
+.ln-where.away { color: #f2c14d; }
+.ln-top { position: absolute; top: 16px; left: 20px; right: 20px; display: flex; align-items: center; justify-content: space-between; gap: 16px; pointer-events: none !important; }
+.ln-top > * { pointer-events: auto; }
+.ln-brand { font-size: 28px; font-weight: 900; letter-spacing: 0.12em; text-transform: uppercase; color: var(--accent); text-shadow: 0 0 18px rgba(242, 160, 61, 0.45); }
+.ln-code { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 10px; background: rgba(6, 9, 20, 0.6); }
+.ln-code strong { font-size: 22px; letter-spacing: 0.25em; color: var(--accent); }
+.ln-panel {
+  position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); margin: 0;
+  width: min(520px, calc(100% - 32px)); padding: 16px 18px; gap: 10px; background: rgba(10, 14, 30, 0.84); backdrop-filter: blur(4px);
+}
+.ln-heading { margin: 0; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); text-align: center; }
+.ln-actions { display: flex; gap: 8px; align-items: center; }
+.ln-actions #ln-enter { flex: 1; }
+.ln-hint { margin: 0; font-size: 12px; text-align: center; }
+#ln-status { margin: 0; text-align: center; }
+/* While in the lineup the in-game HUD is hidden (notices still show, above the lineup). */
+body.in-lineup #hud { z-index: 11; }
+body.in-lineup #hud > :not(#notice) { visibility: hidden; }
+body.in-lineup #pause { z-index: 12; }
+#lineup-btn { width: 100%; }
+
+/* Fade between the lineup and the farm. */
+#fade { position: fixed; inset: 0; z-index: 25; background: #000; opacity: 0; pointer-events: none; transition: opacity 0.35s ease; }
+#fade.on { opacity: 1; }
+/* Lineup: who is talking (their tag glows; their spotlight brightens in the scene). */
+.ln-tag { transition: box-shadow 0.15s, border-color 0.15s; }
+.ln-tag.speaking { border-color: rgba(126, 224, 138, 0.8); box-shadow: 0 0 12px rgba(126, 224, 138, 0.55); }
+.ln-tag .mic { font-size: 9px; }

@@ -10,6 +10,25 @@ function defaultServerUrl(): string {
 
 const params = new URLSearchParams(window.location.search);
 
+/**
+ * WebRTC ICE servers for voice chat. VITE_ICE_SERVERS may hold a JSON array of
+ * RTCIceServer (e.g. with a TURN relay for players behind strict NATs);
+ * otherwise a public STUN server. `?ice=none` (tests, LAN) uses host candidates only.
+ */
+function iceServers(): RTCIceServer[] {
+  if (params.get("ice") === "none") return [];
+  const raw = import.meta.env.VITE_ICE_SERVERS as string | undefined;
+  if (raw) {
+    try {
+      const v = JSON.parse(raw) as unknown;
+      if (Array.isArray(v)) return v as RTCIceServer[];
+    } catch {
+      /* fall through to the default */
+    }
+  }
+  return [{ urls: "stun:stun.l.google.com:19302" }];
+}
+
 export const clientConfig = {
   serverUrl: (import.meta.env.VITE_SERVER_URL as string | undefined) || defaultServerUrl(),
   /** `?debug=1` (or dev mode) exposes window.__niddy for automated tests and shows the net overlay key. */
@@ -20,4 +39,9 @@ export const clientConfig = {
   snapCorrectionDistance: 2.5,
   /** How fast a small prediction correction is blended out (1/s). */
   correctionDecayRate: 12,
+  iceServers: iceServers(),
+  /** `?voice=0` turns voice chat off for this browser (never asks for the microphone). */
+  voice: params.get("voice") !== "0",
+  /** Tests (debug only): `?lineup=skip` never shows the character lineup (straight onto the farm warm-up). */
+  skipLineup: (import.meta.env.DEV || params.get("debug") === "1") && params.get("lineup") === "skip",
 } as const;

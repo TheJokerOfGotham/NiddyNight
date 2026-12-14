@@ -7,7 +7,8 @@ import * as THREE from "three";
  * character. One InstancedMesh, one draw call, no allocations per frame.
  * Used where real-time shadows are off (Low; props on Medium).
  */
-const MAX = 128;
+/** Room for every original prop (143 since the prop-variety pass), every copy and decoy, and the characters. */
+const MAX = 224;
 
 export class BlobShadows {
   readonly mesh: THREE.InstancedMesh;

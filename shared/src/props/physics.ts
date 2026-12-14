@@ -1,8 +1,9 @@
 import RAPIER from "@dimforge/rapier3d-compat";
 import { HUMAN_MOVE, HUNTER_MOVE, PLAYER_CENTER_HEIGHT, PLAYER_SHAPE, type MoveParams } from "../constants/movement.js";
 import type { Role } from "../types/player.js";
-import { NO_PROP, PROP_RULES } from "../constants/props.js";
+import { NO_PROP, POSE, PROP_RULES } from "../constants/props.js";
 import type { PhysicsWorld } from "../physics/world.js";
+import { resetColliderPose } from "../physics/movement.js";
 import { propType } from "./catalog.js";
 import type { PropInstance, PropPose, PropType } from "./types.js";
 import { quantize } from "../map/geometry.js";
@@ -96,6 +97,53 @@ export function createFormCollider(phys: PhysicsWorld, spec: FormSpec, x: number
 /** Switches an existing player collider to another form's shape. */
 export function setColliderForm(collider: RAPIER.Collider, spec: FormSpec): void {
   collider.setShape(shapeOf(spec));
+  resetColliderPose(collider);
+}
+
+/** Body pose fields the helpers below read (MoveState has them; a plain position means upright). */
+export interface PoseLike { tiltX?: number; tiltZ?: number; pose?: number }
+
+/** 0 upright ... 1 lying: how far a falling / lying / rising body is over (by its tilt). */
+function overness(s: PoseLike): number {
+  if (!s.pose) return 0;
+  if (s.pose === POSE.lying) return 1;
+  const t = Math.hypot(s.tiltX ?? 0, s.tiltZ ?? 0);
+  return Math.min(1, Math.max(0, (t - 0.25) / (Math.PI / 2 - 0.25)));
+}
+
+/**
+ * Where a body's eye (camera pivot) is in its current pose. Upright: centre +
+ * centerToEye, as always. Lying: just under the top of the lying body, above its
+ * middle (the anchor). Falling over / getting up: in between, following the
+ * body's middle as it tips, so the camera moves smoothly.
+ */
+export function eyePoint(form: FormSpec, s: V3 & PoseLike): V3 {
+  const p = form.params.pose;
+  const k = p ? overness(s) : 0;
+  if (k === 0) return { x: s.x, y: s.y + form.centerToEye, z: s.z };
+  let ox = 0, oz = 0;
+  if (s.pose !== POSE.lying) {
+    const t = Math.hypot(s.tiltX ?? 0, s.tiltZ ?? 0);
+    if (t > 1e-6) {
+      const reach = (p!.length / 2) * Math.sin(t) * k;
+      ox = (-(s.tiltZ ?? 0) / t) * reach;
+      oz = ((s.tiltX ?? 0) / t) * reach;
+    }
+  }
+  return { x: s.x + ox, y: s.y + form.centerToEye + (p!.lyingEye - form.centerToEye) * k, z: s.z + oz };
+}
+
+/**
+ * Upright cylinder (radius, height above the base) that bounds a body in its
+ * pose, for rays at player copies (hunter swings, crosshair). Lying: the
+ * fallen prop's length across, its diameter high.
+ */
+export function bodyBounds(form: FormSpec, s: PoseLike): { radius: number; height: number } {
+  const p = form.params.pose;
+  const radius = form.shape.radius;
+  const height = form.type ? form.type.collision.height : (form.shape.halfHeight + form.shape.radius) * 2;
+  if (!p || overness(s) < 0.5) return { radius, height };
+  return { radius: Math.max(p.radius, p.length / 2), height: 2 * p.radius };
 }
 
 /**
@@ -176,8 +224,8 @@ export function viewDirection(yaw: number, pitch: number): V3 {
  * in between (and under ceilings), so it never looks through a wall. Shared, so the server reproduces the exact
  * camera the client aimed from.
  */
-export function viewOrigin(phys: PhysicsWorld, form: FormSpec, center: V3, yaw: number, pitch: number): { eye: V3; camera: V3; pivot: V3; distance: number } {
-  const eye = { x: center.x, y: center.y + form.centerToEye, z: center.z };
+export function viewOrigin(phys: PhysicsWorld, form: FormSpec, center: V3 & PoseLike, yaw: number, pitch: number): { eye: V3; camera: V3; pivot: V3; distance: number } {
+  const eye = eyePoint(form, center);
   if (form.cameraDistance <= 0) return { eye, camera: eye, pivot: eye, distance: 0 };
   const flags = RAPIER.QueryFilterFlags.EXCLUDE_SENSORS;
   // Orbit a point a little above the prop, so the crosshair passes over it
@@ -215,7 +263,7 @@ export function viewRayHit(
  * applies to, wherever the camera is.
  */
 export function crosshairHit(
-  phys: PhysicsWorld, props: PropColliders, form: FormSpec, center: V3, yaw: number, pitch: number,
+  phys: PhysicsWorld, props: PropColliders, form: FormSpec, center: V3 & PoseLike, yaw: number, pitch: number,
 ): { prop: number; distance: number } | null {
   const { eye, camera } = viewOrigin(phys, form, center, yaw, pitch);
   const reach = PROP_RULES.transformRange + Math.hypot(camera.x - eye.x, camera.y - eye.y, camera.z - eye.z) + 50;
@@ -230,7 +278,7 @@ export function crosshairHit(
  * in front block it (line of sight is the ray itself).
  */
 export function findTransformTarget(
-  phys: PhysicsWorld, props: PropColliders, form: FormSpec, center: V3, yaw: number, pitch: number,
+  phys: PhysicsWorld, props: PropColliders, form: FormSpec, center: V3 & PoseLike, yaw: number, pitch: number,
 ): { prop: number; distance: number } | null {
   const hit = crosshairHit(phys, props, form, center, yaw, pitch);
   if (!hit || hit.prop === NO_PROP || hit.distance > PROP_RULES.transformRange) return null;
@@ -291,6 +339,120 @@ export function findFreeSpot(phys: PhysicsWorld, form: FormSpec, base: V3, lookY
     }
   }
   return null;
+}
+
+/** Another player's body, for spawn checks (player bodies are sensors, invisible to physics queries). */
+export interface Occupant { x: number; z: number; baseY: number; radius: number; height: number }
+
+/** Scratch for findCopySpot: candidate directions (8) and their order. Transforms are rare, but no garbage anyway. */
+const copyDirX = new Float64Array(8), copyDirZ = new Float64Array(8), copyCost = new Float64Array(8);
+const copyOrder = [0, 1, 2, 3, 4, 5, 6, 7];
+
+/**
+ * Where a new prop copy appears: BESIDE its original, never on it.
+ *
+ * Candidates sit on rings around the original whose radius is 2·r (the two
+ * cylinders just touch) + `copyGap` + a ring extra, in 8 directions from the
+ * original's own orientation: its left/right sides first, then the diagonals,
+ * then front/back, preferring within each tier the side facing `viewer` (the
+ * transforming player, so the copy appears in view and on their side of any
+ * wall). A candidate is valid when:
+ *  - it is inside the map bounds (with the copy's radius as margin);
+ *  - there is walkable ground (not another prop) under it, centre and rim
+ *    (never balanced on a post or wall top), within `copyMaxStep` of the
+ *    original's base (a copy of a lamp on a table stays on that table top, a
+ *    copy never appears on a ledge or down a step);
+ *  - the copy's full controlled collider fits there without touching any wall,
+ *    furniture, door, prop (the original included) or decoy;
+ *  - it overlaps no other player's body (`occupants`);
+ *  - the line from the original to it crosses nothing (never through a wall).
+ * Returns the collider centre (float32), or null if every candidate fails.
+ * Pure function of the world: server-authoritative, deterministic.
+ */
+export function findCopySpot(
+  phys: PhysicsWorld, form: FormSpec, orig: PropPose, viewer: { x: number; z: number },
+  bounds: { minX: number; maxX: number; minZ: number; maxZ: number }, occupants: Iterable<Occupant>,
+  original?: RAPIER.Collider, isProp?: (c: RAPIER.Collider) => boolean,
+): V3 | null {
+  const f = Math.fround;
+  const r = form.shape.radius;
+  const height = form.type?.collision.height ?? 1;
+  const flags = RAPIER.QueryFilterFlags.EXCLUDE_SENSORS;
+  // The original's own frame: local +X (its right side) and +Z (its front) in world space.
+  const c = Math.cos(orig.yaw), s = Math.sin(orig.yaw);
+  let vx = viewer.x - orig.x, vz = viewer.z - orig.z;
+  const vl = Math.hypot(vx, vz);
+  if (vl > 1e-6) { vx /= vl; vz /= vl; } else { vx = 0; vz = 0; }
+  for (let k = 0; k < 8; k++) {
+    // k = 0, 4: sides; 2, 6: front/back; odd: diagonals.
+    const a = (k * Math.PI) / 4;
+    const lx = Math.cos(a), lz = Math.sin(a);
+    const dx = lx * c + lz * s, dz = -lx * s + lz * c;
+    copyDirX[k] = dx; copyDirZ[k] = dz;
+    const tier = k % 4 === 0 ? 0 : k % 2 === 1 ? 1 : 2;
+    copyCost[k] = tier + 0.5 * (1 - (dx * vx + dz * vz)) + k * 1e-6; // tie-break: fixed order
+  }
+  copyOrder.sort((p, q) => copyCost[p]! - copyCost[q]!);
+
+  const ray = (scratchCopyRay ??= new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 }));
+  const notProp = isProp ? (col: RAPIER.Collider) => !isProp(col) : undefined;
+  const ly = Math.min(0.3, height * 0.5); // line-of-sight height above the base (low props: inside them)
+  for (const extra of PROP_RULES.copyRingExtras) {
+    const d = 2 * r + PROP_RULES.copyGap + extra;
+    for (const k of copyOrder) {
+      const cx = orig.x + copyDirX[k]! * d, cz = orig.z + copyDirZ[k]! * d;
+      if (cx - r < bounds.minX || cx + r > bounds.maxX || cz - r < bounds.minZ || cz + r > bounds.maxZ) continue;
+
+      ray.origin = { x: cx, y: orig.y + 0.6, z: cz };
+      ray.dir = { x: 0, y: -1, z: 0 };
+      // Ground is the floor, a step or furniture, never another prop's top.
+      const down = phys.world.castRayAndGetNormal(ray, 0.6 + PROP_RULES.copyMaxStep, true, flags, undefined, undefined, undefined, notProp);
+      if (!down || down.normal.y < 0.7) continue;
+      const groundY = orig.y + 0.6 - down.timeOfImpact;
+      if (Math.abs(groundY - orig.y) > PROP_RULES.copyMaxStep) continue;
+      // Fully supported, not balanced on a post, wall top or edge: ground under its rim too (gentle slopes allowed).
+      if (!rimSupported(phys, ray, cx, groundY, cz, r, flags, notProp)) continue;
+      // Resting exactly on the surface, like the original (centerToBase includes the controller's skin gap).
+      const cy = groundY - form.centerToBase;
+      if (!formFitsAt(phys, form, cx, cy, cz)) continue;
+
+      let crowded = false;
+      for (const o of occupants) {
+        const gap = r + o.radius + PROP_RULES.copyPlayerClearance;
+        if ((o.x - cx) ** 2 + (o.z - cz) ** 2 >= gap * gap) continue;
+        if (o.baseY < groundY + height && groundY < o.baseY + o.height) { crowded = true; break; }
+      }
+      if (crowded) continue;
+
+      // Never through a wall: the original's own collider is not an obstacle here.
+      const from = { x: orig.x, y: orig.y + ly, z: orig.z };
+      const tx = cx - from.x, ty = groundY + ly - from.y, tz = cz - from.z;
+      const len = Math.hypot(tx, ty, tz);
+      ray.origin = from;
+      ray.dir = { x: tx / len, y: ty / len, z: tz / len };
+      if (phys.world.castRay(ray, len, true, flags, undefined, original)) continue;
+
+      return { x: f(cx), y: f(cy), z: f(cz) };
+    }
+  }
+  return null;
+}
+let scratchCopyRay: RAPIER.Ray | undefined;
+
+/** Ground under 4 points at 70% of the radius, each within a gentle slope's reach of `groundY`. */
+function rimSupported(
+  phys: PhysicsWorld, ray: RAPIER.Ray, cx: number, groundY: number, cz: number, r: number,
+  flags: RAPIER.QueryFilterFlags, notProp?: (c: RAPIER.Collider) => boolean,
+): boolean {
+  const rr = 0.7 * r, tol = 0.03 + rr * PROP_RULES.copySlope;
+  for (let k = 0; k < 4; k++) {
+    const px = cx + (k === 0 ? rr : k === 1 ? -rr : 0), pz = cz + (k === 2 ? rr : k === 3 ? -rr : 0);
+    ray.origin = { x: px, y: groundY + tol + 0.05, z: pz };
+    ray.dir = { x: 0, y: -1, z: 0 };
+    const hit = phys.world.castRay(ray, 2 * tol + 0.05, true, flags, undefined, undefined, undefined, notProp);
+    if (!hit) return false;
+  }
+  return true;
 }
 
 /**

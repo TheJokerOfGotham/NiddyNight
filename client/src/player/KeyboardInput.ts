@@ -17,6 +17,7 @@ const KEY_TO_BUTTON: Record<string, number> = {
   KeyE: Button.Interact,
   KeyQ: Button.Ability1,
   KeyF: Button.Ability2,
+  KeyC: Button.Roll,
 };
 
 /**

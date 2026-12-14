@@ -44,6 +44,57 @@ export interface PropType {
   rotation: { axis: "yaw" };
   /** Whether players may transform into it. */
   transformable: boolean;
+  /**
+   * Pieces drawn separately so they can move about a pivot (a clock's
+   * pendulum, cupboard doors, a wheel, a rattling lid, a scarecrow's arms).
+   * Visual only: collision is the type's cylinder, which encloses them at rest.
+   */
+  parts: readonly PropPart[];
+  /** What the prop is made of and how it behaves beyond moving (sound, ambient motion, effects, interaction). */
+  behaviour: PropBehaviour;
+}
+
+/** Impact / movement sound family. */
+export type PropMaterial = "wood" | "metal" | "hollow" | "hay" | "cloth" | "ceramic" | "rubber";
+
+/**
+ * How an animated part moves (client-side, from time and the prop's synced state):
+ *  - sway: idle wind sway, `amp` rad at `rate` rad/s (scarecrow arms);
+ *  - pendulum: steady swing, `amp` rad at `rate` rad/s (clock);
+ *  - door: opens to `amp` rad when the prop's door flag is set (cupboard);
+ *  - rattle: jitters by up to `amp` rad when the prop moves, lands or is struck (toolbox lid);
+ *  - wheel: turns with the distance travelled, `rate` = 1 / wheel radius (wheelbarrow).
+ */
+export type PartMotion = "sway" | "pendulum" | "door" | "rattle" | "wheel";
+
+export interface PropPart {
+  id: string;
+  /** Final shapes (kit × scale), in prop-local space at rest. */
+  shapes: readonly MapShape[];
+  /** Rotation pivot (prop-local, scaled) and local axis. */
+  pivot: Vec3;
+  axis: "x" | "y" | "z";
+  motion: PartMotion;
+  amp: number;
+  rate: number;
+}
+
+export interface PropBehaviour {
+  material: PropMaterial;
+  /** Whole-body idle rocking about the prop's local X axis (rocking chair, rocking horse): `amp` rad at `rate` rad/s. */
+  idleRock: { amp: number; rate: number } | null;
+  /** Sound while it moves (heard by everyone nearby): a squeaky wheel, a rattling lid. */
+  moveSound: "squeak" | "rattle" | null;
+  /** A steady ambient sound (originals and copies alike): a ticking clock. */
+  ambientSound: "tick" | null;
+  /** Watering can: leaves a short-lived wet trail while moving and spills when it tips over. */
+  water: boolean;
+  /** Birdhouse: birds burst out when it is disturbed (E, struck, knocked over). */
+  birds: boolean;
+  /** Cupboard: doors anyone can open and close with E (originals and copies). */
+  doors: boolean;
+  /** Seat height (m) a human can sit at when standing still on it (bench), or 0. */
+  seat: number;
 }
 
 /** One placed prop. `id` is unique across the map and doubles as the index into the props array. */

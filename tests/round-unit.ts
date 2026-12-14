@@ -5,11 +5,13 @@
  * damage or letting go, two workers, progress kept), the escape doors
  * unlocking at 5 of 7 (every combination), skill checks (timing judged on the
  * input frame, success, failure, no press, interruptions, difficulty, two
- * workers), downing and capture (range, walls, interruption, one capturer),
- * four prisons (nearest free prison, simultaneous captures, rescue per prison,
- * oldest first, second capture and timeout are permanent), getting up when
- * left downed, escape through either door, disconnects and the round ending
- * mid-channel.
+ * workers), downing and pick-up (range, walls, interruption, one capturer),
+ * carrying (locking up at any prison with room, struggling free, the hunter
+ * dropping them, no second pick-up), four prisons (rescue per prison, oldest
+ * first, second capture and timeout are permanent, full prisons), getting up
+ * when left downed, the escape gates (powered at five machines, each opened at
+ * its switch in 30 s, progress kept), escape through an open gate only,
+ * disconnects and the round ending mid-channel.
  */
 import {
   BALANCE, DEFAULT_TIMING, FARM_MAP, FIXED_DT, HOUSE, createMoveState, formSpec, initPhysics,
@@ -53,6 +55,7 @@ function world(opts: { skillChecks?: boolean } = {}) {
     private: (id, e) => { privates.push({ id, e }); events.push(e); },
     skillCheck: (id, msg) => { if (!checks.has(id)) checks.set(id, []); checks.get(id)!.push(msg); },
     decoyFound: (id) => calls.push(`decoy:${id}`),
+    pickUp: (id) => calls.push(`pickup:${id}`),
   };
   const input = (id: string) => {
     const seq = seqs.get(id) ?? 0;
@@ -89,6 +92,28 @@ function world(opts: { skillChecks?: boolean } = {}) {
   };
 }
 const at = (v: Vec3, dx = 0, dz = 0): Vec3 => [v[0] + dx, v[1], v[2] + dz];
+/** The hunter, carrying someone, lets go of E, walks to a prison's lock and holds E there until they're locked in. */
+function jail(w: ReturnType<typeof world>, hid: string, prison: number) {
+  w.holding.delete(hid);
+  w.run(1);
+  w.place(hid, sites.prisons[prison]!.lock.stand);
+  w.holding.add(hid);
+  w.run(T.imprisonTicks + 1);
+  w.holding.delete(hid);
+}
+/** Down a survivor next to a fresh hunter, pick them up and lock them in `prison`; the hunter leaves. */
+function downAndJail(w: ReturnType<typeof world>, id: string, prison: number, from: Vec3 = [-1, 0, -8]) {
+  const v = w.players.get(id) ?? w.add(id, "survivor", from);
+  w.place(id, from);
+  const hid = `H-${id}-${w.tick}`;
+  w.add(hid, "hunter", [from[0], 0, from[2] + 1.4]);
+  w.round.down(id, v, w.tick, w.fx);
+  w.holding.add(hid);
+  w.run(T.captureTicks + 1);
+  jail(w, hid, prison);
+  w.players.delete(hid);
+  return v;
+}
 const fuse = sites.objectives[0]!, generator = sites.objectives[1]!, auger = sites.objectives[2]!, pump = sites.objectives[3]!;
 
 // ------------------------------------------------------------------ objectives
@@ -184,7 +209,7 @@ section("Objectives");
     w.holding.add("S");
     w.run(T.objectiveWorkTicks + 2);
   }
-  check(`both doors open when ${BALANCE.objectives.required} of ${sites.objectives.length} machines are done`, w.round.objectivesDone === BALANCE.objectives.required && w.round.escapeOpen && w.events.filter((e) => e.kind === "escape_open").length === 1);
+  check(`the gate switches get power when ${BALANCE.objectives.required} of ${sites.objectives.length} machines are done; the gates stay shut`, w.round.objectivesDone === BALANCE.objectives.required && w.round.gatesPowered && !w.round.escapeOpen && w.events.filter((e) => e.kind === "gates_powered").length === 1 && !w.events.some((e) => e.kind === "escape_open"));
 }
 
 // ------------------------------------------------------------------ downed and capture
@@ -199,11 +224,79 @@ section("Downed and capture");
   w.run(T.captureTicks - 1);
   const mid = h.action === "capture" && v.status === "downed";
   w.run(1);
-  check(`the hunter captures with a ${T.captureTicks / 60} s channel`, mid && v.status === "captured" && v.captures === 1 && w.calls.includes("capture:V") && w.events.some((e) => e.kind === "captured"));
+  check(`the hunter picks a downed survivor up with a ${T.captureTicks / 60} s channel: carried, not yet captured`, mid && v.status === "carried" && v.captures === 0 && w.round.carriedBy("H") === "V" && w.calls.includes("pickup:V") && !w.calls.includes("capture:V") && w.events.some((e) => e.kind === "picked_up" && e.who === "V"));
+  w.run(600);
+  check("still carried 10 s later (keeping E held does nothing more)", v.status === "carried" && h.action === "");
+  const d2 = w.add("D2", "survivor", [-1.4, 0, -7.4]);
+  w.round.down("D2", d2, w.tick, w.fx);
+  w.holding.delete("H");
+  w.run(1);
+  w.holding.add("H");
+  w.run(T.captureTicks + 5);
+  check("while carrying, the hunter can't pick up a second survivor", d2.status === "downed" && h.action === "");
+  w.place("H", at(sites.prisons[0]!.lock.stand, 0, 0));
+  w.holding.delete("H");
+  w.run(1);
+  w.holding.add("H");
+  w.run(T.imprisonTicks - 1);
+  const mid2 = h.action === "imprison" && v.status === "carried";
+  w.run(1);
   const vb = w.bodies.get("V")!.state;
-  const pi = w.round.prisonOf("V");
-  const area = sites.prisons[Math.max(0, pi)]!.area;
-  check("the captured survivor is put in the nearest prison (the barn cage here)", pi === 0 && vb.x > area.minX && vb.x < area.maxX && vb.z > area.minZ && vb.z < area.maxZ, `prison ${pi}, at (${vb.x.toFixed(2)}, ${vb.z.toFixed(2)})`);
+  const area = sites.prisons[0]!.area;
+  check(`holding E at a prison lock for ${T.imprisonTicks / 60} s locks them in: captured`, mid2 && v.status === "captured" && v.captures === 1 && w.round.prisonOf("V") === 0 && w.round.carriedBy("H") === null && w.calls.includes("capture:V") && w.events.some((e) => e.kind === "captured" && e.prison === 0) && insideRect(area, vb.x, vb.z), `at (${vb.x.toFixed(2)}, ${vb.z.toFixed(2)})`);
+}
+{
+  // Carrying, the hunter can walk past a prison and pick another one; the survivor can't be locked up from afar.
+  const w = world();
+  const v = w.add("V", "survivor", [-1, 0, -8]);
+  const h = w.add("H", "hunter", [-1, 0, -6.6]);
+  w.round.down("V", v, w.tick, w.fx);
+  w.holding.add("H");
+  w.run(T.captureTicks + 1);
+  w.holding.delete("H");
+  w.run(1);
+  w.holding.add("H");
+  w.run(T.imprisonTicks + 5);
+  check("away from every prison lock, holding E doesn't lock them up", v.status === "carried" && h.action === "");
+  jail(w, "H", 2);
+  check("the hunter can take them to any prison (the orchard pen here)", v.status === "captured" && w.round.prisonOf("V") === 2);
+}
+{
+  // Carried too long: they struggle free beside the hunter.
+  const w = world();
+  const v = w.add("V", "survivor", [-1, 0, -8]);
+  w.add("H", "hunter", [-1, 0, -6.6]);
+  w.round.down("V", v, w.tick, w.fx);
+  w.holding.add("H");
+  w.run(T.captureTicks + 1);
+  w.holding.delete("H");
+  w.run(T.carryMaxTicks - 2);
+  const still = v.status === "carried";
+  w.run(2);
+  const vb = w.bodies.get("V")!.state, hb = w.bodies.get("H")!.state;
+  check(`carried for ${T.carryMaxTicks / 60} s without being locked up, a survivor struggles free beside the hunter`, still && v.status === "active" && v.health === BALANCE.carry.freedHealth && v.protectedUntil > w.tick && w.round.carriedBy("H") === null && w.events.some((e) => e.kind === "wriggled_free" && e.who === "V") && Math.hypot(vb.x - hb.x, vb.z - hb.z) < 3, `${Math.hypot(vb.x - hb.x, vb.z - hb.z).toFixed(2)} m from the hunter`);
+}
+{
+  // A head-jump makes the hunter drop the survivor they carry; prisoners stay put. The hunter disconnecting drops them too.
+  const w = world();
+  const p = downAndJail(w, "P", 0);
+  const v = w.add("V", "survivor", [-1, 0, -8]);
+  w.add("H", "hunter", [-1, 0, -6.6]);
+  w.round.down("V", v, w.tick, w.fx);
+  w.holding.add("H");
+  w.run(T.captureTicks + 1);
+  const dropped = w.round.dropCarried("H", w.tick, w.players, w.fx, "jump_rescue");
+  check("a head-jump drop frees the carried survivor (hurt, briefly protected) and never a prisoner", dropped === "V" && v.status === "active" && v.health === BALANCE.carry.freedHealth && p.status === "captured" && w.events.some((e) => e.kind === "jump_rescue" && e.who === "V") && w.round.carriedBy("H") === null);
+  check("with nobody carried, a drop does nothing", w.round.dropCarried("H", w.tick, w.players, w.fx, "jump_rescue") === null && p.status === "captured");
+  const w2 = world();
+  const v2 = w2.add("V", "survivor", [-1, 0, -8]);
+  const h2 = w2.add("H", "hunter", [-1, 0, -6.6]);
+  w2.round.down("V", v2, w2.tick, w2.fx);
+  w2.holding.add("H");
+  w2.run(T.captureTicks + 1);
+  h2.connected = false;
+  w2.run(1);
+  check("the hunter disconnecting drops the survivor they carry", v2.status === "active" && w2.round.carriedBy("H") === null);
 }
 {
   const w = world();
@@ -251,15 +344,8 @@ section("Downed and capture");
 
 // ------------------------------------------------------------------ rescue
 section("Rescue");
-function caged(w: ReturnType<typeof world>, id: string) {
-  const v = w.add(id, "survivor", [-1, 0, -8]);
-  w.add(`H-${id}`, "hunter", [-1, 0, -6.6]);
-  w.round.down(id, v, w.tick, w.fx);
-  w.holding.add(`H-${id}`);
-  w.run(T.captureTicks + 1);
-  w.holding.delete(`H-${id}`);
-  w.players.delete(`H-${id}`);
-  return v;
+function caged(w: ReturnType<typeof world>, id: string, prison = 0) {
+  return downAndJail(w, id, prison);
 }
 {
   const w = world();
@@ -317,12 +403,9 @@ function caged(w: ReturnType<typeof world>, id: string) {
   w.holding.add("R");
   w.run(T.rescueTicks + 1);
   w.holding.delete("R");
-  w.place("V", [-1, 0, -8]);
-  w.add("H2", "hunter", [-1, 0, -6.6]);
-  w.round.down("V", v, w.tick, w.fx);
-  w.holding.add("H2");
-  w.run(T.captureTicks + 1);
-  check(`the ${BALANCE.capture.maxCaptures}nd capture is permanent`, v.status === "eliminated" && !v.alive && w.calls.includes("remove:V") && w.events.some((e) => e.kind === "eliminated"));
+  w.players.delete("R");
+  downAndJail(w, "V", 0);
+  check(`the ${BALANCE.capture.maxCaptures}nd capture (when locked up) is permanent`, v.status === "eliminated" && !v.alive && w.calls.includes("remove:V") && w.events.some((e) => e.kind === "eliminated"));
 }
 {
   const w = world();
@@ -339,8 +422,11 @@ section("Escape");
   const w = world();
   const s = w.add("S", "survivor", inZone);
   w.run(T.escapeTicks + 10);
-  check("doors closed: standing in the zone does nothing", s.status === "active" && s.action === "");
-  w.round.escapeOpen = true;
+  check("gate shut: standing in its zone does nothing", s.status === "active" && s.action === "");
+  w.round.gatesPowered = true;
+  w.run(T.escapeTicks + 10);
+  check("powered but not opened: still nothing", s.status === "active" && s.action === "");
+  w.round.gates[0]!.done = true;
   w.run(T.escapeTicks - 20);
   w.place("S", [zone.minX - 3, 0, inZone[2]]);
   w.run(1);
@@ -350,7 +436,7 @@ section("Escape");
   const notYet = s.status === "active";
   w.run(1);
   check("leaving the zone early restarts the escape", reset && notYet);
-  check(`with the doors open, ${T.escapeTicks / 60} s in the zone escapes`, s.status === "escaped" && !s.alive && w.calls.includes("remove:S") && w.events.some((e) => e.kind === "escaped"));
+  check(`with the gate open, ${T.escapeTicks / 60} s in its zone escapes`, s.status === "escaped" && !s.alive && w.calls.includes("remove:S") && w.events.some((e) => e.kind === "escaped"));
   const d = w.add("D", "survivor", inZone, "downed");
   const h = w.add("H", "hunter", at(inZone, -0.8));
   w.run(T.escapeTicks + 5);
@@ -384,7 +470,11 @@ section("Disconnects and round end");
   w.run(1, false);
   check("the round ending mid-channel cancels it", s.action === "" && s.actionProgress === 0);
   w.round.reset();
-  check("a new round starts with fresh stations and a closed gate", w.round.objectives.every((o) => o.work === 0 && !o.done) && !w.round.escapeOpen);
+  w.round.gatesPowered = true;
+  w.round.gates[1]!.work = 99;
+  w.round.gates[1]!.done = true;
+  w.round.reset();
+  check("a new round starts with fresh stations and shut, unpowered gates", w.round.objectives.every((o) => o.work === 0 && !o.done) && w.round.gates.every((g) => g.work === 0 && !g.done) && !w.round.escapeOpen && !w.round.gatesPowered);
 }
 
 // ------------------------------------------------------------------ Milestone 8: seven machines
@@ -418,12 +508,12 @@ section("Milestone 8: seven machines, five required");
       w.run(1);
       w.holding.add("S");
       w.run(T.objectiveWorkTicks + 1);
-      const shouldBeOpen = k === 4;
-      if (!w.round.objectives[i]!.done || w.round.escapeOpen !== shouldBeOpen) { wrong.push(combo.join("")); break; }
+      const shouldBePowered = k === 4;
+      if (!w.round.objectives[i]!.done || w.round.gatesPowered !== shouldBePowered || w.round.escapeOpen) { wrong.push(combo.join("")); break; }
     }
-    if (w.events.filter((e) => e.kind === "escape_open").length !== 1) wrong.push(`${combo.join("")} events`);
+    if (w.events.filter((e) => e.kind === "gates_powered").length !== 1) wrong.push(`${combo.join("")} events`);
   }
-  check(`all ${combos.length} five-of-seven combinations open both doors on the fifth, not before`, combos.length === 21 && wrong.length === 0, wrong.join(" "));
+  check(`all ${combos.length} five-of-seven combinations power the gates on the fifth, not before`, combos.length === 21 && wrong.length === 0, wrong.join(" "));
 }
 
 // ------------------------------------------------------------------ Milestone 8: skill checks
@@ -583,53 +673,42 @@ const W = T.objectiveWorkTicks;
 section("Milestone 8: four prisons");
 {
   check("four prisons", sites.prisons.length === 4, sites.prisons.map((p) => p.id).join(", "));
-  // A capture next to each prison goes to that prison.
+  // The hunter can lock someone up at each of the four prisons.
   const wrong: string[] = [];
   for (const [i, pr] of sites.prisons.entries()) {
     const w = world();
-    const near: Vec3 = [pr.release[0] + (pr.release[0] - pr.lock.stand[0]) * 1.5, 0, pr.release[2] + (pr.release[2] - pr.lock.stand[2]) * 1.5];
-    const v = w.add("V", "survivor", near);
-    const vb = w.bodies.get("V")!.state;
-    w.add("H", "hunter", [vb.x + 1.3, 0, vb.z]);
-    w.round.down("V", v, w.tick, w.fx);
-    w.holding.add("H");
-    w.run(T.captureTicks + 1);
-    const got = w.round.prisonOf("V");
+    downAndJail(w, "V", i);
     const b = w.bodies.get("V")!.state;
-    if (got !== i || !insideRect(pr.area, b.x, b.z)) wrong.push(`${pr.id}→${got}`);
+    if (w.round.prisonOf("V") !== i || !insideRect(pr.area, b.x, b.z)) wrong.push(`${pr.id}→${w.round.prisonOf("V")}`);
   }
-  check("a capture goes to the nearest prison (each of the four)", wrong.length === 0, wrong.join(", "));
+  check("a carried survivor can be locked in each of the four prisons", wrong.length === 0, wrong.join(", "));
 }
 {
-  // Simultaneous captures in one tick: distinct slots; a full prison overflows to the next nearest.
+  // A full prison takes nobody else: its lock offers nothing, another prison does.
   const w = world();
-  const vs = ["V1", "V2", "V3", "V4", "V5", "V6"].map((id, k) => {
-    const v = w.add(id, "survivor", [-1 + k * 0.01, 0, -8]);
-    w.round.down(id, v, w.tick, w.fx);
-    return v;
-  });
-  const capture = (w.round as unknown as { capture(id: string, p: unknown, tick: number, fx: RoundEffects): void }).capture.bind(w.round);
-  for (const [k, v] of vs.entries()) { v.captures = 0; capture(`V${k + 1}`, v, w.tick, w.fx); }
-  const where = vs.map((_, k) => w.round.prisonOf(`V${k + 1}`));
-  const slots = vs.map((_, k) => { const b = w.bodies.get(`V${k + 1}`)!.state; return `${b.x.toFixed(1)},${b.z.toFixed(1)}`; });
   const cap = sites.prisons[0]!.slots.length;
-  check(`six captures in one tick: ${cap} fill the nearest prison, the next goes to the next nearest; no shared slot`,
-    where.filter((p) => p === 0).length === cap && where.every((p) => p >= 0) && new Set(slots).size === 6 && where[cap] !== 0, where.join(" "));
+  for (let k = 0; k < cap; k++) downAndJail(w, `V${k}`, 0, [-1 + k * 0.6, 0, -8]);
+  const full = w.round.prisonCounts()[0] === cap;
+  const x = w.add("X", "survivor", [-1, 0, -8]);
+  const h = w.add("H", "hunter", [-1, 0, -6.6]);
+  w.round.down("X", x, w.tick, w.fx);
+  w.holding.add("H");
+  w.run(T.captureTicks + 1);
+  w.holding.delete("H");
+  w.run(1);
+  w.place("H", sites.prisons[0]!.lock.stand);
+  w.holding.add("H");
+  w.run(T.imprisonTicks + 5);
+  const refused = x.status === "carried" && h.action === "";
+  jail(w, "H", 1);
+  const slots = [...Array(cap).keys()].map((k) => { const b = w.bodies.get(`V${k}`)!.state; return `${b.x.toFixed(1)},${b.z.toFixed(1)}`; });
+  check(`a full prison (${cap}) takes nobody else; the next prison does; no shared slot`, full && refused && w.round.prisonOf("X") === 1 && new Set(slots).size === cap);
 }
 {
   // Rescue frees only that prison's captive; two prisons can be opened at once; timeouts are per captive.
   const w = world();
   const v1 = caged(w, "V1"); // barn cage (nearest to the yard)
-  // Put V2 in the west pen by downing them next to it.
-  const west = sites.prisons[1]!;
-  const v2 = w.add("V2", "survivor", [west.release[0] + 2, 0, west.release[2]]);
-  const v2b = w.bodies.get("V2")!.state;
-  w.add("H2", "hunter", [v2b.x + 1.3, 0, v2b.z]);
-  w.round.down("V2", v2, w.tick, w.fx);
-  w.holding.add("H2");
-  w.run(T.captureTicks + 1);
-  w.holding.delete("H2");
-  w.players.delete("H2");
+  const v2 = caged(w, "V2", 1); // west pen
   check("captives in two different prisons", w.round.prisonOf("V1") === 0 && w.round.prisonOf("V2") === 1, `${w.round.prisonOf("V1")}, ${w.round.prisonOf("V2")}`);
   const r = w.add("R", "survivor", sites.prisons[1]!.lock.stand);
   w.holding.add("R");
@@ -638,15 +717,7 @@ section("Milestone 8: four prisons");
   void r;
   const w2 = world();
   const a1 = caged(w2, "A1");
-  const westB = sites.prisons[1]!;
-  const a2 = w2.add("A2", "survivor", [westB.release[0] + 2, 0, westB.release[2]]);
-  const a2b = w2.bodies.get("A2")!.state;
-  w2.add("H3", "hunter", [a2b.x + 1.3, 0, a2b.z]);
-  w2.round.down("A2", a2, w2.tick, w2.fx);
-  w2.holding.add("H3");
-  w2.run(T.captureTicks + 1);
-  w2.holding.delete("H3");
-  w2.players.delete("H3");
+  const a2 = caged(w2, "A2", 1);
   w2.add("R1", "survivor", sites.prisons[0]!.lock.stand);
   w2.add("R2", "survivor", sites.prisons[1]!.lock.stand);
   w2.holding.add("R1");
@@ -657,15 +728,8 @@ section("Milestone 8: four prisons");
   const t1 = caged(w3, "T1");
   w3.run(600);
   const t2 = caged(w3, "T2");
-  w3.run(T.cageTimeoutTicks - 600 - T.captureTicks);
+  w3.run(T.cageTimeoutTicks - 600 - T.captureTicks - T.imprisonTicks - 2);
   check("prison timeouts are per captive", t1.status === "eliminated" && t2.status === "captured");
-  const w4 = world();
-  const o1 = caged(w4, "O1");
-  w4.run(30);
-  const o2 = caged(w4, "O2");
-  const freed = w4.round.releaseLongest(w4.tick, w4.players, w4.fx);
-  check("releasing the longest-held captive (head-jump) frees the oldest", freed?.id === "O1" && freed.prison === 0 && o1.status === "active" && o2.status === "captured");
-  check("with nobody captured, nothing is released", world().round.releaseLongest(0, new Map(), w4.fx) === null);
 }
 
 // ------------------------------------------------------------------ Milestone 8: two escape doors
@@ -674,9 +738,73 @@ section("Milestone 8: two escape doors");
   check("two escape doors", sites.escapes.length === 2, sites.escapes.map((e) => e.id).join(", "));
   const w = world();
   const ps = sites.escapes.map((e, i) => w.add(`S${i}`, "survivor", [(e.zone.minX + e.zone.maxX) / 2, 0, (e.zone.minZ + e.zone.maxZ) / 2]));
-  w.round.escapeOpen = true;
+  w.round.gatesPowered = true;
+  for (const g of w.round.gates) g.done = true;
   w.run(T.escapeTicks + 1);
-  check("survivors escape through both doors at the same time", ps.every((p) => p.status === "escaped") && w.events.filter((e) => e.kind === "escaped").length === 2);
+  check("survivors escape through both open gates at the same time", ps.every((p) => p.status === "escaped") && w.events.filter((e) => e.kind === "escaped").length === 2);
+}
+
+// ------------------------------------------------------------------ escape gates
+section("Escape gates: opened at their switches");
+{
+  const W = T.gateWorkTicks;
+  const g0 = sites.escapes[0]!, g1 = sites.escapes[1]!;
+  const w = world();
+  const s = w.add("S", "survivor", g0.lever.stand);
+  w.holding.add("S");
+  w.run(120);
+  check("before the machines are done, the switch does nothing", s.action === "" && w.round.gates[0]!.work === 0);
+  w.round.gatesPowered = true;
+  w.holding.delete("S");
+  w.run(1);
+  w.holding.add("S");
+  w.run(10 * 60);
+  const work10 = w.round.gates[0]!.work;
+  check("powered: holding E at the switch opens the gate, with progress shown", s.action === "gate" && Math.abs(s.actionProgress - work10 / W) < 1e-6 && work10 === 600 && !w.round.gates[0]!.done);
+  w.place("S", at(g0.lever.stand, 3, 3));
+  w.run(60);
+  check("walking away interrupts it; the progress is kept", s.action === "" && w.round.gates[0]!.work === work10);
+  w.place("S", g0.lever.stand);
+  w.holding.delete("S");
+  w.run(1);
+  w.holding.add("S");
+  w.run(W - work10 - 1);
+  const almost = !w.round.gates[0]!.done;
+  w.run(1);
+  check(`back at the switch it carries on; ${W / 60} s of work in total opens that gate only`, almost && w.round.gates[0]!.done && !w.round.gates[1]!.done && w.round.escapeOpen && s.action === "" && w.events.some((e) => e.kind === "escape_open" && e.gate === 0));
+  // Escape now works through gate 0 only.
+  const z0 = g0.zone, z1 = g1.zone;
+  const a = w.add("A", "survivor", [(z0.minX + z0.maxX) / 2, 0, (z0.minZ + z0.maxZ) / 2]);
+  const b = w.add("B", "survivor", [(z1.minX + z1.maxX) / 2, 0, (z1.minZ + z1.maxZ) / 2]);
+  w.run(T.escapeTicks + 2);
+  check("survivors escape through the open gate, not the shut one", a.status === "escaped" && b.status === "active");
+}
+{
+  const W = T.gateWorkTicks;
+  const g1 = sites.escapes[1]!;
+  const w = world();
+  w.round.gatesPowered = true;
+  const a = w.add("A", "survivor", g1.lever.stand);
+  const b = w.add("B", "survivor", at(g1.lever.stand, 0.3, 0.3));
+  const c = w.add("C", "survivor", at(g1.lever.stand, -0.3, -0.3));
+  const h = w.add("H", "hunter", at(g1.lever.stand, 0.5, -0.4));
+  for (const id of ["A", "B", "C", "H"]) w.holding.add(id);
+  w.run(60);
+  const expect = 60 * 2 * BALANCE.gate.pairRate;
+  const working = [a, b, c].filter((p) => p.action === "gate").length;
+  check(`two survivors at one switch: faster (${BALANCE.gate.pairRate} each), a third can't join, the hunter can't open it`, working === 2 && Math.abs(w.round.gates[1]!.work - expect) < 1e-6 && h.action === "", `${w.round.gates[1]!.work.toFixed(1)} work`);
+  void W;
+  // Both switches are reachable.
+  const bad: string[] = [];
+  for (const [i, e] of sites.escapes.entries()) {
+    const w2 = world();
+    w2.round.gatesPowered = true;
+    w2.add("S", "survivor", e.lever.stand);
+    w2.holding.add("S");
+    w2.run(T.gateWorkTicks + 1);
+    if (!w2.round.gates[i]!.done) bad.push(e.id);
+  }
+  check(`each gate opens from its own switch in ${T.gateWorkTicks / 60} s`, bad.length === 0, bad.join(", "));
 }
 
 console.log(failures === 0 ? "\nAll round checks passed." : `\n${failures} round check(s) FAILED.`);

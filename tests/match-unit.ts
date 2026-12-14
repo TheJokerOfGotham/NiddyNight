@@ -1,14 +1,15 @@
 /**
  * Match and combat rules, unit-tested without a server:  npm run test:match
  *
- * MatchSystem: start conditions, countdown, exactly one hunter, fair rotation,
- * fixed roles during a match, end conditions, return to the lobby.
+ * MatchSystem: start conditions, countdown, player-picked roles (one exclusive
+ * hunter slot, switching, simultaneous requests, leaving), fixed roles during
+ * a match, end conditions, return to the lobby.
  * CombatSystem (real farm physics): who may swing, cooldown, range, cone,
  * walls, only disguised survivors take damage, health floor, knockback.
  */
 import {
-  BALANCE, FARM_MAP, FIXED_DT, HOUSE, initPhysics, propType, createMoveState, formSpec,
-  type MoveInput, type Role,
+  POSE, BALANCE, FARM_MAP, FIXED_DT, HOUSE, initPhysics, propType, createMoveState, formSpec,
+  type MoveInput, type Role, type RolePick,
 } from "@niddynight/shared";
 import { PlayerBodies } from "../server/src/physics/PlayerBodies.js";
 import { CombatSystem, type Combatant } from "../server/src/systems/CombatSystem.js";
@@ -25,7 +26,10 @@ const section = (s: string) => console.log(`\n--- ${s}`);
 
 // ------------------------------------------------------------------ match
 section("Match start and roles");
-const players = (n: number, ready = true) => new Map<string, MatchPlayer>(Array.from({ length: n }, (_, i) => [`p${i + 1}`, { role: "none" as Role, ready, alive: true, health: 100, status: "none" as SurvivorStatus, captures: 0 }]));
+/** n players; by default p1 picked Hunter and everyone else Survivor. */
+const players = (n: number, ready = true, picked = true) => new Map<string, MatchPlayer>(Array.from({ length: n }, (_, i) => [`p${i + 1}`, {
+  role: "none" as Role, pick: (picked ? (i === 0 ? "hunter" : "survivor") : "") as RolePick, ready, alive: true, health: 100, status: "none" as SurvivorStatus, captures: 0,
+}]));
 let seed = 1;
 const rng = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
 {
@@ -48,7 +52,7 @@ const rng = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   const start = events.find((e) => e.kind === "start");
   const roles = [...four.values()].map((p) => p.role);
   check("the round starts when the countdown ends, with the survivors' head start", m.phase === "preparation" && !!start && m.round === 1 && m.phaseEndsTick === 4 + BALANCE.match.countdownTicks + BALANCE.match.preparationTicks);
-  check("exactly one hunter, everyone else a survivor", roles.filter((r) => r === "hunter").length === 1 && roles.filter((r) => r === "survivor").length === 3, roles.join(", "));
+  check("exactly one hunter (the player who picked it), everyone else a survivor", roles.filter((r) => r === "hunter").length === 1 && roles.filter((r) => r === "survivor").length === 3 && four.get("p1")!.role === "hunter" && start?.kind === "start" && start.hunter === "p1", roles.join(", "));
   check("everyone starts alive with full health, not ready; survivors active", [...four.values()].every((p) => p.alive && p.health === BALANCE.survivor.maxHealth && !p.ready && (p.role === "hunter" ? p.status === "none" : p.status === "active")));
   check("a match in progress can't be started again", m.startBlocker(four) === "match in progress");
   const before = roles.join();
@@ -56,25 +60,57 @@ const rng = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   check("roles stay fixed during the match", [...four.values()].map((p) => p.role).join() === before);
   check("someone joining mid-match spectates", m.roleForNewcomer() === "spectator");
 }
+section("Role selection");
 {
   const m = new MatchSystem(rng);
-  const six = players(6);
-  const hunters: string[] = [];
-  let tick = 0;
-  for (let round = 0; round < 12; round++) {
-    m.tick(tick++, six);
-    const start = m.tick((tick += BALANCE.match.countdownTicks), six).find((e) => e.kind === "start");
-    if (start?.kind === "start") hunters.push(start.hunter);
-    // End the round: capture everyone, wait out the result screen.
-    six.forEach((p) => { if (p.role === "survivor") p.status = "captured"; });
-    m.tick(tick++, six);
-    m.tick((tick += BALANCE.match.endedHoldTicks), six);
-    six.forEach((p) => (p.ready = true));
-  }
-  const counts = [...six.keys()].map((id) => hunters.filter((h) => h === id).length);
-  const repeats = hunters.filter((h, i) => i > 0 && h === hunters[i - 1]).length;
-  check("hunter rotates fairly over rounds (everyone hunts equally often)", hunters.length === 12 && Math.max(...counts) - Math.min(...counts) === 0, `hunts per player: ${counts.join(", ")}`);
-  check("nobody is hunter twice in a row", repeats === 0, hunters.join(" "));
+  const ps = players(4, true, false);
+  check("nobody has picked: no match even with everyone ready", m.startBlocker(ps) === "not everyone has picked a role", m.startBlocker(ps) ?? "");
+  check("Survivor can be picked", m.pickRole(ps, "p2", "survivor") === "ok" && ps.get("p2")!.pick === "survivor");
+  check("Hunter can be picked while the slot is free", m.pickRole(ps, "p1", "hunter") === "ok" && m.hunterPick(ps) === "p1");
+  const taken = m.pickRole(ps, "p2", "hunter");
+  check("a second Hunter request is refused (slot taken) and leaves that player's pick unchanged", taken === "hunter_taken" && ps.get("p2")!.pick === "survivor" && m.hunterPick(ps) === "p1", taken);
+  check("re-picking Hunter while holding it is fine", m.pickRole(ps, "p1", "hunter") === "ok");
+  m.pickRole(ps, "p3", "survivor");
+  check("someone still undecided blocks the start", m.startBlocker(ps) === "not everyone has picked a role");
+  m.pickRole(ps, "p4", "survivor");
+  check("everyone picked, exactly one Hunter, all ready: can start", m.startBlocker(ps) === null, m.startBlocker(ps) ?? "");
+  check("the Hunter switching to Survivor frees the slot", m.pickRole(ps, "p1", "survivor") === "ok" && m.hunterPick(ps) === "" && m.startBlocker(ps) === "nobody picked Hunter", m.startBlocker(ps) ?? "");
+  // Two players ask for Hunter in the same tick: the room handles messages one at a time.
+  const a = m.pickRole(ps, "p3", "hunter"), b = m.pickRole(ps, "p4", "hunter");
+  check("two simultaneous Hunter requests: the first wins, the second is told it's taken", a === "ok" && b === "hunter_taken" && m.hunterPick(ps) === "p3" && ps.get("p4")!.pick === "survivor", `${a}, ${b}`);
+  ps.delete("p3"); // the hunter leaves the lobby
+  ps.set("p5", { role: "none", pick: "", ready: true, alive: true, health: 100, status: "none", captures: 0 });
+  check("the Hunter leaving frees the slot for someone else", m.hunterPick(ps) === "" && m.pickRole(ps, "p4", "hunter") === "ok");
+  check("unknown players can't pick", m.pickRole(ps, "nobody", "hunter") === "invalid");
+  ps.get("p5")!.pick = "hunter"; // a state pickRole never produces
+  check("two Hunters (never produced by picking) still can't start", m.startBlocker(ps) === "more than one Hunter", m.startBlocker(ps) ?? "");
+}
+{
+  // Countdown, the round, and the next round.
+  const m = new MatchSystem(rng);
+  const ps = players(4);
+  m.tick(0, ps);
+  check("valid picks + ready: countdown", m.phase === "countdown");
+  check("roles may still change in the countdown", m.pickRole(ps, "p1", "survivor") === "ok");
+  m.tick(1, ps);
+  check("...and the Hunter stepping down cancels it", m.phase === "lobby" && m.startBlocker(ps) === "nobody picked Hunter");
+  m.pickRole(ps, "p2", "hunter");
+  m.tick(2, ps);
+  const ev = m.tick(2 + BALANCE.match.countdownTicks, ps).find((e) => e.kind === "start");
+  check("the player holding the Hunter pick becomes the hunter", ev?.kind === "start" && ev.hunter === "p2" && ps.get("p2")!.role === "hunter" && ps.get("p1")!.role === "survivor");
+  check("roles can't be picked during a match", m.pickRole(ps, "p3", "hunter") === "role_locked" && ps.get("p3")!.pick === "survivor" && m.pickRole(ps, "p2", "survivor") === "role_locked");
+  ps.forEach((p) => { if (p.role === "survivor") p.status = "captured"; });
+  let tick = 10_000;
+  m.tick(tick++, ps);
+  m.tick((tick += BALANCE.match.endedHoldTicks), ps);
+  check("back in the lobby the picks are kept (ready is not)", m.phase === "lobby" && ps.get("p2")!.pick === "hunter" && [...ps.values()].every((p) => !p.ready && p.role === "none"));
+  check("hunts are counted for the roster", m.huntsOf("p2") === 1 && m.huntsOf("p1") === 0);
+  m.pickRole(ps, "p2", "survivor");
+  m.pickRole(ps, "p4", "hunter");
+  ps.forEach((p) => (p.ready = true));
+  m.tick(tick++, ps);
+  const ev2 = m.tick((tick += BALANCE.match.countdownTicks), ps).find((e) => e.kind === "start");
+  check("next match: a different player picked Hunter and hunts", ev2?.kind === "start" && ev2.hunter === "p4" && ps.get("p4")!.role === "hunter" && ps.get("p2")!.role === "survivor");
 }
 section("Round phases, timer and results");
 {
@@ -186,7 +222,8 @@ function arena() {
 {
   const a = arena();
   a.human("H", "hunter", -1, 0, -6);
-  a.disguised("S", "barrel", -1, 0, -7.8);
+  // A crate only rocks when struck (barrels, drums, ladders and bales are bowled over: checked below).
+  a.disguised("S", "crate", -1, 0, -7.8);
   a.human("T", "survivor", 1, 0, -6); // another survivor, a bystander
   const r = a.combat.swing("H", a.aimAt("H", "S"), 1000, a.ps, true);
   const s = a.bodies.get("S")!.state;
@@ -209,6 +246,30 @@ function arena() {
   check("survivors cannot attack", !bySurvivor.ok && bySurvivor.reason === "not_hunter");
   const lobby = a.combat.swing("H", a.aimAt("H", "S"), 9000, a.ps, false);
   check("no attacks outside an active match", !lobby.ok && lobby.reason === "not_active");
+}
+// Prop variety: top-heavy and round props are knocked over by a hit; the rest only rock.
+for (const type of ["barrel", "drum", "ladder", "round_bale", "crate", "rocking_chair"]) {
+  const a = arena();
+  a.human("H", "hunter", -1, 0, -6);
+  a.disguised("S", type, -1, 0, -7.9);
+  const r = a.combat.swing("H", a.aimAt("H", "S"), 1000, a.ps, true);
+  const s = a.bodies.get("S")!.state;
+  const topples = a.bodies.get("S")!.form.params.tip!.hitTopple;
+  const fellNow = s.pose === POSE.falling;
+  const x0 = s.x, z0 = s.z;
+  let lay = false, far = 0;
+  for (let i = 0; i < 60 * 6; i++) {
+    a.bodies.step("S", { buttons: 0, yaw: 0, pitch: 0 }, FIXED_DT);
+    if (s.pose === POSE.lying) lay = true;
+    far = Math.max(far, Math.hypot(s.x - x0, s.z - z0));
+  }
+  check(
+    topples ? `hit: a ${type} is knocked over and lies down` : `hit: a ${type} only rocks (stays upright)`,
+    r.ok && r.victim === "S" && (topples ? fellNow && lay : !fellNow && !lay && s.pose === POSE.upright),
+    `pose ${s.pose}, tiltX ${s.tiltX.toFixed(2)}`,
+  );
+  // Bowled over, not launched: a struck drum must not roll away across the farm.
+  check(`hit: a ${type} ends up within a few metres`, far < 4, `${far.toFixed(2)} m`);
 }
 {
   const a = arena();

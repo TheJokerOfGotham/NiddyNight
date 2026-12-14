@@ -268,15 +268,15 @@ blocked("Map boundary blocks (sprinting south)", [0, 20], YAW.south, "z", map.bo
 
 // ---------------------------------------------------------------- 6. props
 {
-  // Milestone 8: 15 -> 30 types.
-  check("prop catalogue has 30 distinct types", PROP_TYPES.length === 30 && new Set(PROP_TYPES.map((t) => t.id)).size === 30, PROP_TYPES.map((t) => t.id).join(", "));
+  // Milestone 8: 15 -> 30 types; prop variety: 37.
+  check("prop catalogue has 37 distinct types", PROP_TYPES.length === 37 && new Set(PROP_TYPES.map((t) => t.id)).size === 37, PROP_TYPES.map((t) => t.id).join(", "));
   const unused = PROP_TYPES.filter((t) => !map.props.some((p) => p.type === t.id)).map((t) => t.id);
   check("every prop type is placed in the farm", unused.length === 0, unused.length ? `unused: ${unused.join(", ")}` : `${map.props.length} instances`);
   check("prop instance ids are unique and equal their index", map.props.every((p, i) => p.id === i));
 
   let visualOut = 0;
   for (const t of PROP_TYPES) {
-    const b = axialBounds(t.shapes);
+    const b = axialBounds([...t.shapes, ...t.parts.flatMap((p) => p.shapes)]); // animated parts at rest too
     if (b.radius > t.collision.radius || b.maxY > t.collision.height || b.minY < 0) { visualOut++; console.log(`      ${t.id}: visual r ${b.radius.toFixed(3)} h ${b.maxY.toFixed(3)} vs collision r ${t.collision.radius} h ${t.collision.height}`); }
   }
   check("every prop's visible geometry lies inside its collision cylinder", visualOut === 0);

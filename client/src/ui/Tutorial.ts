@@ -1,5 +1,5 @@
 import { el } from "./dom.js";
-import { TUTORIALS, TUTORIAL_IMAGE_SIZE, type TutorialMark, type TutorialRole } from "./tutorialSlides.js";
+import { TUTORIALS, TUTORIAL_IMAGE_SIZE, fillKeys, type TutorialMark, type TutorialRole } from "./tutorialSlides.js";
 
 /**
  * How to Play: an optional slideshow (one per role) over everything else.
@@ -51,6 +51,8 @@ export class Tutorial {
   private progress = loadProgress();
   private returnFocus: Element | null = null;
   private readonly preloaded = new Set<string>();
+  /** Which key names to show: keyboard / mouse, or controller (set by the app). */
+  deviceOf: () => "kbm" | "pad" = () => "kbm";
 
   constructor() {
     this.prevBtn.addEventListener("click", () => this.go(this.index - 1));
@@ -137,10 +139,12 @@ export class Tutorial {
     this.heading.textContent = slide.heading;
     this.lines.replaceChildren(...slide.lines.map((t) => {
       const li = document.createElement("li");
-      li.textContent = t;
+      li.textContent = fillKeys(t, this.deviceOf());
       return li;
     }));
     this.step.textContent = `${TUTORIALS[this.role].title} · ${n + 1} of ${slides.length}`;
+    const keys = this.root.querySelector(".tut-keys");
+    if (keys) keys.textContent = this.deviceOf() === "pad" ? "D-pad ← → to move · A next · B to exit" : "← → or A D to move · Enter next · Esc to exit";
     this.dots.querySelectorAll(".tut-dot").forEach((d, k) => {
       d.classList.toggle("active", k === n);
       d.classList.toggle("seen", k < n);
@@ -321,7 +325,7 @@ export class Tutorial {
       : [x + w + gap, y + h / 2];
     const chip = document.createElement("span");
     chip.className = `tut-label ${side}`;
-    chip.textContent = text;
+    chip.textContent = fillKeys(text, this.deviceOf());
     chip.style.left = `${(ax / W) * 100}%`;
     chip.style.top = `${(ay / H) * 100}%`;
     chip.style.animationDelay = delay;

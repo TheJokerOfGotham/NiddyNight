@@ -63,7 +63,7 @@
           <button id="lp-mic" class="small mic-btn" title="Mute / unmute your microphone (T)">Mic</button>
           <button id="htp-lobby" class="small htp-btn" type="button" title="Survivor and Hunter tutorials">How to Play</button>
         </div>
-        <p class="muted lp-hint">Press <b>Enter</b> when ready. Warm up meanwhile: walk around, try becoming props. To change role: <b>Esc</b> → Back to lineup. Voice chat is on for everyone here (<b>T</b> mutes your mic).</p>
+        <p id="lp-hint" class="muted lp-hint">Press <b>Enter</b> when ready. Warm up meanwhile: walk around, try becoming props. To change role: <b>Esc</b> → Back to lineup. Voice chat is on for everyone here (<b>T</b> mutes your mic).</p>
       </div>
       <!-- Voice chat in a match: the mode, your mic, who you can hear -->
       <div id="voice-hud" hidden>
@@ -131,7 +131,7 @@
           <button id="htp-lineup" class="small htp-btn" type="button" title="Survivor and Hunter tutorials">How to Play</button>
           <button id="ln-leave" class="small danger">Leave</button>
         </div>
-        <p class="muted ln-hint"><b>1</b> Survivor · <b>2</b> Hunter · <b>Enter</b> go to the farm · <b>T</b> mic. Everyone in the room hears everyone here. Warm up on the farm and press <b>Enter</b> when you're ready.</p>
+        <p id="ln-hint" class="muted ln-hint"><b>1</b> / <b>←</b> Survivor · <b>2</b> / <b>→</b> Hunter · <b>Enter</b> / <b>A</b> go to the farm · <b>T</b> mic. Everyone in the room hears everyone here. Warm up on the farm and press <b>Enter</b> when you're ready.</p>
       </div>
     </section>
     <div id="fade" aria-hidden="true"></div>
@@ -152,19 +152,79 @@
           <button class="tab" data-tab="graphics" role="tab">Graphics</button>
         </div>
         <div class="tab-page" data-page="controls">
-          <table class="controls">
-            <tr><td>W A S D · Mouse</td><td>Move · look</td></tr>
-            <tr><td>Space · Shift</td><td>Jump · sprint (normal form)</td></tr>
-            <tr><td>Enter</td><td>Lineup: go to the farm · farm warm-up: ready / not ready</td></tr>
-            <tr><td>1 · 2</td><td>Lineup: pick Survivor · Hunter</td></tr>
-            <tr><td>T · V</td><td>Mute your microphone · Global Voice on/off (in a match)</td></tr>
-            <tr><td>Left click</td><td>Survivor: become the prop under the crosshair<br>Hunter: swing</td></tr>
-            <tr><td>R</td><td>Return to normal form</td></tr>
-            <tr><td>E (hold)</td><td>Survivor: repair a machine, open a powered gate at its switch, rescue at a prison lock<br>Hunter: pick up a downed survivor, then lock them up at a prison lock</td></tr>
-            <tr><td>E (press)</td><td>Doors, light switches · survivor: rig a distraction</td></tr>
-            <tr><td>Q · F</td><td>Hunter: Prop Scan · Ground Slam<br>Survivor (disguised): decoy · burst</td></tr>
-            <tr><td>M · Esc · F3</td><td>Mute · release mouse · network stats</td></tr>
-          </table>
+          <div class="ctl-switch" role="group" aria-label="Show controls for">
+            <button class="ctl-dev active" data-device="kbm" type="button">Keyboard &amp; mouse</button>
+            <button class="ctl-dev" data-device="pad" type="button">Controller</button>
+          </div>
+          <div class="ctl-grid" data-device="kbm">
+            <section class="ctl-group">
+              <h3>Move</h3>
+              <div class="ctl-row"><span class="ctl-keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><span class="ctl-do">Move</span></div>
+              <div class="ctl-row"><span class="ctl-keys"><kbd>Mouse</kbd></span><span class="ctl-do">Look around</span></div>
+              <div class="ctl-row"><span class="ctl-keys"><kbd>Space</kbd></span><span class="ctl-do">Jump</span></div>
+              <div class="ctl-row"><span class="ctl-keys"><kbd>Shift</kbd></span><span class="ctl-do">Sprint <small>(normal form)</small></span></div>
+              <div class="ctl-row"><span class="ctl-keys"><kbd>C</kbd></span><span class="ctl-do">Roll <small>(round props)</small></span></div>
+            </section>
+            <section class="ctl-group">
+              <h3>Act</h3>
+              <div class="ctl-row"><span class="ctl-keys"><kbd>Left click</kbd></span><span class="ctl-do">Copy the prop under the crosshair <small>(survivor)</small> · swing <small>(hunter)</small></span></div>
+              <div class="ctl-row"><span class="ctl-keys"><kbd>E</kbd> <small>hold</small></span><span class="ctl-do">Repair, open a gate switch, rescue · <small>hunter:</small> pick up, lock up</span></div>
+              <div class="ctl-row"><span class="ctl-keys"><kbd>E</kbd> <small>tap</small></span><span class="ctl-do">Doors, light switches, rig a distraction, stop a skill-check needle</span></div>
+              <div class="ctl-row"><span class="ctl-keys"><kbd>R</kbd></span><span class="ctl-do">Return to normal form</span></div>
+            </section>
+            <section class="ctl-group">
+              <h3>Abilities</h3>
+              <div class="ctl-row"><span class="ctl-keys"><kbd>Q</kbd></span><span class="ctl-do">Hunter: Prop Scan · survivor (disguised): decoy</span></div>
+              <div class="ctl-row"><span class="ctl-keys"><kbd>F</kbd></span><span class="ctl-do">Hunter: Ground Slam · survivor (disguised): burst</span></div>
+            </section>
+            <section class="ctl-group">
+              <h3>Lobby, voice and menu</h3>
+              <div class="ctl-row"><span class="ctl-keys"><kbd>1</kbd><span class="ctl-or">/</span><kbd>2</kbd></span><span class="ctl-do">Lineup: pick Survivor / Hunter</span></div>
+              <div class="ctl-row"><span class="ctl-keys"><kbd>Enter</kbd></span><span class="ctl-do">Lineup: go to the farm · farm: ready / not ready</span></div>
+              <div class="ctl-row"><span class="ctl-keys"><kbd>T</kbd></span><span class="ctl-do">Mute your mic</span></div>
+              <div class="ctl-row"><span class="ctl-keys"><kbd>V</kbd></span><span class="ctl-do">Global Voice on / off <small>(in a match)</small></span></div>
+              <div class="ctl-row"><span class="ctl-keys"><kbd>1–9</kbd></span><span class="ctl-do">Spectating: watch a teammate</span></div>
+              <div class="ctl-row"><span class="ctl-keys"><kbd>M</kbd></span><span class="ctl-do">Sound on / off</span></div>
+              <div class="ctl-row"><span class="ctl-keys"><kbd>Esc</kbd></span><span class="ctl-do">Free the mouse · menu</span></div>
+              <div class="ctl-row"><span class="ctl-keys"><kbd>F3</kbd></span><span class="ctl-do">Network stats</span></div>
+            </section>
+          </div>
+          <div class="ctl-grid" data-device="pad" hidden>
+            <section class="ctl-group">
+              <h3>Move</h3>
+              <div class="ctl-row"><span class="ctl-keys"><kbd>Left stick</kbd></span><span class="ctl-do">Move</span></div>
+              <div class="ctl-row"><span class="ctl-keys"><kbd>Right stick</kbd></span><span class="ctl-do">Look around</span></div>
+              <div class="ctl-row"><span class="ctl-keys"><kbd>A ✕</kbd></span><span class="ctl-do">Jump</span></div>
+              <div class="ctl-row"><span class="ctl-keys"><kbd>LT L2</kbd></span><span class="ctl-do">Sprint <small>(normal form)</small> · roll <small>(round props)</small></span></div>
+            </section>
+            <section class="ctl-group">
+              <h3>Act</h3>
+              <div class="ctl-row"><span class="ctl-keys"><kbd>RT R2</kbd></span><span class="ctl-do">Copy the prop under the crosshair <small>(survivor)</small> · swing <small>(hunter)</small></span></div>
+              <div class="ctl-row"><span class="ctl-keys"><kbd>X □</kbd> <small>hold</small></span><span class="ctl-do">Repair, open a gate switch, rescue · <small>hunter:</small> pick up, lock up</span></div>
+              <div class="ctl-row"><span class="ctl-keys"><kbd>X □</kbd> <small>tap</small></span><span class="ctl-do">Doors, light switches, rig a distraction, stop a skill-check needle</span></div>
+              <div class="ctl-row"><span class="ctl-keys"><kbd>B ○</kbd></span><span class="ctl-do">Return to normal form</span></div>
+            </section>
+            <section class="ctl-group">
+              <h3>Abilities</h3>
+              <div class="ctl-row"><span class="ctl-keys"><kbd>LB L1</kbd></span><span class="ctl-do">Hunter: Prop Scan · survivor (disguised): decoy</span></div>
+              <div class="ctl-row"><span class="ctl-keys"><kbd>RB R1</kbd></span><span class="ctl-do">Hunter: Ground Slam · survivor (disguised): burst</span></div>
+            </section>
+            <section class="ctl-group">
+              <h3>Lobby, voice and menu</h3>
+              <div class="ctl-row"><span class="ctl-keys"><kbd>D-pad ← →</kbd></span><span class="ctl-do">Lineup: Survivor / Hunter · spectating: switch who you watch</span></div>
+              <div class="ctl-row"><span class="ctl-keys"><kbd>A ✕</kbd></span><span class="ctl-do">Lineup: go to the farm</span></div>
+              <div class="ctl-row"><span class="ctl-keys"><kbd>Y △</kbd></span><span class="ctl-do">Farm: ready / not ready</span></div>
+              <div class="ctl-row"><span class="ctl-keys"><kbd>D-pad ↑</kbd></span><span class="ctl-do">Mute your mic</span></div>
+              <div class="ctl-row"><span class="ctl-keys"><kbd>D-pad ↓</kbd></span><span class="ctl-do">Global Voice on / off <small>(in a match)</small></span></div>
+              <div class="ctl-row"><span class="ctl-keys"><kbd>Start</kbd></span><span class="ctl-do">Menu: D-pad to move, A to choose, B to go back</span></div>
+            </section>
+          </div>
+          <div class="ctl-settings" data-device="pad" hidden>
+            <div class="volume-row"><label for="pad-sens">Look speed</label><input id="pad-sens" type="range" min="25" max="200" step="5" value="100" /><span id="pad-sens-val" class="muted">100%</span></div>
+            <div class="volume-row"><label for="pad-invert">Invert look up / down</label><select id="pad-invert"><option value="0">Off</option><option value="1">On</option></select></div>
+            <div class="volume-row"><label for="pad-rumble">Vibration</label><select id="pad-rumble"><option value="1">On</option><option value="0">Off</option></select></div>
+            <p class="muted">Controller settings are remembered on this computer.</p>
+          </div>
         </div>
         <div class="tab-page" data-page="audio" hidden>
           <div class="volume-row"><label for="volume">Master</label><input id="volume" type="range" min="0" max="100" step="5" /><button id="mute-btn" class="small">Mute</button></div>

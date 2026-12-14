@@ -118,6 +118,41 @@ LAN can open `http://<your-LAN-IP>:5173` and connect automatically.
 | Esc | Release the mouse / open the menu (Leave room is here; on the farm warm-up also **Back to lineup**). In the lineup the cursor is free and Esc opens / closes the menu |
 | F3 | Network stats overlay (fps, ping, pending inputs, prediction corrections) |
 
+### Controller
+
+Any controller the browser exposes through the Gamepad API (standard mapping; Xbox names,
+PlayStation in brackets). It feeds the same button bitmask as the keyboard
+(`client/src/player/GamepadInput.ts`), so nothing changes on the server. No pointer lock is
+needed: once you play on the controller, the menu opens only with Start.
+
+| Controller | Action |
+|---|---|
+| Left stick · right stick | Move (8 directions, like WASD) · look |
+| RT (R2) | Survivor: copy the prop under the crosshair · Hunter: swing |
+| LT (L2) | Sprint (normal form) · roll (round props; props can't sprint) |
+| A (✕) | Jump |
+| B (○) | Return to normal form |
+| X (□) | Interact (hold, as E) · skill checks (press) |
+| Y (△) | Ready / not ready (farm warm-up) |
+| LB (L1) · RB (R1) | Hunter: Prop Scan · Ground Slam · Survivor (disguised): decoy · burst |
+| D-pad ↑ · ↓ | Mute your mic · Global Voice on/off |
+| D-pad ← · → | Lineup: Survivor · Hunter · spectating: switch who you watch (also LB / RB) |
+| Start | Menu: D-pad / left stick move between controls (← / → also move sliders and lists), A chooses, B or Start goes back |
+
+In the lineup **A** goes to the farm. The How to Play slides take ← / → and B. The title screen
+(name and room code) still needs a keyboard.
+
+**Controls guide (Esc menu → Controls).** One page with a **Keyboard & mouse / Controller**
+switch (it opens on the device you're using), grouped into Move, Act, Abilities and Lobby,
+voice and menu, with key caps. The Controller view also holds the controller settings: **look
+speed** (25–200%), **invert look up / down** and **vibration**, remembered on this computer.
+
+- **Hints follow the device:** prompts, banners, the lineup and lobby hints and the skill check
+  name controller buttons ("Hold X", "Press Y when ready") while you're on the controller, and keys
+  again as soon as you use the keyboard or mouse.
+- **Vibration** (where the browser supports it): a hit (stronger when the disguise breaks), being
+  downed, being picked up, a head-jump stun (hunter), a skill check appearing and a missed one.
+
 ## The farm
 
 ```
@@ -831,16 +866,22 @@ when "guarded") is gone. Survivors answer a camping hunter differently now:
 
 ### How to Play tutorial
 
-Optional, never shown automatically: a **How to Play** button on the title screen, in the lobby
-panel and in the Esc menu opens a screenshot slideshow with separate **Survivor** (9 slides) and
-**Hunter** (8 slides) tutorials. In a room it opens on your role or lobby pick.
+Optional, never shown automatically: a **How to Play** button on the title screen, in the
+lineup, in the lobby panel and in the Esc menu opens a screenshot slideshow with separate
+**Survivor** (10 slides) and **Hunter** (9 slides) tutorials, each starting with the character
+lineup (picking a role, going to the farm, getting ready). In a room it opens on your role or
+lobby pick.
 
 - Each slide is a real in-game screenshot (960×540 WebP, ~20 KB, in `client/public/tutorial/`)
   with highlights, arrows and labels drawn over it, a heading and 2–3 lines. The content is data
   in `client/src/ui/tutorialSlides.ts` (numbers checked against `balance.ts`; keep them in step);
   `client/src/ui/Tutorial.ts` renders it.
 - Previous / Next / Skip / Finish, clickable progress dots, ✕ or Esc to exit; ← → (or A D),
-  Enter / Space for Next, Home / End. Images load lazily, the neighbouring slides are preloaded.
+  Enter / Space for Next, Home / End. On a controller: D-pad ← →, A for Next, B to exit. Images
+  load lazily, the neighbouring slides are preloaded.
+- Key names in the slides are tokens (`{interact}`, `{primary}`, ...; `KEY_NAMES` in
+  `tutorialSlides.ts`) filled in for the device in use: "hold E" on keyboard and mouse, "hold X"
+  on a controller, and the same for the label chips and the footer hint.
 - Finishing a role is saved in `localStorage` (`niddynight.tutorial`): a ✓ on its tab, the
   "New" badge on the buttons goes away (Skip also clears it), and Finish offers the other role.
   Both can be replayed any time.

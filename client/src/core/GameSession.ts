@@ -4,6 +4,7 @@ import {
   BALANCE,
   Button,
   ClientMessage,
+  clamp,
   FARM_MAP,
   FIXED_DT,
   FIXED_DT_MS,
@@ -59,6 +60,7 @@ import { clientConfig } from "./config.js";
 import { NetworkClient } from "../networking/NetworkClient.js";
 import { ServerClock } from "../networking/ServerClock.js";
 import { KeyboardInput } from "../player/KeyboardInput.js";
+import { GamepadInput, PAD, savePadSettings } from "../player/GamepadInput.js";
 import { LocalPlayer } from "../player/LocalPlayer.js";
 import { RemotePlayer, SWING_SECONDS } from "../player/RemotePlayer.js";
 import type { CrosshairState, Hud, LobbyRow } from "../ui/Hud.js";
@@ -232,7 +234,10 @@ export class GameSession {
     this.roundView = env.round;
     for (const p of FARM_MAP.props) if (!this.firstPropOfType.has(p.type)) this.firstPropOfType.set(p.type, p.id);
     this.look = new FirstPersonLook(renderer.canvas);
-    this.look.onLockChanged(() => this.refreshPause());
+    this.look.onLockChanged((locked) => {
+      if (locked) { this.padPlay = false; this.padMenuOpen = false; } // back on mouse and keyboard
+      this.refreshPause();
+    });
     this.keyboard.enabled = true;
     this.effects = new Effects(renderer.scene);
     this.propFx = new PropFx(this.propView, this.effects);
@@ -268,6 +273,8 @@ export class GameSession {
     renderer.canvas.addEventListener("click", this.requestLock);
     window.addEventListener("keydown", this.onKeyDown);
     document.addEventListener("mousedown", this.onMouseDown);
+    for (const t of ["keydown", "mousedown", "mousemove"]) window.addEventListener(t, this.onKbmInput, true);
+    this.bindPadSettings();
 
     // Hunter's club in first person (a child of the camera, so the camera joins the scene).
     const wood = new THREE.MeshLambertMaterial({ color: 0x4a3524, flatShading: true });
@@ -308,6 +315,42 @@ export class GameSession {
   private lineupSwitch: { to: boolean; at: number } | null = null;
   /** Lineup only: the menu opened with Esc. */
   private lineupMenuOpen = false;
+  /** Controller: playing with a gamepad (no pointer lock needed); the menu then shows only when opened with Start. */
+  private readonly pad = new GamepadInput();
+  private padPlay = false;
+  private padMenuOpen = false;
+  /** performance.now() of the last real keyboard / mouse input (vs. `pad.lastUsed`), to pick which key names hints show. */
+  private kbmLastUsed = 0;
+  private readonly onKbmInput = (e: Event): void => {
+    if (!e.isTrusted) return; // the tutorial's synthetic arrow keys come from the controller
+    if (e instanceof MouseEvent && e.type === "mousemove" && Math.hypot(e.movementX, e.movementY) < 4) return;
+    this.kbmLastUsed = performance.now();
+  };
+  /** The player is on the controller (used it more recently than mouse and keyboard). */
+  private get usingPad(): boolean {
+    return this.pad.connected && this.pad.lastUsed > this.kbmLastUsed;
+  }
+  /** "pad" while the player is on the controller, else "kbm" (How to Play key names). */
+  get inputDevice(): "kbm" | "pad" {
+    return this.usingPad ? "pad" : "kbm";
+  }
+
+  /** Key / button name for an action, for hints: keyboard and mouse, or the controller. */
+  private k(action: "interact" | "ready" | "revert" | "primary" | "mic" | "spectate"): string {
+    const pad = this.usingPad;
+    switch (action) {
+      case "interact": return pad ? "X" : "E";
+      case "ready": return pad ? "Y" : "Enter";
+      case "revert": return pad ? "B" : "R";
+      case "primary": return pad ? "RT" : "Left click";
+      case "mic": return pad ? "D-pad ↑" : "T";
+      case "spectate": return pad ? "D-pad ← / →" : "click or 1–9";
+    }
+  }
+
+  /** Controller menu navigation: index of the highlighted control in the open overlay. */
+  private navIndex = 0;
+  private navScope: HTMLElement | null = null;
   private lastPauseShown: boolean | null = null;
   private lineupAsked = false;
 
@@ -321,13 +364,13 @@ export class GameSession {
   }
 
   /** Lineup: go to the farm (needs a role pick). Called from a click or Enter, so the mouse can be locked right away. */
-  enterFarm(): void {
+  enterFarm(lockMouse = true): void {
     if (!this.lineupShown || this.lineupSwitch || !this.me?.pick) {
       if (this.lineupShown && !this.me?.pick) this.hud.flashNotice("Pick Survivor or Hunter first");
       return;
     }
     this.effects.unlockAudio();
-    void this.look.requestLock();
+    if (lockMouse) void this.look.requestLock();
     this.net.send(ClientMessage.Lineup, false);
     this.switchLineup(false);
   }
@@ -387,10 +430,11 @@ export class GameSession {
   /** Lineup: the menu only when opened with Esc. Farm and match: the menu whenever the mouse is free. */
   private refreshPause(): void {
     this.hud.setLineupButton(this.lobbyPhase && !this.lineupShown && !clientConfig.skipLineup);
-    const show = this.lineupShown ? this.lineupMenuOpen : !this.look.locked;
+    const show = this.lineupShown ? this.lineupMenuOpen : this.look.locked ? false : this.padPlay ? this.padMenuOpen : true;
     // Only on a change, so anything else hiding or showing the menu isn't overridden every frame.
     if (show !== this.lastPauseShown) {
       this.lastPauseShown = show;
+      if (show) this.hud.setControlsDevice(this.inputDevice); // the guide opens on the device in use
       this.hud.showPause(show);
     }
   }
@@ -552,6 +596,7 @@ export class GameSession {
 
   /** A skill check starts (only ours ever arrives). */
   onSkillCheck(msg: SkillCheckMessage): void {
+    this.pad.rumble(0.2, 70); // a nudge: look at the needle
     this.skillCheck = msg;
     this.skillResult = null;
     this.effects.skillCheckStart();
@@ -638,7 +683,7 @@ export class GameSession {
         : name === "You" ? "The hunter picked you up!"
         : `The hunter picked ${name} up — land on the hunter's head to make them drop ${name}!`,
       wriggled_free: hunter ? `${name || "The survivor"} struggled free!` : `${name} struggled free from the hunter!`,
-      gates_powered: hunter ? "The escape gates have power — the survivors can open them" : "The escape gates have power — hold E at a gate's switch to open it",
+      gates_powered: hunter ? "The escape gates have power — the survivors can open them" : `The escape gates have power — hold ${this.k("interact")} at a gate's switch to open it`,
       downed: `${name} ${name === "You" ? "are" : "is"} down!`,
       got_up: `${name} got back up`,
       captured: `${name} ${name === "You" ? "were" : "was"} captured — rescue at the ${prisonName}`,
@@ -656,6 +701,7 @@ export class GameSession {
       this.skillResult = { ok: e.kind === "skill_ok", at: performance.now() };
       this.skillCheck = null;
       this.effects.skillCheckResult(e.kind === "skill_ok");
+      if (e.kind === "skill_miss") this.pad.rumble(0.6, 220);
       if (e.kind === "skill_ok") return; // no feed line for routine success
     }
     if (e.kind === "birds" && e.at) this.effects.birds(e.at[0], e.at[1], e.at[2]);
@@ -677,6 +723,12 @@ export class GameSession {
       if (hunter) this.bangMark = { objective: e.objective, until: performance.now() + BALANCE.skillCheck.failRevealSeconds * 1000 };
     }
     if ((e.kind === "stunned" || e.kind === "head_bonk") && e.at) this.effects.headBonk(e.at[0], e.at[1], e.at[2], e.kind === "stunned");
+    // Rumble for what happens to us: downed, picked up, stunned on the head.
+    if (e.who === this.selfId) {
+      if (e.kind === "downed") this.pad.rumble(1, 450);
+      else if (e.kind === "picked_up") this.pad.rumble(0.7, 300);
+      else if (e.kind === "stunned") this.pad.rumble(0.9, 600);
+    }
     if (e.kind === "stunned") {
       this.stunUntil = performance.now() + BALANCE.headJump.stunTicks * (1000 / 60);
       this.stunned = e.who ?? "";
@@ -693,6 +745,7 @@ export class GameSession {
 
   /** We were hit (sent only to the survivor who was struck). */
   onHurt(msg: HurtMessage): void {
+    this.pad.rumble(msg.disguiseBroken ? 0.75 : 0.5, msg.disguiseBroken ? 260 : 150);
     this.hud.flashDamage();
     this.effects.hurt();
     if (msg.disguiseBroken) this.hud.flashNotice("Your disguise broke!");
@@ -736,7 +789,7 @@ export class GameSession {
     if (!this.voice) { this.hud.flashNotice("Voice chat is off"); return; }
     if (this.voice.mic === "blocked") { this.hud.flashNotice("No microphone — check the browser's permission"); return; }
     const muted = this.voice.toggleMute();
-    this.hud.flashNotice(muted ? "Microphone muted (T)" : "Microphone on");
+    this.hud.flashNotice(muted ? `Microphone muted (${this.k("mic")})` : "Microphone on");
   }
 
   private toggleGlobalVoice(): void {
@@ -753,6 +806,8 @@ export class GameSession {
   /** Called every animation frame. */
   frame(now: number, frameDt: number): void {
     this.syncLineup();
+    this.handlePad(frameDt);
+    this.hud.setInputHints(this.usingPad);
     this.refreshPause();
     if (this.lineupShown && this.room) this.lineupView.update(this.lineupRows(this.room), this.selfId, frameDt);
     if (!this.local) return;
@@ -946,7 +1001,9 @@ export class GameSession {
 
   private tick(local: LocalPlayer): void {
     // The same role/state rules the server applies (held hunter, downed survivor), so prediction agrees.
-    let buttons = this.keyboard.sample() & allowedButtons(this.role as Role, this.status, this.room?.phase ?? "lobby");
+    // Controller buttons only while playing (not in the lineup or a menu).
+    const padBits = this.lineupShown || this.lastPauseShown ? (this.pad.clear(), 0) : this.pad.sample();
+    let buttons = (this.keyboard.sample() | padBits) & allowedButtons(this.role as Role, this.status, this.room?.phase ?? "lobby");
     // Stunned by a head-jump: the server ignores these too (movement is frozen by the shared step).
     if (local.state.stun > 0) buttons &= ~(Button.Attack | Button.Ability1 | Button.Ability2 | Button.Interact);
     if (this.pendingSwing) {
@@ -1220,7 +1277,7 @@ export class GameSession {
       const dist = Math.hypot(c[0] - s.x, c[2] - s.z);
       if (dist <= ENV.door.range && Math.abs(feet - d.hinge[1]) < 0.8 && dist < bestD) {
         bestD = dist;
-        best = `E  ${room.doors.at(i)?.open ? "Close" : "Open"} the ${d.name.toLowerCase()}`;
+        best = `${this.k("interact")}  ${room.doors.at(i)?.open ? "Close" : "Open"} the ${d.name.toLowerCase()}`;
       }
     });
     FARM_MAP.interactives.switches.forEach((sw) => {
@@ -1228,7 +1285,7 @@ export class GameSession {
       const g = FARM_MAP.interactives.lightGroups.indexOf(sw.group);
       if (dist <= ENV.lights.range && Math.abs(feet - sw.stand[1]) < 0.6 && dist < bestD) {
         bestD = dist;
-        best = `E  ${room.lights.at(g)?.on === false ? "Switch on" : "Switch off"}: ${sw.name.toLowerCase()}`;
+        best = `${this.k("interact")}  ${room.lights.at(g)?.on === false ? "Switch on" : "Switch off"}: ${sw.name.toLowerCase()}`;
       }
     });
     if (this.role === "survivor" && room.phase === "active" && room.gatesPowered) {
@@ -1237,7 +1294,7 @@ export class GameSession {
         const dist = Math.hypot(e.lever.stand[0] - s.x, e.lever.stand[2] - s.z);
         if (g && !g.done && dist <= BALANCE.gate.range && dist < bestD) {
           bestD = dist;
-          best = `Hold E  Open the ${e.name} (${Math.round(g.progress * 100)}%, ${Math.ceil((1 - g.progress) * BALANCE.gate.workTicks / 60)} s left)`;
+          best = `Hold ${this.k("interact")}  Open the ${e.name} (${Math.round(g.progress * 100)}%, ${Math.ceil((1 - g.progress) * BALANCE.gate.workTicks / 60)} s left)`;
         }
       });
     }
@@ -1246,7 +1303,7 @@ export class GameSession {
         const dist = Math.hypot(dv.stand[0] - s.x, dv.stand[2] - s.z);
         if (dist <= ENV.distraction.range && Math.abs(feet - dv.stand[1]) < 0.6 && dist < bestD) {
           bestD = dist;
-          best = `E  Rig the ${dv.name.toLowerCase()} (goes off in ${Math.round(ENV.distraction.armDelayTicks / 60)} s)`;
+          best = `${this.k("interact")}  Rig the ${dv.name.toLowerCase()} (goes off in ${Math.round(ENV.distraction.armDelayTicks / 60)} s)`;
         }
       });
     }
@@ -1405,7 +1462,7 @@ export class GameSession {
     if (room.phase === "lobby" || room.phase === "countdown") {
       banner = room.phase === "countdown"
         ? `Match starts in <strong>${secondsTo(room.phaseEndsTick)}</strong>`
-        : `${me.ready ? "Ready" : me.pick === "" ? "Pick <strong>Survivor</strong> or <strong>Hunter</strong>, then press <strong>Enter</strong>" : "Press <strong>Enter</strong> when ready"} · ${ready}/${n} ready` +
+        : `${me.ready ? "Ready" : me.pick === "" ? `Pick <strong>Survivor</strong> or <strong>Hunter</strong>, then press <strong>${this.k("ready")}</strong>` : `Press <strong>${this.k("ready")}</strong> when ready`} · ${ready}/${n} ready` +
           (n < BALANCE.match.minPlayers ? ` · need ${BALANCE.match.minPlayers} players` : "");
     } else if (room.phase === "preparation" && role === "survivor") {
       banner = `Hide! The hunter is released in <strong>${secondsTo(room.phaseEndsTick)}</strong>`;
@@ -1419,7 +1476,7 @@ export class GameSession {
       const watched = this.spectateTarget();
       const name = watched ? escapeHtml(this.nameOf(watched.sessionId)) : "";
       const why = role === "spectator" ? "Match in progress" : status === "escaped" ? "You escaped!" : "You are out of this round";
-      banner = `${why}${name ? ` · watching <strong>${name}</strong> · click${this.survivorSpectating ? " or 1–9" : ""} to switch` : ""}`;
+      banner = `${why}${name ? ` · watching <strong>${name}</strong> · ${this.usingPad ? this.k("spectate") : this.survivorSpectating ? "click or 1–9" : "click"} to switch` : ""}`;
     }
     // Spectate bar: the teammates still in play, for a survivor who is out.
     if (this.survivorSpectating) {
@@ -1531,11 +1588,11 @@ export class GameSession {
     const local = this.local!;
     const interact = this.inPlay && status !== "downed" && status !== "carried" && me.action === "" ? this.interactPrompt() : "";
     const prompt = !this.inPlay || status === "downed" || status === "carried" ? ""
-      : role === "hunter" && me.carrying && me.action === "" ? "Carrying a survivor  ·  hold E at a prison lock to lock them in"
+      : role === "hunter" && me.carrying && me.action === "" ? `Carrying a survivor  ·  hold ${this.k("interact")} at a prison lock to lock them in`
       : interact ? interact
-      : local.form.type ? `You are a ${local.form.type.name.toLowerCase()}  ·  R to return to normal${role === "survivor" && room.phase === "active" ? "  ·  hold E at a machine" : ""}`
-      : role === "hunter" && room.phase === "active" ? "Left click to swing  ·  hold E next to a downed prop to pick it up"
-      : role === "survivor" && room.phase === "active" ? "Hold E at a machine or a prison lock"
+      : local.form.type ? `You are a ${local.form.type.name.toLowerCase()}  ·  ${this.k("revert")} to return to normal${role === "survivor" && room.phase === "active" ? `  ·  hold ${this.k("interact")} at a machine` : ""}`
+      : role === "hunter" && room.phase === "active" ? `${this.k("primary")} to swing  ·  hold ${this.k("interact")} next to a downed prop to pick it up`
+      : role === "survivor" && room.phase === "active" ? `Hold ${this.k("interact")} at a machine or a prison lock`
       : "";
     if (prompt !== this.lastPrompt) {
       this.lastPrompt = prompt;
@@ -1710,6 +1767,12 @@ export class GameSession {
   }
 
   private readonly onKeyDown = (e: KeyboardEvent): void => {
+    // Playing on a controller without pointer lock: Esc opens / closes the menu.
+    if (e.code === "Escape" && !e.repeat && !this.lineupShown && this.padPlay && !this.look.locked) {
+      this.padMenuOpen = !this.padMenuOpen;
+      this.refreshPause();
+      return;
+    }
     if (this.lineupShown && !e.repeat && !(e.target instanceof HTMLInputElement)) {
       // Lineup keys: 1 / 2 pick a role, Enter goes to the farm, Esc toggles the menu.
       if (e.code === "Escape") { this.lineupMenuOpen = !this.lineupMenuOpen; this.refreshPause(); return; }
@@ -1782,6 +1845,146 @@ export class GameSession {
     if (!players.some((p) => p.pick === "hunter")) return { text: "Someone has to pick Hunter (exactly one)", ok: false };
     const ready = players.filter((p) => p.ready).length;
     return { text: ready === players.length ? "Everyone's ready" : `Roles set · ${ready}/${players.length} ready`, ok: ready === players.length };
+  }
+
+  /**
+   * Controller, every frame: menus (D-pad / stick + A / B), the lineup (← / →
+   * role, A to the farm), the tutorial, and in play the look stick and the
+   * one-shot actions (RT swing / copy, Y ready, D-pad mic / Global Voice /
+   * spectate). Held gameplay buttons go through `tick` like the keyboard's.
+   */
+  private handlePad(dt: number): void {
+    const pad = this.pad;
+    pad.poll(dt);
+    if (!pad.connected) return;
+    const tutorial = document.getElementById("tutorial");
+    if (tutorial && !tutorial.hidden) {
+      const d = pad.nav();
+      const key = d === "left" ? "ArrowLeft" : d === "right" || pad.pressed(PAD.A) ? "ArrowRight" : pad.pressed(PAD.B) || pad.pressed(PAD.Start) ? "Escape" : null;
+      if (key) window.dispatchEvent(new KeyboardEvent("keydown", { code: key, key, bubbles: true }));
+      return;
+    }
+    const pause = document.getElementById("pause")!;
+    if (!pause.hidden) {
+      if (pad.pressed(PAD.Start) || pad.pressed(PAD.B)) { this.padResume(); return; }
+      this.menuNav(pause);
+      return;
+    }
+    this.clearNav();
+    if (this.lineupShown) {
+      if (pad.pressed(PAD.Start)) { this.lineupMenuOpen = true; this.refreshPause(); return; }
+      const d = pad.nav();
+      if (d === "left") this.pickRole("survivor");
+      else if (d === "right") this.pickRole("hunter");
+      if (pad.pressed(PAD.A) && this.me?.pick) {
+        this.padPlay = true; // on the farm, carry on with the controller (no pointer lock needed)
+        this.padMenuOpen = false;
+        this.enterFarm(false);
+      } else if (pad.pressed(PAD.A)) this.enterFarm(); // shows "pick a role first"
+      return;
+    }
+    // Farm warm-up and the match.
+    if (pad.pressed(PAD.Start)) { this.padOpenMenu(); return; }
+    if (this.lastPauseShown) return;
+    pad.applyLook(this.look, dt);
+    if (pad.pressed(PAD.RT)) this.primaryAction();
+    if (pad.pressed(PAD.Y)) this.toggleReady();
+    if (pad.pressed(PAD.Up)) this.toggleMic();
+    if (pad.pressed(PAD.Down)) this.toggleGlobalVoice();
+    if (!this.inPlay) {
+      const step = pad.pressed(PAD.Right) || pad.pressed(PAD.RB) ? 1 : pad.pressed(PAD.Left) || pad.pressed(PAD.LB) ? -1 : 0;
+      if (step !== 0) {
+        const pool = this.spectatePool();
+        const i = pool.findIndex((r) => r.sessionId === this.spectating);
+        const next = pool[(i + step + pool.length) % Math.max(1, pool.length)];
+        if (next) this.spectating = next.sessionId;
+      }
+    }
+  }
+
+  private padSettingListeners: Array<[HTMLElement, string, () => void]> = [];
+  /** The Controller tab's look speed / invert / vibration settings (remembered). */
+  private bindPadSettings(): void {
+    const sens = document.getElementById("pad-sens") as HTMLInputElement | null;
+    const val = document.getElementById("pad-sens-val");
+    const inv = document.getElementById("pad-invert") as HTMLSelectElement | null;
+    const rum = document.getElementById("pad-rumble") as HTMLSelectElement | null;
+    if (!sens || !inv || !rum) return;
+    const st = this.pad.settings;
+    sens.value = String(Math.round(st.sensitivity * 100));
+    if (val) val.textContent = `${sens.value}%`;
+    inv.value = st.invertY ? "1" : "0";
+    rum.value = st.rumble ? "1" : "0";
+    const on = (el: HTMLElement, ev: string, fn: () => void) => { el.addEventListener(ev, fn); this.padSettingListeners.push([el, ev, fn]); };
+    on(sens, "input", () => {
+      st.sensitivity = Number(sens.value) / 100;
+      if (val) val.textContent = `${sens.value}%`;
+      savePadSettings(st);
+    });
+    on(inv, "change", () => { st.invertY = inv.value === "1"; savePadSettings(st); });
+    on(rum, "change", () => {
+      st.rumble = rum.value === "1";
+      savePadSettings(st);
+      if (st.rumble) this.pad.rumble(0.5, 120); // a taste of it
+    });
+  }
+
+  /** Close the menu and carry on with the controller (Start / B / Play). */
+  private padResume(): void {
+    if (this.lineupShown) this.lineupMenuOpen = false;
+    else { this.padPlay = true; this.padMenuOpen = false; }
+    this.clearNav();
+    this.refreshPause();
+  }
+
+  /** Start in play: the menu (freeing the mouse if it was captured). */
+  private padOpenMenu(): void {
+    this.padPlay = true;
+    this.padMenuOpen = true;
+    this.look.releaseLock();
+    this.refreshPause();
+  }
+
+  /** D-pad / stick through the visible controls of an overlay; ← / → also move sliders and lists; A presses. */
+  private menuNav(scope: HTMLElement): void {
+    const items = Array.from(scope.querySelectorAll<HTMLElement>("button, select, input[type=range]"))
+      .filter((e) => e.offsetParent !== null && !(e as HTMLButtonElement).disabled);
+    if (items.length === 0) return;
+    if (this.navScope !== scope) { this.clearNav(); this.navScope = scope; this.navIndex = Math.max(0, items.findIndex((e) => e.id === "resume-btn")); }
+    this.navIndex = Math.min(this.navIndex, items.length - 1);
+    const d = this.pad.nav();
+    const cur = items[this.navIndex]!;
+    if ((d === "left" || d === "right") && (cur instanceof HTMLInputElement || cur instanceof HTMLSelectElement)) {
+      if (cur instanceof HTMLInputElement) {
+        const step = Number(cur.step) || 1;
+        cur.value = String(clamp(Number(cur.value) + (d === "right" ? step : -step), Number(cur.min), Number(cur.max)));
+        cur.dispatchEvent(new Event("input", { bubbles: true }));
+      } else {
+        cur.selectedIndex = clamp(cur.selectedIndex + (d === "right" ? 1 : -1), 0, cur.options.length - 1);
+        cur.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+    } else if (d) {
+      this.navIndex = (this.navIndex + (d === "down" || d === "right" ? 1 : -1) + items.length) % items.length;
+      items[this.navIndex]!.scrollIntoView({ block: "nearest" });
+    }
+    for (const e of items) e.classList.toggle("pad-focus", e === items[this.navIndex]);
+    if (this.pad.pressed(PAD.A)) {
+      const target = items[this.navIndex]!;
+      if (target.id === "resume-btn") this.padResume();
+      else target.click();
+    }
+  }
+
+  private clearNav(): void {
+    if (!this.navScope) return;
+    for (const e of Array.from(this.navScope.querySelectorAll(".pad-focus"))) e.classList.remove("pad-focus");
+    this.navScope = null;
+    this.navIndex = 0;
+  }
+
+  /** Tests: controller state. */
+  debugPad() {
+    return { connected: this.pad.connected, padPlay: this.padPlay, menu: this.lastPauseShown === true, usingPad: this.usingPad, yaw: this.look.yaw, pitch: this.look.pitch };
   }
 
   /** Everyone in the room, in a stable order (by colour slot), for the lineup. */
@@ -1905,6 +2108,8 @@ export class GameSession {
     this.renderer.canvas.removeEventListener("click", this.requestLock);
     window.removeEventListener("keydown", this.onKeyDown);
     document.removeEventListener("mousedown", this.onMouseDown);
+    for (const t of ["keydown", "mousedown", "mousemove"]) window.removeEventListener(t, this.onKbmInput, true);
+    for (const [el, ev, fn] of this.padSettingListeners) el.removeEventListener(ev, fn);
     this.propView.reset();
     this.viewModel.removeFromParent();
     this.abilityFx.group.removeFromParent();

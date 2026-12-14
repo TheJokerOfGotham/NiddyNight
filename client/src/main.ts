@@ -54,6 +54,7 @@ async function main(): Promise<void> {
   // How to Play: optional, from the title screen, the lobby panel and the pause menu.
   // In a room it opens on your role (or lobby pick); the game keeps running underneath.
   const tutorial = new Tutorial();
+  tutorial.deviceOf = () => (session?.inputDevice ?? "kbm");
   el("htp-title").addEventListener("click", () => tutorial.open());
   for (const id of ["htp-lobby", "htp-pause", "htp-lineup"]) el(id).addEventListener("click", () => tutorial.open(session?.tutorialRole ?? null));
 
@@ -149,6 +150,7 @@ async function main(): Promise<void> {
         ready: () => session?.debugReady(),
         lineup: () => session?.debugLineup() ?? null,
         enterFarm: () => session?.enterFarm(),
+        pad: () => session?.debugPad() ?? null,
         backToLineup: () => session?.backToLineup(),
         pickRole: (role: "survivor" | "hunter") => session?.debugPickRole(role),
         toggleMic: () => session?.debugToggleMic(),

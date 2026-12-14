@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { PLAYER_COLORS } from "@niddynight/shared";
+import { PLAYER_COLORS, clamp } from "@niddynight/shared";
 import { CharacterRig } from "../player/CharacterRig.js";
 import { el } from "./dom.js";
 import { micBadge } from "./Hud.js";
@@ -55,6 +55,7 @@ export class LineupView {
   readonly camera = new THREE.PerspectiveCamera(34, 1, 0.1, 90);
   private readonly slots = new Map<string, Slot>();
   private readonly tags = el("ln-tags");
+  private readonly panel = document.querySelector(".ln-panel") as HTMLElement;
   private readonly blob: THREE.Texture;
   private readonly mist: THREE.Points;
   private readonly flies: THREE.Points;
@@ -285,24 +286,26 @@ export class LineupView {
   }
 
   /**
-   * Frame everyone between the header and the role panel: feet a little above
-   * the panel (about 58% down the screen), name tags below the header.
+   * Frame everyone between the header and the role panel: feet just above the
+   * panel's top edge (wherever the layout puts it), name tags below the header.
    */
   private fitCamera(n: number): void {
     const w = window.innerWidth, h = window.innerHeight;
     this.camera.aspect = w / h;
+    const panelTop = this.panel.getBoundingClientRect().top;
+    const feetFrac = clamp((panelTop > 0 ? panelTop / h : 0.6) - 0.03, 0.45, 0.8);
+    const topFrac = Math.min(0.14, 70 / h + 0.02);
     const tanV = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
-    // Characters + tags (about 2.7 m) should take ~42% of the screen height.
-    const dH = 2.7 / 0.42 / (2 * tanV);
+    // Characters + tags (about 2.7 m) fill the band between the header and the panel.
+    const dH = 2.7 / Math.max(0.25, feetFrac - topFrac) / (2 * tanV);
     const halfW = ((Math.max(n, 1) - 1) * SPACING) / 2 + 1.1;
     const dW = halfW / (tanV * this.camera.aspect * 0.9);
     const d = Math.max(dH, dW);
-    // Aim so the feet sit ~8% below the screen centre.
     const visibleH = 2 * d * tanV;
     const sway = Math.sin(this.time * 0.13) * 0.4;
-    const camY = 1.7;
-    const aimY = 0.08 * visibleH + 0.1;
-    this.camera.position.set(sway, camY + Math.sin(this.time * 0.21) * 0.05, d);
+    // Aim so the feet land at feetFrac down the screen.
+    const aimY = (feetFrac - 0.5) * visibleH + 0.1;
+    this.camera.position.set(sway, aimY + 1.2 + Math.sin(this.time * 0.21) * 0.05, d);
     this.camera.lookAt(sway * 0.3, aimY, 0);
     this.camera.updateProjectionMatrix();
   }

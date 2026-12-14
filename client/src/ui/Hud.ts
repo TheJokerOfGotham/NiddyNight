@@ -134,6 +134,9 @@ export class Hud {
 
   constructor(handlers: { onResume(): void; onLeave(): void; onVolume?(v: number): void; onMute?(): void; onQuality?(level: "low" | "medium" | "high"): void; onAmbient?(v: number): void; onEffects?(v: number): void; onVoiceVolume?(v: number): void }) {
     // Pause menu tabs.
+    for (const b of Array.from(document.querySelectorAll<HTMLButtonElement>(".ctl-dev"))) {
+      b.addEventListener("click", () => this.setControlsDevice(b.dataset.device === "pad" ? "pad" : "kbm"));
+    }
     for (const tab of Array.from(document.querySelectorAll<HTMLButtonElement>("#pause .tab"))) {
       tab.addEventListener("click", () => this.showTab(tab.dataset.tab!));
     }
@@ -223,6 +226,27 @@ export class Hud {
     this.readyHandler = handler;
   }
 
+  /** The interact key as shown in hints ("E", or "X" on a controller). */
+  private interactKey = "E";
+  private lastHintPad: boolean | null = null;
+
+  /** Switch the key names in hints between keyboard / mouse and controller. */
+  setInputHints(pad: boolean): void {
+    if (pad === this.lastHintPad) return;
+    this.lastHintPad = pad;
+    this.interactKey = pad ? "X" : "E";
+    el("ab1").querySelector("b")!.textContent = pad ? "LB" : "Q";
+    el("ab2").querySelector("b")!.textContent = pad ? "RB" : "F";
+    const vk = document.querySelector(".vh-keys");
+    if (vk) vk.textContent = pad ? "D-pad ↑ mic · ↓ global" : "T mic · V global";
+    el("ln-hint").innerHTML = pad
+      ? "<b>D-pad ←</b> Survivor · <b>D-pad →</b> Hunter · <b>A</b> go to the farm · <b>D-pad ↑</b> mic. Everyone in the room hears everyone here. Warm up on the farm and press <b>Y</b> when you're ready."
+      : "<b>1</b> Survivor · <b>2</b> Hunter · <b>Enter</b> go to the farm · <b>T</b> mic. Everyone in the room hears everyone here. Warm up on the farm and press <b>Enter</b> when you're ready.";
+    el("lp-hint").innerHTML = pad
+      ? "Press <b>Y</b> when ready. Warm up meanwhile: walk around, try becoming props. To change role: <b>Start</b> → Back to lineup. Voice chat is on for everyone here (<b>D-pad ↑</b> mutes your mic)."
+      : "Press <b>Enter</b> when ready. Warm up meanwhile: walk around, try becoming props. To change role: <b>Esc</b> → Back to lineup. Voice chat is on for everyone here (<b>T</b> mutes your mic).";
+  }
+
   /** Lineup: "Enter the farm"; pause menu: "Back to lineup". */
   onLineup(h: { enter(): void; back(): void }): void {
     this.lineupHandlers = h;
@@ -301,6 +325,12 @@ export class Hud {
     b.textContent = mic === "live" ? "Mic on" : mic === "muted" ? "Mic muted" : mic === "blocked" ? "No mic" : "Mic off";
     b.classList.toggle("muted", mic === "muted");
     b.classList.toggle("blocked", mic === "blocked");
+  }
+
+  /** Controls guide: show keyboard / mouse or controller (the menu opens on the device in use). */
+  setControlsDevice(device: "kbm" | "pad"): void {
+    for (const b of Array.from(document.querySelectorAll<HTMLElement>(".ctl-dev"))) b.classList.toggle("active", b.dataset.device === device);
+    for (const g of Array.from(document.querySelectorAll<HTMLElement>(".ctl-grid, .ctl-settings"))) g.hidden = g.dataset.device !== device;
   }
 
   showTab(name: string): void {
@@ -486,7 +516,7 @@ export class Hud {
       this.skillWin.setAttribute("stroke-dasharray", `${c.size} 2`);
       this.skillWin.setAttribute("stroke-dashoffset", String(-c.start));
       this.skillNeedle.setAttribute("transform", `rotate(${(c.pos * 180 - 90).toFixed(1)} 60 60)`);
-      this.skillText.textContent = c.waiting ? "Skill check — let go of E…" : "Press E in the zone!";
+      this.skillText.textContent = c.waiting ? `Skill check — let go of ${this.interactKey}…` : `Press ${this.interactKey} in the zone!`;
     } else {
       this.skillText.textContent = result === "ok" ? "Good!" : result === "miss" ? "Missed!" : "";
     }

@@ -552,3 +552,37 @@ body.in-lineup #pause { z-index: 12; }
 .ln-tag { transition: box-shadow 0.15s, border-color 0.15s; }
 .ln-tag.speaking { border-color: rgba(126, 224, 138, 0.8); box-shadow: 0 0 12px rgba(126, 224, 138, 0.55); }
 .ln-tag .mic { font-size: 9px; }
+
+/* Controller menu navigation: the highlighted control. */
+.pad-focus { outline: 2px solid var(--accent) !important; outline-offset: 2px; }
+/* Short screens: a more compact lineup panel so the characters stay in view. */
+@media (max-height: 640px) {
+  .ln-panel { padding: 10px 14px; gap: 6px; bottom: 10px; }
+  .ln-heading { display: none; }
+  .ln-panel .role-card { padding: 6px 10px; }
+  .ln-panel .role-card .rc-sub { display: none; }
+  .ln-hint { font-size: 11px; }
+  .ln-top { top: 10px; }
+  .ln-brand { font-size: 22px; }
+}
+
+/* Controls guide (Esc menu): a Keyboard / Controller switch and grouped cards with key caps. */
+#pause .panel { width: min(780px, 100%); }
+.ctl-switch { display: inline-flex; align-self: flex-start; padding: 3px; gap: 2px; border-radius: 9px; background: rgba(255, 255, 255, 0.06); border: 1px solid var(--border); }
+.ctl-dev { border: none; background: transparent; color: var(--muted); padding: 6px 12px; border-radius: 7px; font-weight: 600; }
+.ctl-dev.active { background: var(--accent); color: #1a1206; }
+.ctl-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.ctl-group { background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.06); border-radius: 10px; padding: 8px 12px 10px; }
+.ctl-group h3 { margin: 0 0 4px; font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+.ctl-row { display: grid; grid-template-columns: minmax(84px, auto) 1fr; gap: 10px; align-items: baseline; padding: 3px 0; font-size: 13px; line-height: 1.35; }
+.ctl-row + .ctl-row { border-top: 1px solid rgba(255, 255, 255, 0.05); }
+.ctl-keys { white-space: nowrap; color: var(--muted); font-size: 11px; }
+.ctl-do small, .ctl-keys small { color: var(--muted); font-size: 11px; }
+.ctl-or { margin: 0 3px; color: var(--muted); }
+kbd {
+  display: inline-block; min-width: 22px; padding: 1px 6px; margin-right: 3px; text-align: center;
+  font: 700 11px/1.5 system-ui, sans-serif; color: var(--text); white-space: nowrap;
+  background: linear-gradient(#2a3150, #1d2238); border: 1px solid rgba(255, 255, 255, 0.18); border-bottom-width: 3px; border-radius: 6px;
+}
+.ctl-settings { display: flex; flex-direction: column; gap: 6px; padding-top: 4px; border-top: 1px solid var(--border); }
+@media (max-width: 720px) { .ctl-grid { grid-template-columns: 1fr; } }

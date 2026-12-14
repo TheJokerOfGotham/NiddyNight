@@ -10,7 +10,23 @@
  *  - ring:  a highlighted circle,
  *  - arrow: a pointer from `from` to `to`,
  * each with an optional label chip placed on one side (`at` for arrows: the tail).
+ *
+ * Key names are written as tokens ({interact}, {primary}, ...) and filled in
+ * when shown: keyboard / mouse names, or controller buttons for a player on a
+ * controller (see KEY_NAMES).
  */
+
+export type KeyToken = "interact" | "primary" | "revert" | "ability1" | "ability2" | "roll" | "ready" | "mic" | "global" | "spectate" | "pick" | "enter" | "menu";
+
+export const KEY_NAMES: Record<"kbm" | "pad", Record<KeyToken, string>> = {
+  kbm: { interact: "E", primary: "Left click", revert: "R", ability1: "Q", ability2: "F", roll: "C", ready: "Enter", mic: "T", global: "V", spectate: "1–9", pick: "1 / 2", enter: "Enter", menu: "Esc" },
+  pad: { interact: "X", primary: "RT", revert: "B", ability1: "LB", ability2: "RB", roll: "LT", ready: "Y", mic: "D-pad ↑", global: "D-pad ↓", spectate: "D-pad ← / →", pick: "D-pad ← / →", enter: "A", menu: "Start" },
+};
+
+/** Replace {token}s with the key names for a device. */
+export function fillKeys(text: string, device: "kbm" | "pad"): string {
+  return text.replace(/\{(\w+)\}/g, (m, k: string) => (KEY_NAMES[device] as Record<string, string>)[k] ?? m);
+}
 
 export type TutorialRole = "survivor" | "hunter";
 
@@ -40,6 +56,21 @@ export const TUTORIALS: Record<TutorialRole, { title: string; blurb: string; sli
     blurb: "Hide as props, repair machines, escape.",
     slides: [
       {
+        image: "lineup.webp",
+        alt: "The character lineup: everyone in the room side by side with name tags, and the role cards below.",
+        heading: "Choose your role",
+        lines: [
+          "Joining a room puts you in the lineup with everyone else. Pick Survivor ({pick}).",
+          "Then go to the farm ({enter}) to warm up. Press {ready} there when you're ready.",
+          "The match starts when everyone is ready (4–6 players, exactly one Hunter).",
+        ],
+        marks: [
+          { kind: "box", x: 235, y: 353, w: 241, h: 50, label: "Pick a role", side: "left" },
+          { kind: "box", x: 235, y: 429, w: 266, h: 58, label: "Go to the farm", side: "left" },
+          { kind: "box", x: 395, y: 108, w: 150, h: 42, label: "Who's ready", side: "below" },
+        ],
+      },
+      {
         image: "s-goal.webp",
         alt: "A survivor in the barn during the head start, with the countdown and machine counter at the top.",
         heading: "Hide, repair, escape",
@@ -58,8 +89,8 @@ export const TUTORIALS: Record<TutorialRole, { title: string; blurb: string; sli
         alt: "The crosshair turns yellow over a blue oil drum during the lobby warm-up.",
         heading: "Become a prop",
         lines: [
-          "Aim at a prop: a yellow crosshair means you can copy it. Left click to become it.",
-          "Red means someone already copied that prop. Press R to turn back.",
+          "Aim at a prop: a yellow crosshair means you can copy it. Press {primary} to become it.",
+          "Red means someone already copied that prop. Press {revert} to turn back.",
           "Practise in the lobby warm-up while you wait for the match.",
         ],
         marks: [
@@ -72,12 +103,12 @@ export const TUTORIALS: Record<TutorialRole, { title: string; blurb: string; sli
         alt: "A survivor disguised as an oil drum, with the decoy and burst ability cards and the disguise bar.",
         heading: "Disguise powers",
         lines: [
-          "Q drops a decoy copy of your prop beside you (2 per round). F is a quick burst of speed.",
-          "Props can't sprint, but they jump higher, and round props roll with C.",
+          "{ability1} drops a decoy copy of your prop beside you (2 per round). {ability2} is a quick burst of speed.",
+          "Props can't sprint, but they jump higher, and round props roll with {roll}.",
           "Your disguise has its own health. If it breaks, you're human again.",
         ],
         marks: [
-          { kind: "box", x: 774, y: 467, w: 172, h: 59, label: "Q decoy · F burst", side: "above" },
+          { kind: "box", x: 774, y: 467, w: 172, h: 59, label: "{ability1} decoy · {ability2} burst", side: "above" },
           { kind: "box", x: 13, y: 486, w: 186, h: 39, label: "Disguise · health", side: "above" },
         ],
       },
@@ -86,8 +117,8 @@ export const TUTORIALS: Record<TutorialRole, { title: string; blurb: string; sli
         alt: "A survivor repairing a machine, with a skill-check gauge below the progress bar.",
         heading: "Repair machines",
         lines: [
-          "Follow the yellow guide to a machine and hold E to repair it. Progress is kept.",
-          "When a skill check appears, press E while the needle is in the yellow zone.",
+          "Follow the yellow guide to a machine and hold {interact} to repair it. Progress is kept.",
+          "When a skill check appears, press {interact} while the needle is in the yellow zone.",
           "A miss shows the hunter that machine for 6 s. Two survivors repair faster.",
         ],
         marks: [
@@ -114,7 +145,7 @@ export const TUTORIALS: Record<TutorialRole, { title: string; blurb: string; sli
         alt: "A captured teammate in the barn cage, seen by a disguised survivor.",
         heading: "Rescue your team",
         lines: [
-          "The hunter carries captives to one of 4 prisons. Hold E at its lock for 5 s to free them.",
+          "The hunter carries captives to one of 4 prisons. Hold {interact} at its lock for 5 s to free them.",
           "Land on the hunter's head as a prop to stun them and free anyone they're carrying. It doesn't open prisons.",
           "Caged for 90 s, or captured a second time, and that survivor is out.",
         ],
@@ -142,13 +173,13 @@ export const TUTORIALS: Record<TutorialRole, { title: string; blurb: string; sli
         alt: "An open escape gate with a glowing green escape zone on the ground.",
         heading: "Escape",
         lines: [
-          "When 5 machines are repaired, the gates get power. Hold E at a gate's red switch: 30 s of work opens it.",
+          "When 5 machines are repaired, the gates get power. Hold {interact} at a gate's red switch: 30 s of work opens it.",
           "Letting go keeps the progress, and two survivors open it faster. Then stand in the green ring for 3 s.",
           "Every survivor who escapes counts. One is enough to win.",
         ],
         marks: [
-          { kind: "box", x: 408, y: 288, w: 144, h: 42, label: "Escape zone", side: "below" },
-          { kind: "box", x: 356, y: 51, w: 246, h: 28, label: "Gate status", side: "right" },
+          { kind: "box", x: 418, y: 290, w: 126, h: 34, label: "Escape zone", side: "below" },
+          { kind: "box", x: 342, y: 51, w: 276, h: 28, label: "Gate open", side: "right" },
         ],
       },
       {
@@ -157,8 +188,8 @@ export const TUTORIALS: Record<TutorialRole, { title: string; blurb: string; sli
         heading: "Out of the round?",
         lines: [
           "Once you've escaped or been eliminated, you watch your teammates.",
-          "Pick who to watch from the bar in the bottom right, or press 1–9.",
-          "T mutes your mic. V switches Global Voice on so everyone can hear.",
+          "Pick who to watch from the bar in the bottom right, or press {spectate}.",
+          "{mic} mutes your mic. {global} switches Global Voice on so everyone can hear.",
         ],
         marks: [
           { kind: "box", x: 602, y: 483, w: 344, h: 42, label: "Pick a survivor", side: "above" },
@@ -171,6 +202,20 @@ export const TUTORIALS: Record<TutorialRole, { title: string; blurb: string; sli
     title: "Hunter",
     blurb: "Find the fakes, capture, guard the prisons.",
     slides: [
+      {
+        image: "lineup.webp",
+        alt: "The character lineup: everyone in the room side by side with name tags, and the role cards below.",
+        heading: "Claim the Hunter slot",
+        lines: [
+          "Joining a room puts you in the lineup with everyone else. Pick Hunter ({pick}) while it's free.",
+          "There's only one Hunter per match: if the card says Taken, someone got there first.",
+          "Go to the farm ({enter}) to warm up, and press {ready} there when you're ready.",
+        ],
+        marks: [
+          { kind: "box", x: 484, y: 353, w: 241, h: 50, label: "One Hunter per match", side: "right" },
+          { kind: "box", x: 280, y: 92, w: 108, h: 40, label: "The Hunter", side: "below" },
+        ],
+      },
       {
         image: "h-goal.webp",
         alt: "The hunter's blacked-out view during the survivors' head start.",
@@ -202,7 +247,7 @@ export const TUTORIALS: Record<TutorialRole, { title: string; blurb: string; sli
         alt: "The hunter's swing hitting a disguised survivor, with dust flying off the drum.",
         heading: "Swing",
         lines: [
-          "Left click to swing. It has a short reach and a brief cooldown.",
+          "{primary} to swing. It has a short reach and a brief cooldown.",
           "Only disguised survivors take damage. Three hits down them.",
           "Hits knock props back and can break smaller disguises.",
         ],
@@ -216,14 +261,14 @@ export const TUTORIALS: Record<TutorialRole, { title: string; blurb: string; sli
         alt: "The hunter's Prop Scan result: one disguised survivor nearby.",
         heading: "Prop Scan (Q)",
         lines: [
-          "Q sends out a pulse that counts disguised survivors within 10 m, even through walls.",
+          "{ability1} sends out a pulse that counts disguised survivors within 10 m, even through walls.",
           "It shows how many, never where. 25 s cooldown.",
           "Anyone near you sees the pulse, so survivors know you scanned.",
         ],
         marks: [
           { kind: "ring", x: 480, y: 270, r: 66 },
           { kind: "box", x: 408, y: 336, w: 144, h: 22, label: "Scan result", side: "below" },
-          { kind: "box", x: 774, y: 467, w: 84, h: 59, label: "Q", side: "above" },
+          { kind: "box", x: 774, y: 467, w: 84, h: 59, label: "{ability1}", side: "above" },
         ],
       },
       {
@@ -231,27 +276,27 @@ export const TUTORIALS: Record<TutorialRole, { title: string; blurb: string; sli
         alt: "A Ground Slam shockwave flinging a disguised survivor into the air.",
         heading: "Ground Slam (F)",
         lines: [
-          "F winds up, then blasts props within 4.5 m away from you.",
+          "{ability2} winds up, then blasts props within 4.5 m away from you.",
           "Slammed survivors take a little damage and get thrown. A slam never downs anyone.",
           "You can't move or swing while slamming. 18 s cooldown.",
         ],
         marks: [
           { kind: "box", x: 452, y: 130, w: 128, h: 120, label: "Flung survivor", side: "right" },
           { kind: "arrow", from: [150, 250], to: [200, 330], label: "Shockwave", side: "above" },
-          { kind: "box", x: 862, y: 467, w: 84, h: 59, label: "F", side: "above" },
+          { kind: "box", x: 862, y: 467, w: 84, h: 59, label: "{ability2}", side: "above" },
         ],
       },
       {
         image: "h-capture.webp",
         alt: "The hunter holding E over a downed survivor, with the progress bar half full.",
-        heading: "Capture",
+        heading: "Pick up and lock up",
         lines: [
-          "When a survivor goes down, stand next to them and hold E for 2 s to pick them up.",
-          "Carry them to any prison with room and hold E at its lock for 1 s. A second capture eliminates them.",
+          "When a survivor goes down, stand next to them and hold {interact} for 2 s to pick them up.",
+          "Carry them to any prison with room and hold {interact} at its lock for 1 s. A second capture eliminates them.",
           "Be quick: a downed survivor gets up after 30 s, and a carried one breaks free after 25 s.",
         ],
         marks: [
-          { kind: "box", x: 368, y: 307, w: 224, h: 20, label: "Picking up", side: "below" },
+          { kind: "box", x: 368, y: 308, w: 224, h: 20, label: "Picking up", side: "below" },
           { kind: "box", x: 412, y: 156, w: 138, h: 206, label: "Downed survivor", side: "right" },
         ],
       },
@@ -260,7 +305,7 @@ export const TUTORIALS: Record<TutorialRole, { title: string; blurb: string; sli
         alt: "The hunter watching a captured survivor inside the barn cage.",
         heading: "Guard the prisons",
         lines: [
-          "There are 4 prisons around the farm. Survivors free a captive by holding E at the lock for 5 s.",
+          "There are 4 prisons around the farm. Survivors free a captive by holding {interact} at the lock for 5 s.",
           "A prop landing on your head stuns you for 7 s and drops anyone you're carrying. Look up!",
           "A captive left for 90 s without rescue is out for good.",
         ],
@@ -275,8 +320,8 @@ export const TUTORIALS: Record<TutorialRole, { title: string; blurb: string; sli
         heading: "Winning",
         lines: [
           "Survivors win if anyone escapes. You win if time runs out or everyone is caught.",
-          "After the results, everyone returns to the lobby for the next round.",
-          "There's one hunter per match. Pick the Hunter card in the lobby to play it.",
+          "Then everyone returns to the lobby for the next round.",
+          "After the results everyone is back on the farm; {menu} → Back to lineup to change role.",
         ],
         marks: [
           { kind: "box", x: 268, y: 116, w: 214, h: 44, label: "Result", side: "right" },

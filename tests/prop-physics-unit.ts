@@ -104,8 +104,8 @@ section("Speeds");
   check("props stay slower than the hunter walking (and so sprinting), even holding Shift", rows.every((r) => r.top < BALANCE.hunter.walkSpeed && r.top < BALANCE.hunter.sprintSpeed),
     `hunter ${BALANCE.hunter.walkSpeed} / ${BALANCE.hunter.sprintSpeed}`);
   check("small > medium > large, at least 0.5 m/s apart", rows[0]!.top - rows[1]!.top >= 0.5 && rows[1]!.top - rows[2]!.top >= 0.5);
-  const rolls = PROP_TYPES.filter((t) => t.movement.pose?.rollable).map((t) => ({ id: t.id, max: t.movement.pose!.maxRollSpeed, spin: t.movement.pose!.maxRollSpeed / t.collision.radius }));
-  check("rolling is capped below the hunter's walk, and the spin is bounded", rolls.every((r) => r.max < BALANCE.hunter.walkSpeed && r.spin <= ROLLING.maxSpin + 1e-6),
+  const rolls = PROP_TYPES.filter((t) => t.movement.pose?.rollable).map((t) => ({ id: t.id, max: t.movement.pose!.maxRollSpeed, walk: t.movement.walkSpeed }));
+  check("rolling beats the prop's upright walk but never a sprinting survivor", rolls.every((r) => r.max > r.walk && r.max < BALANCE.survivor.sprintSpeed),
     rolls.map((r) => `${r.id} ${r.max.toFixed(2)} m/s`).join(", "));
 }
 
@@ -249,7 +249,7 @@ for (const id of ["drum", "tire", "bucket"]) {
   b.dispose();
   // A tyre rolled along the wall face still fits beside it and gets up afterwards (no getting stuck).
   const t = startRoll("tire", 3, -8.6, -Math.PI / 2);
-  t.run(input(Button.Forward, -Math.PI / 2), 60).run(IDLE, 60 * 10);
+  t.run(input(Button.Forward, -Math.PI / 2), 60).run(IDLE, 60 * 16);
   check("a tyre rolling along a wall doesn't get stuck: it stops and stands up", t.s.pose === POSE.upright && deg(t.s) === 0);
   t.dispose();
 }

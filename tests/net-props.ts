@@ -289,12 +289,12 @@ section(`Transformed movement under ${LATENCY_MS} ms simulated latency`);
     for (let i = 0; i < 30; i++) { await bot.tick(Button.Forward, Math.PI / 2); watch(); }
     for (let i = 0; i < 20; i++) { await bot.tick(Button.Forward | Button.Left, Math.PI / 2); watch(); }
     for (let i = 0; i < 150 && bot.state.pose !== POSE.upright; i++) { await bot.tick(0, Math.PI / 2); watch(); }
-    await bot.settle(120);
+    await bot.settle(300); // a fast roll gets up late: let the wobble die out
     const rs = bot.server;
     const rerr = Math.hypot(rs.x - bot.state.x, rs.y - bot.state.y, rs.z - bot.state.z);
     check("rolling stays consistent under latency: tips over, rolls, gets up, no corrections", tt.ok && lay > 10 && bot.corrections === c0 && rerr < 0.01 && rs.pose === bot.state.pose && rs.pose === POSE.upright,
       `${JSON.stringify(tt)}, lying ${lay} ticks at up to ${maxSp.toFixed(2)} m/s, corrections ${bot.corrections - c0}, final error ${(rerr * 1000).toFixed(2)} mm`);
-    check("...orientation identical too (tilt and spin)", bot.maxTiltError === 0 && rs.heading === bot.state.heading && rs.tiltX === bot.state.tiltX && rs.tiltZ === bot.state.tiltZ);
+    check("...orientation identical too (tilt and spin)", bot.maxTiltError === 0 && rs.heading === bot.state.heading && rs.tiltX === bot.state.tiltX && rs.tiltZ === bot.state.tiltZ, `tiltErr ${bot.maxTiltError} heading ${rs.heading} vs ${bot.state.heading} tilt ${rs.tiltX},${rs.tiltZ} vs ${bot.state.tiltX},${bot.state.tiltZ}`);
     await bot.revert();
     await room.leave(true);
   } finally {

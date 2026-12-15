@@ -36,6 +36,7 @@ import {
   isRolePick,
   parseVoiceSignal,
   type VoiceSignalIn,
+  type VoiceConfigMessage,
   type JoinOptions,
   type AttackMessage,
   type HurtMessage,
@@ -54,6 +55,8 @@ import type { Combatant } from "../systems/CombatSystem.js";
 import { HeadJumpSystem } from "../systems/HeadJumpSystem.js";
 import { RoundSystem, type RoundEffects, type RoundInput, type RoundPlayer } from "../systems/RoundSystem.js";
 import { config } from "../config.js";
+import { iceServersFor, loadVoiceIceEnv } from "../voiceIce.js";
+
 import { CombatSystem } from "../systems/CombatSystem.js";
 import { MatchSystem, type MatchPlayer } from "../systems/MatchSystem.js";
 import { PlayerBodies } from "../physics/PlayerBodies.js";
@@ -66,6 +69,9 @@ import { VoiceSystem } from "../systems/VoiceSystem.js";
 import { PropActions } from "../systems/PropActions.js";
 import { PropSystem, type ActionResult } from "../systems/PropSystem.js";
 import { allocateRoomCode, releaseRoomCode } from "../systems/roomCodes.js";
+
+/** Voice ICE servers (STUN / TURN) from the environment, read once. */
+const voiceIce = loadVoiceIceEnv(process.env);
 
 /** Max buffered input frames per player (~0.5 s at 60 Hz). */
 /** Milestone 8: time budget per tick for computing the next prop layout during the countdown (ms). */
@@ -287,10 +293,18 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
       pressedSeq: null,
     });
 
+    // ICE servers first: they must be known before the first voice peer list arrives.
+    this.sendVoiceConfig(client);
     this.voice.invalidate();
     this.flushPlayers();
     this.updateVisibility();
     console.log(`[room ${this.code}] ${name} (${client.sessionId}) joined, ${this.clients.length}/${MAX_PLAYERS}`);
+  }
+
+  /** STUN / TURN servers for this client's voice connections. */
+  private sendVoiceConfig(client: Client): void {
+    const msg: VoiceConfigMessage = { iceServers: iceServersFor(voiceIce, client.sessionId) };
+    client.send(ServerMessage.VoiceConfig, msg);
   }
 
   /** Non-consented disconnect (tab crash, network loss): hold the slot for a while. */
@@ -312,7 +326,9 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     // A fresh view: everything this client may see is re-sent.
     client.view = new StateView();
     this.visibility.reset(client.sessionId);
-    // Voice and the proximity level are re-sent from scratch (the client rebuilt its peer connections).
+    // Voice and the proximity level are re-sent from scratch (the client rebuilt its peer connections),
+    // with fresh TURN credentials (minted ones expire).
+    this.sendVoiceConfig(client);
     this.voice.resend(client.sessionId);
     if (player) { player.dreadSent = -1; player.dreadSentTick = -Infinity; }
     this.flushPlayers();

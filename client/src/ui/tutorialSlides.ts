@@ -248,7 +248,7 @@ export const TUTORIALS: Record<TutorialRole, { title: string; blurb: string; sli
         heading: "Swing",
         lines: [
           "{primary} to swing. It has a short reach and a brief cooldown.",
-          "Only disguised survivors take damage. Three hits down them.",
+          "Any survivor you hit takes damage, disguised or not. Three hits down them.",
           "Hits knock props back and can break smaller disguises.",
         ],
         marks: [

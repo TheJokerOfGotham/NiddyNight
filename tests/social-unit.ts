@@ -11,6 +11,8 @@ import {
   smoothDread, vignetteOpacity, voiceAllowed, voiceModeLabel, type MatchPhase, type Role,
 } from "@niddynight/shared";
 import { VoiceSystem, type VoiceMember } from "../server/src/systems/VoiceSystem.js";
+import { createHmac } from "node:crypto";
+import { iceServersFor, loadVoiceIceEnv } from "../server/src/voiceIce.js";
 
 let failures = 0;
 const check = (name: string, ok: boolean, detail = "") => {
@@ -193,6 +195,26 @@ console.log("\n— Proximity dread —");
   for (let i = 0; i < 60 * 15; i++) x = smoothDread(x, 0, dt);
   const back = heartbeat(x);
   check("hunter leaves: heartbeat stops and music returns to normal", back.bpm === 0 && back.music === 1);
+}
+
+{
+  // Voice ICE servers from the server's environment (TURN switched on from the host's dashboard).
+  const warns: string[] = [];
+  const w = (m: string): void => { warns.push(m); };
+  const def = iceServersFor(loadVoiceIceEnv({}, w), "p1");
+  check("ICE default: Google STUN only, no TURN", def.length === 1 && def[0]!.urls[0] === "stun:stun.l.google.com:19302" && warns.length === 0, JSON.stringify(def));
+  const none = iceServersFor(loadVoiceIceEnv({ VOICE_STUN_URLS: "none" }, w), "p1");
+  check("ICE: VOICE_STUN_URLS=none gives no servers", none.length === 0);
+  const fixed = iceServersFor(loadVoiceIceEnv({ TURN_URLS: "turn:t.example:3478, turns:t.example:443", TURN_USERNAME: "u", TURN_CREDENTIAL: "c" }, w), "p1");
+  check("ICE: static TURN credentials are passed on", fixed.length === 2 && fixed[1]!.urls.length === 2 && fixed[1]!.username === "u" && fixed[1]!.credential === "c", JSON.stringify(fixed));
+  const env = loadVoiceIceEnv({ TURN_URLS: "turn:t.example:3478", TURN_SHARED_SECRET: "s3cret", TURN_TTL: "600" }, w);
+  const minted = iceServersFor(env, "p9", 1_000_000)[1]!;
+  const expectUser = `${1000 + 600}:p9`;
+  check("ICE: shared secret mints short-lived TURN REST credentials per player", minted.username === expectUser && minted.credential === createHmac("sha1", "s3cret").update(expectUser).digest("base64"), JSON.stringify(minted));
+  const before = warns.length;
+  const bad = iceServersFor(loadVoiceIceEnv({ TURN_URLS: "turn:t.example:3478" }, w), "p1");
+  const badUrl = iceServersFor(loadVoiceIceEnv({ TURN_URLS: "http://x", TURN_USERNAME: "u", TURN_CREDENTIAL: "c" }, w), "p1");
+  check("ICE: TURN without credentials or with a bad URL is dropped with a warning (STUN kept)", bad.length === 1 && badUrl.length === 1 && warns.length === before + 2, warns.slice(before).join(" | "));
 }
 
 console.log(failures ? `\n${failures} check(s) FAILED` : "\nAll social checks passed.");

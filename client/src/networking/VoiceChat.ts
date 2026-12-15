@@ -38,8 +38,18 @@ export interface VoicePeerInfo {
 }
 
 const ICE_BATCH_MS = 120;
-/** Not connected this long after (re)starting: start over. */
-const CONNECT_TIMEOUT_MS = 12_000;
+/**
+ * Offer / answer not exchanged this long after (re)starting: start over (a signal was lost,
+ * e.g. the offer arrived before the other end was told it may talk to us).
+ */
+const SIGNAL_TIMEOUT_MS = 8_000;
+/**
+ * Offer and answer exchanged but still not connected this long: start over. Generous on
+ * purpose: ICE across the internet (STUN, TURN) can take a while, and a connection that
+ * really can't work reports "failed" by itself. Restarting too early kept slow pairs
+ * "connecting" forever.
+ */
+const CONNECT_TIMEOUT_MS = 45_000;
 /** "disconnected" this long: start over (it often recovers on its own first). */
 const DISCONNECTED_GRACE_MS = 4_000;
 const RETRY_MIN_MS = 1_000;
@@ -88,8 +98,19 @@ export class VoiceChat {
   constructor(
     private readonly net: VoiceTransport,
     private readonly selfId: () => string,
-    private readonly iceServers: RTCIceServer[],
+    private iceServers: RTCIceServer[],
   ) {}
+
+  /**
+   * The server's STUN / TURN list (sent on join and on reconnect). Used by connections
+   * made from now on; a pair that isn't connected yet starts over with it.
+   */
+  setIceServers(list: RTCIceServer[]): void {
+    const changed = JSON.stringify(list) !== JSON.stringify(this.iceServers);
+    this.iceServers = list;
+    if (!changed || this.disposed) return;
+    for (const p of [...this.peers.values()]) if (!p.connected) this.restart(p.id);
+  }
 
   get mic(): MicState {
     return this._mic;
@@ -201,7 +222,9 @@ export class VoiceChat {
       if (this.allowed.has(id) && !this.peers.has(id) && this.isOfferer(id)) void this.connect(id);
     }
     for (const p of this.peers.values()) {
-      if (!p.connected && now - p.startedAt > CONNECT_TIMEOUT_MS) this.restart(p.id);
+      if (p.connected) continue;
+      const signalled = p.pc.remoteDescription !== null && p.pc.localDescription !== null;
+      if (now - p.startedAt > (signalled ? CONNECT_TIMEOUT_MS : SIGNAL_TIMEOUT_MS)) this.restart(p.id);
     }
     this.meterClock += dt;
     if (this.meterClock < 0.1) return;

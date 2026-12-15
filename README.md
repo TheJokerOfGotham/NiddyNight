@@ -85,9 +85,13 @@ npm run preview -w @niddynight/client   # serves client/dist on http://localhost
 | `PORT` | `server/.env` | `2567` | Server port |
 | `HOST` | `server/.env` | `0.0.0.0` | Bind address (`127.0.0.1` to keep it local) |
 | `SIMULATED_LATENCY_MS` | `server/.env` | `0` | Adds artificial latency to test prediction/interpolation |
+| `VOICE_STUN_URLS` | server environment | Google's public STUN server | Voice STUN servers, comma-separated (`none` disables) |
+| `TURN_URLS` | server environment | unset | Voice TURN relay URLs (`turn:` / `turns:`, comma-separated), for players behind strict NATs or firewalls. Needs credentials: |
+| `TURN_SHARED_SECRET` | server environment | unset | coturn `use-auth-secret` secret: the server mints short-lived credentials per player (`TURN_TTL` seconds, default 3600) |
+| `TURN_USERNAME`, `TURN_CREDENTIAL` | server environment | unset | Static TURN credentials instead (e.g. a hosted TURN service) |
 | `TEST_HOOKS` | environment | unset | `1` enables test-only hooks (pick Hunter on joining, teleport) used by the browser/match tests. Never set in real play |
 | `VITE_SERVER_URL` | `client/.env` | `ws://<page host>:2567` | Server WebSocket URL (baked in at build time) |
-| `VITE_ICE_SERVERS` | `client/.env` | Google's public STUN server | Voice chat ICE servers, a JSON array of `RTCIceServer` (add a TURN server here for players behind strict NATs). `?ice=none` uses host candidates only; `?voice=0` turns voice off for that browser |
+| `VITE_ICE_SERVERS` | `client/.env` | none | Extra voice ICE servers baked into the client, a JSON array of `RTCIceServer` (prefer the server's `TURN_*` settings: they change without a rebuild and keep secrets out of the client). `?ice=none` uses host candidates only; `?voice=0` turns voice off for that browser |
 
 Copy the `.env.example` files to `.env` to change them. With the defaults, friends on the same
 LAN can open `http://<your-LAN-IP>:5173` and connect automatically.
@@ -1076,7 +1080,7 @@ needs real rendering or input.
 | `npm run test:prop-variety` | nothing | unit | The prop-variety catalogue (every spec prop exists, parts and motions, materials, sounds, water / birds / doors / seat, hit and bump topples, rollables, parts within bounds); every new prop walks, jumps, lands upright, is stopped by a wall, and can be taken on and reverted on the farm; size agility; wheelbarrow coasting; round bale rolling; drum momentum vs. a default rollable; tyre steering lost at speed; a ladder toppling into a wall (a crate doesn't); knockOver; rockers rocking and settling; server PropActions on the farm: cupboard doors on originals and copies (cooldown, nearest wins, reset on form change), birds on E / strike / knock-over with cooldown |
 | `npm run test:clock` | nothing | unit | Client server-clock estimate: late samples, snaps |
 | `npm run test:physics` | nothing | unit | Movement mechanics on a small fixture level, for humans and every prop size: landing, jump height, sprint, a 17° ramp, a jumpable fence, prop jump heights, prop turn rates, sprint stamina (4 s of sprint, winded until 30%, 8 s refill, the hunter unlimited), **tipping** (bounded tilt and rate, settles exactly upright, no wobble when walking steadily, impacts, small > medium > large, humans never tip), determinism |
-| `npm run test:match` | nothing | unit | Match rules (start needs 4 ready players, countdown/cancel, exactly one hunter (the player who picked it), role selection (exclusive Hunter slot, switching, simultaneous requests, leaving frees the slot, invalid requests, two-hunter guard, changes cancel the countdown, locked during a match, picks kept between matches), fixed roles, spectators, end conditions, back to lobby) and combat rules in the real farm (valid hit, damage, knockback and tip, cooldown incl. same-tick swings, survivors can't attack, inactive match, range, cone, walls, ordinary props, human-form survivors, health floor and downing, downed/protected survivors can't be hit), round phases (head start, hunter held, timer, time-up, results and their numbers, every win condition) |
+| `npm run test:match` | nothing | unit | Match rules (start needs 4 ready players, countdown/cancel, exactly one hunter (the player who picked it), role selection (exclusive Hunter slot, switching, simultaneous requests, leaving frees the slot, invalid requests, two-hunter guard, changes cancel the countdown, locked during a match, picks kept between matches), fixed roles, spectators, end conditions, back to lobby) and combat rules in the real farm (valid hit, damage, knockback and tip, cooldown incl. same-tick swings, survivors can't attack, inactive match, range, cone, walls, ordinary props, human-form survivors take full damage, health floor and downing, downed/protected survivors can't be hit), round phases (head start, hunter held, timer, time-up, results and their numbers, every win condition) |
 | `npm run test:round` | nothing | unit | Round rules in the real farm: objectives (range, floor, line of sight, persistent progress, interruption by movement / damage / leaving / release, two workers per machine, all 7 machines and all 21 five-of-seven combinations, both doors after 5), **skill checks** (start, success, miss, no press, mashing, frame-exact timing, interruptions, two workers, difficulty), **prisons** (nearest, overflow, rescue at each, simultaneous captures, timeouts), downing (frozen, recovery), capture (range, LOS, interruptions, cage slot, second capture permanent, cage timeout), rescue (interruptions, longest-caged first, health, protection), escape (closed gate, hold time, leaving the zone), disconnects while working / downed / captured / channelling |
 | `npm run test:headjump` | nothing | unit | Milestone 8 head-jump in the real farm physics: a landing on the crown stuns for exactly 420 ticks, movement / attack / abilities / interact masked, capture interrupted, the longest-held captive freed; misses (beside, sliding off, too slow, from below); one trigger per landing; immunity; per-survivor cooldown; nobody captured gives only a bonk; two jumpers at once; human-form survivors can't |
 | `npm run test:placement` | nothing | unit | Milestone 8 seeded placement over hundreds of seeds: deterministic, every prop supported and overlap-free, machines, prison locks, escape zones, door swings, switches, spawns, keep-outs and walking routes clear, fallbacks valid, quantised poses; time per layout |
@@ -1243,9 +1247,11 @@ Prop variety and interactive physics:
 Lobby, voice chat and hunter proximity:
 
 - **No TURN server by default.** Voice uses Google's public STUN server, which connects most home
-  networks. Players behind symmetric NATs or strict firewalls need a TURN server in
-  `VITE_ICE_SERVERS`. Without one their voice connection keeps retrying but never connects;
-  the game itself is unaffected.
+  networks. Players behind symmetric NATs, mobile hotspots or strict firewalls need a TURN relay:
+  set `TURN_URLS` plus credentials in the server's environment (e.g. the Render dashboard); the
+  server sends each player the list on joining. Without one their voice connection keeps
+  retrying but never connects; the game itself is unaffected. A pair whose offer and answer
+  went through gets 45 s to connect (only lost signalling restarts after 8 s).
 - **Full mesh.** Each player uploads one stream per peer (≤ 5 × 32 kbit/s at 6 players), fine
   for this room size but not for large rooms.
 - **Enforcement is by signalling.** The server never relays negotiation between players who may
@@ -1337,8 +1343,8 @@ Rounds, objectives, capture and escape (Milestone 5):
 
 Hunter and combat (Milestone 4):
 
-- **Only disguised survivors can be hit**, as specified. A survivor running around in human form
-  is safe from the club. `BALANCE.melee.canHitHumanSurvivors` turns that on.
+- **Human-form survivors can be hit** at full damage, like disguised ones (the original spec
+  protected them). `BALANCE.melee.canHitHumanSurvivors` switches it back off.
 - **Knockback reveals a disguise**, because the copy is pushed and an ordinary prop never moves.
   That is how it would look in reality; there is no other tell.
 - ~~A modified client could read who is disguised~~: fixed in Milestone 7 by per-client

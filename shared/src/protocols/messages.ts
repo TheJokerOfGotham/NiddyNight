@@ -43,6 +43,8 @@ export const ServerMessage = {
   VoicePeers: "voice_peers",
   /** Voice: a relayed signal from an allowed peer (VoiceSignalIn). */
   VoiceSignal: "voice_signal",
+  /** Voice: ICE servers (STUN / TURN) for this client's connections (VoiceConfigMessage), sent on join. */
+  VoiceConfig: "voice_config",
   /** Hunter proximity level 0..PROXIMITY.levels (number), sent only to that survivor, only when it changes. */
   Dread: "dread",
 } as const;
@@ -164,6 +166,17 @@ export interface NoticeMessage {
 }
 
 /** A WebRTC signal for one peer (client -> server). ICE candidates travel in batches. */
+/** One ICE server for voice (an RTCIceServer); TURN credentials may be short-lived, minted per player. */
+export interface VoiceIceServer {
+  urls: string[];
+  username?: string;
+  credential?: string;
+}
+
+export interface VoiceConfigMessage {
+  iceServers: VoiceIceServer[];
+}
+
 export type VoiceSignalOut =
   | { to: string; kind: "offer" | "answer"; sdp: string }
   | { to: string; kind: "ice"; candidates: string[] }

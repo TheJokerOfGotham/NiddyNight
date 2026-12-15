@@ -14,6 +14,7 @@ import {
   type RoundEventMessage,
   type ScanResultMessage,
   type SkillCheckMessage,
+  type VoiceConfigMessage,
   type VoiceSignalIn,
 } from "@niddynight/shared";
 
@@ -38,6 +39,8 @@ export interface ConnectionEvents {
   onVoicePeers(peers: string[]): void;
   /** Voice: a WebRTC signal relayed from an allowed peer. */
   onVoiceSignal(msg: VoiceSignalIn): void;
+  /** Voice: the server's STUN / TURN servers for our connections. */
+  onVoiceConfig(msg: VoiceConfigMessage): void;
   /** Hunter proximity level (survivors only). */
   onDread(level: number): void;
   /** Left for good: `consented` is false when kicked or reconnection failed. */
@@ -95,6 +98,7 @@ export class NetworkClient {
     room.onMessage(ServerMessage.SkillCheck, (msg: SkillCheckMessage) => events.onSkillCheck(msg));
     room.onMessage(ServerMessage.VoicePeers, (msg: string[]) => events.onVoicePeers(Array.isArray(msg) ? msg.filter((x) => typeof x === "string") : []));
     room.onMessage(ServerMessage.VoiceSignal, (msg: VoiceSignalIn) => events.onVoiceSignal(msg));
+    room.onMessage(ServerMessage.VoiceConfig, (msg: VoiceConfigMessage) => events.onVoiceConfig(msg));
     room.onMessage(ServerMessage.Dread, (msg: number) => events.onDread(typeof msg === "number" ? msg : 0));
     room.onDrop(() => events.onDrop());
     room.onReconnect(() => events.onReconnect());

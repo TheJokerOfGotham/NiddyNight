@@ -105,7 +105,8 @@ section("Speeds");
     `hunter ${BALANCE.hunter.walkSpeed} / ${BALANCE.hunter.sprintSpeed}`);
   check("small > medium > large, at least 0.5 m/s apart", rows[0]!.top - rows[1]!.top >= 0.5 && rows[1]!.top - rows[2]!.top >= 0.5);
   const rolls = PROP_TYPES.filter((t) => t.movement.pose?.rollable).map((t) => ({ id: t.id, max: t.movement.pose!.maxRollSpeed, walk: t.movement.walkSpeed }));
-  check("rolling beats the prop's upright walk but never a sprinting survivor", rolls.every((r) => r.max > r.walk && r.max < BALANCE.survivor.sprintSpeed),
+  check("rolling beats the prop's upright walk but never a sprinting hunter (or survivor)",
+    rolls.every((r) => r.max > r.walk && r.max < BALANCE.hunter.sprintSpeed && r.max < BALANCE.survivor.sprintSpeed),
     rolls.map((r) => `${r.id} ${r.max.toFixed(2)} m/s`).join(", "));
 }
 

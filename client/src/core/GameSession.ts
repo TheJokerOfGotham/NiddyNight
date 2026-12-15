@@ -2,6 +2,7 @@ import RAPIER from "@dimforge/rapier3d-compat";
 import * as THREE from "three";
 import {
   BALANCE,
+  STAMINA,
   Button,
   ClientMessage,
   clamp,
@@ -62,6 +63,7 @@ import { ServerClock } from "../networking/ServerClock.js";
 import { KeyboardInput } from "../player/KeyboardInput.js";
 import { GamepadInput, PAD, savePadSettings } from "../player/GamepadInput.js";
 import { SELECTABLE_LAYOUTS, layoutLabel, type PadLayoutKind } from "../player/padLayouts.js";
+import { Minimap, type GateLook, type MinimapView } from "../ui/Minimap.js";
 import { LocalPlayer } from "../player/LocalPlayer.js";
 import { RemotePlayer, SWING_SECONDS } from "../player/RemotePlayer.js";
 import type { CrosshairState, Hud, LobbyRow } from "../ui/Hud.js";
@@ -454,6 +456,43 @@ export class GameSession {
   /** In play: alive, not caged, not spectating (escaped / eliminated / joined mid-round). */
   private get inPlay(): boolean {
     return (this.me?.alive ?? true) && this.me?.status !== "captured";
+  }
+
+  /** Bottom-centre match minimap; its view is reused every frame (no per-frame allocation). */
+  private readonly minimap = new Minimap(document.getElementById("minimap")!);
+  private readonly mmDone: boolean[] = FARM_MAP.round.objectives.map(() => false);
+  private readonly mmGates: GateLook[] = FARM_MAP.round.escapes.map((): GateLook => "locked");
+  private readonly mmPlayer = { x: 0, z: 0, yaw: 0 };
+  private readonly mmView: MinimapView = { visible: false, machinesDone: this.mmDone, repaired: 0, gates: this.mmGates, player: null };
+
+  /**
+   * Minimap, every frame: machines and gates straight from the synced room
+   * state (public to everyone), and only our own position and facing.
+   */
+  private updateMinimap(room: NetRoomState, role: string, inRound: boolean): void {
+    const v = this.mmView;
+    v.visible = inRound && (role === "survivor" || role === "hunter");
+    if (!v.visible) { this.minimap.update(v); return; }
+    for (let i = 0; i < this.mmDone.length; i++) this.mmDone[i] = room.objectives.at(i)?.done ?? false;
+    for (let i = 0; i < this.mmGates.length; i++) this.mmGates[i] = room.gates.at(i)?.done ? "open" : room.gatesPowered ? "powered" : "locked";
+    v.repaired = room.objectivesDone;
+    const st = this.status;
+    // Out of play (escaped, eliminated, spectating someone): no marker, since the view isn't ours.
+    const inPlay = !!this.me?.alive && st !== "escaped" && st !== "eliminated";
+    if (inPlay) {
+      this.mmPlayer.x = this.renderPos.x;
+      this.mmPlayer.z = this.renderPos.z;
+      this.mmPlayer.yaw = this.look.yaw;
+      v.player = this.mmPlayer;
+    } else {
+      v.player = null;
+    }
+    this.minimap.update(v);
+  }
+
+  /** Tests: what the minimap shows. */
+  debugMinimap() {
+    return this.minimap.debug();
   }
 
   private get status(): SurvivorStatus {
@@ -1493,6 +1532,8 @@ export class GameSession {
     const badge = role === "spectator" || (inRound && !me.alive) ? "spectator" : role;
     this.hud.setMatch(badge, banner);
 
+    this.updateMinimap(room, role, inRound);
+
     // Timer strip: remaining round time, plus objectives and survivors.
     if (inRound) {
       const left = room.phase === "preparation" ? secondsTo(room.phaseEndsTick) : secondsTo(room.phaseEndsTick);
@@ -1549,6 +1590,9 @@ export class GameSession {
 
     this.hud.setHealth(role === "survivor" && me.alive && status !== "captured" && room.phase !== "lobby" ? me.health : null, BALANCE.survivor.maxHealth);
     const disguise = this.local?.form.type;
+    // Sprint stamina (predicted with movement): only for forms that use it (survivors in human form).
+    const lp = this.local;
+    this.hud.setStamina(lp && lp.form.params.stamina && me.alive && (status === "active" || status === "none") ? lp.state.stamina / STAMINA.full : null, lp?.state.winded ?? false);
     this.hud.setPropHealth(disguise && role === "survivor" && status === "active" && room.phase !== "lobby" && me.propHealth > 0 ? me.propHealth : null, disguise ? BALANCE.propHealth[disguise.size] : 1);
     const swingReady = Math.min(1, (now - this.lastSwingAt) / SWING_COOLDOWN_MS);
     this.hud.setCooldown(role === "hunter" && room.phase === "active" ? swingReady : null);

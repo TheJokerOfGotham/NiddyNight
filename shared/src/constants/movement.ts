@@ -52,7 +52,20 @@ export interface MoveParams {
   pose: PoseProfile | null;
   /** Movement skill on Ability2 (F): props burst, the hunter slams; null = none (humans). */
   skill: SkillParams | null;
+  /** Sprinting uses stamina (human survivors). Absent / false: unlimited (the hunter; props can't sprint). */
+  stamina?: boolean;
 }
+
+/**
+ * Sprint stamina in whole units (so client and server agree exactly): a full
+ * bar is `full` units, sprinting spends `drain` a tick, resting refills 1 a
+ * tick; below `recover` after running dry, no sprint.
+ */
+export const STAMINA = (() => {
+  const s = BALANCE.survivor.stamina;
+  const full = s.refillTicks;
+  return { full, drain: Math.max(1, Math.round(s.refillTicks / s.sprintTicks)), recover: Math.round(full * s.recoverFraction) };
+})();
 
 /**
  * A movement skill, simulated in the shared step (predicted like walking).
@@ -157,14 +170,16 @@ export const HUMAN_MOVE: MoveParams = {
   tip: null,
   pose: null,
   skill: null,
+  stamina: true,
 };
 
-/** The hunter: same body as a human, tuned to chase (see BALANCE.hunter). */
+/** The hunter: same body as a human, tuned to chase (see BALANCE.hunter); unlimited sprint. */
 export const HUNTER_MOVE: MoveParams = {
   ...HUMAN_MOVE,
   walkSpeed: BALANCE.hunter.walkSpeed,
   sprintSpeed: BALANCE.hunter.sprintSpeed,
   skill: SLAM_SKILL,
+  stamina: false,
 };
 
 /** Player capsule dimensions (Rapier capsules are defined by half-height + radius). */

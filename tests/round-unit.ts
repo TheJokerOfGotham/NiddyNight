@@ -179,10 +179,20 @@ section("Objectives");
   const working = [a, b].filter((p) => p.action === "objective").length;
   const expect = 120 * 2 * BALANCE.objectives.pairRate;
   check(`two survivors on one machine: both work it, ${BALANCE.objectives.pairRate} each (faster, not twice as fast)`, working === 2 && Math.abs(w.round.objectives[2]!.work - expect) < 1e-6 && w.round.objectives[2]!.workers === 2, `work ${w.round.objectives[2]!.work.toFixed(1)} ticks after 120`);
-  const c = w.add("C", "survivor", at(auger.stand, -0.4, 0.3));
-  w.holding.add("C");
+  // More hands: up to maxWorkers, each at pairRate.
+  const extra = [at(auger.stand, -0.4, 0.3), at(auger.stand, 0.3, -0.5), at(auger.stand, -0.5, -0.4), at(auger.stand, 0.6, -0.1)];
+  const more: ReturnType<typeof w.add>[] = [];
+  for (let i = 0; i < extra.length; i++) { const p = w.add(`C${i}`, "survivor", extra[i]!); w.holding.add(`C${i}`); more.push(p); }
+  const before = w.round.objectives[2]!.work;
   w.run(30);
-  check(`a third survivor can't join (at most ${BALANCE.objectives.maxWorkers})`, c.action === "" && w.round.objectives[2]!.workers === 2);
+  const max = BALANCE.objectives.maxWorkers;
+  const group = [a, b, ...more].filter((p) => p.action === "objective").length;
+  const gained = w.round.objectives[2]!.work - before;
+  check(`more survivors join up to ${max}, each ${BALANCE.objectives.pairRate}; the next can't join`, group === max && w.round.objectives[2]!.workers === max && Math.abs(gained - 30 * max * BALANCE.objectives.pairRate) < 1e-6 && more[more.length - 1]!.action === "",
+    `${group} working, +${gained.toFixed(1)} work in 30 ticks`);
+  const solo = BALANCE.objectives.workTicks / 60;
+  check("repair time: 90 s alone, shorter with every extra worker", solo === 90 && [2, 3, 4].every((n, k, a) => solo / (n * BALANCE.objectives.pairRate) < (k === 0 ? solo : solo / (a[k - 1]! * BALANCE.objectives.pairRate))),
+    [1, 2, 3, 4].map((n) => `${n}: ${(n === 1 ? solo : solo / (n * BALANCE.objectives.pairRate)).toFixed(1)} s`).join(", "));
 }
 {
   // Disguised survivors can work too (no need to reveal yourself).

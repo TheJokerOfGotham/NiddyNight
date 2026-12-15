@@ -588,3 +588,49 @@ kbd {
 .pad-status b { color: var(--text, #fff); font-weight: 600; }
 .ctl-settings { display: flex; flex-direction: column; gap: 6px; padding-top: 4px; border-top: 1px solid var(--border); }
 @media (max-width: 720px) { .ctl-grid { grid-template-columns: 1fr; } }
+
+/* Match minimap: bottom centre, the whole farm north-up in a circle. The prompt moves up above it. */
+#hud { --mm-size: clamp(104px, 19vmin, 156px); }
+#minimap {
+  position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%);
+  width: var(--mm-size); height: var(--mm-size); pointer-events: none;
+}
+#minimap[hidden] { display: none; }
+#hud.has-minimap #prompt { bottom: calc(var(--mm-size) + 34px); }
+.mm-svg { display: block; width: 100%; height: 100%; border-radius: 50%; overflow: hidden; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5); }
+.mm-bg { fill: rgba(8, 12, 28, 0.66); }
+.mm-ring { fill: none; stroke: rgba(255, 255, 255, 0.28); stroke-width: 1.2; }
+.mm-bounds { fill: rgba(70, 92, 60, 0.18); stroke: rgba(255, 255, 255, 0.16); stroke-width: 0.8; }
+.mm-field { fill: rgba(150, 170, 90, 0.10); }
+.mm-building { fill: rgba(205, 210, 225, 0.22); stroke: rgba(225, 230, 240, 0.32); stroke-width: 0.5; }
+.mm-north { fill: rgba(255, 255, 255, 0.6); font: 700 8px system-ui, sans-serif; text-anchor: middle; dominant-baseline: middle; }
+.mm-machine .mm-halo { fill: rgba(226, 87, 76, 0.25); }
+.mm-machine .mm-dot { fill: #ff5a4a; stroke: rgba(20, 0, 0, 0.75); stroke-width: 0.9; }
+.mm-machine.done .mm-halo { fill: rgba(111, 207, 124, 0.25); }
+.mm-machine.done .mm-dot { fill: #6fdc7e; stroke: rgba(0, 24, 6, 0.75); }
+.mm-gate-plate { fill: #2b3346; stroke: #9aa6c2; stroke-width: 0.9; }
+.mm-gate-bars { fill: none; stroke: #c9d2e6; stroke-width: 1.1; stroke-linecap: round; }
+.mm-gate.powered .mm-gate-plate { fill: #5a4a12; stroke: #ffd24a; }
+.mm-gate.powered .mm-gate-bars { stroke: #ffe28a; }
+.mm-gate.open .mm-gate-plate { fill: #0f4a5a; stroke: #5fe3ff; }
+.mm-gate.open .mm-gate-bars { stroke: #b8f4ff; }
+.mm-player path { fill: #ffffff; stroke: #0a1020; stroke-width: 1.1; stroke-linejoin: round; }
+.mm-count {
+  position: absolute; left: 50%; bottom: -9px; transform: translateX(-50%);
+  padding: 1px 8px; border-radius: 9px; background: rgba(8, 12, 28, 0.85); border: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 11px; font-weight: 600; color: #ffb3aa; white-space: nowrap;
+}
+.mm-count.done { color: #8ff09c; }
+@media (max-height: 520px) { #hud { --mm-size: clamp(84px, 22vmin, 110px); } }
+/* The spectate bar (bottom right) stops short of the minimap. */
+#hud.has-minimap ~ #spectate-bar, body:has(#hud.has-minimap) #spectate-bar { max-width: calc(50vw - var(--mm-size, 156px) / 2 - 32px); overflow-x: auto; }
+
+/* Survivor sprint stamina: a thin bar above health (the disguise bar's slot; stamina only drains in human form). */
+#stamina {
+  position: absolute; left: 16px; bottom: 40px; width: 180px; height: 6px; border-radius: 3px;
+  background: rgba(8, 12, 28, 0.7); border: 1px solid var(--border); overflow: hidden;
+}
+#stamina[hidden] { display: none; }
+#stamina-fill { height: 100%; width: 100%; background: #f2d36b; transform-origin: left center; transition: transform 80ms linear; }
+#stamina.winded #stamina-fill { background: #e8833a; animation: winded 0.6s ease-in-out infinite alternate; }
+@keyframes winded { from { opacity: 1; } to { opacity: 0.45; } }

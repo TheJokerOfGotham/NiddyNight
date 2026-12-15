@@ -12,6 +12,7 @@ import {
   stepMovement,
   FARM_MAP,
   PropColliders,
+  STAMINA,
   DoorColliders,
   type FormSpec,
   type MoveInput,
@@ -166,6 +167,8 @@ export class LocalPlayer {
     this.state.skillCd = server.skillCd;
     this.state.skillTicks = server.skillTicks;
     this.state.stun = server.stun ?? 0;
+    this.state.stamina = server.stamina ?? STAMINA.full;
+    this.state.winded = server.winded ?? false;
     this.state.pose = server.pose ?? 0;
     this.state.poseTicks = server.poseTicks ?? 0;
     for (const p of this.pending) stepMovement(this.phys, this.collider, this.state, p.input, FIXED_DT, this._form.params);

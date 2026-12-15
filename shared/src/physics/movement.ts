@@ -1,5 +1,5 @@
 import type RAPIER from "@dimforge/rapier3d-compat";
-import { HUMAN_MOVE, MOVEMENT, PLAYER_SHAPE, type MoveParams, type PoseProfile, type TipProfile } from "../constants/movement.js";
+import { HUMAN_MOVE, MOVEMENT, PLAYER_SHAPE, STAMINA, type MoveParams, type PoseProfile, type TipProfile } from "../constants/movement.js";
 import { POSE, ROLLING, TIPPING } from "../constants/props.js";
 import { normalizeAngle } from "../protocols/messages.js";
 import { Button, type MoveInput, type MoveState } from "../types/player.js";
@@ -30,6 +30,7 @@ export function stepMovement(
   const pose = params.pose;
   if (pose) {
     if (state.pose !== POSE.upright) {
+      stepStamina(state, params, false);
       stepDown(phys, collider, state, input, dt, params, pose, ignore);
       return;
     }
@@ -82,7 +83,8 @@ export function stepMovement(
     state.heading = normalizeAngle(state.heading + (Math.abs(diff) <= maxTurn ? diff : Math.sign(diff) * maxTurn));
   }
 
-  const sprinting = wishing && (b & Button.Sprint) !== 0;
+  const sprinting = wishing && (b & Button.Sprint) !== 0 && canSprint(state, params);
+  stepStamina(state, params, sprinting);
   const speed = bursting ? (skill as { speed: number }).speed : sprinting ? params.sprintSpeed : params.walkSpeed;
   const targetX = wishX * speed;
   const targetZ = wishZ * speed;
@@ -119,7 +121,15 @@ export function stepMovement(
   else ctrl.enableSnapToGround(PLAYER_SHAPE.snapToGround);
 
   collider.setTranslation({ x: state.x, y: state.y, z: state.z });
-  const desired = { x: state.vx * dt, y: state.vy * dt, z: state.vz * dt };
+  // Walking (a direction held) on walkable ground, ask for no downward motion: snap-to-ground keeps the body on the
+  // floor (also down steps and slopes). Pushing gravity's little step into the floor it already
+  // rests on made Rapier report a zero-distance ground hit now and then and refuse the whole
+  // move, so a walking body stopped dead for a tick. Otherwise (standing, coasting to a stop) it
+  // keeps the push: a zero or tiny move would make Rapier shove a body out of anything it
+  // overlaps, sliding it away unasked.
+  // (Too-steep slopes aren't "grounded", so gravity still slides bodies off them.)
+  const restOnGround = grounded0 && !jumped && wishing;
+  const desired = { x: state.vx * dt, y: restOnGround ? 0 : state.vy * dt, z: state.vz * dt };
   if (ignore) {
     const skip = ignore.handle;
     ctrl.computeColliderMovement(collider, desired, phys.rapier.QueryFilterFlags.EXCLUDE_SENSORS, undefined, (c) => c.handle !== skip);
@@ -706,6 +716,22 @@ function touchedWall(ctrl: RAPIER.KinematicCharacterController): boolean {
     if (c && c.normal1.y < minUp) return true;
   }
   return false;
+}
+
+/** Stamina allows a sprint right now (always, for forms without stamina). */
+export function canSprint(state: MoveState, params: MoveParams): boolean {
+  return !params.stamina || (!state.winded && state.stamina > 0);
+}
+
+/** One tick of sprint stamina: spend while sprinting (survivors only), else refill; running dry leaves you winded. */
+function stepStamina(state: MoveState, params: MoveParams, sprinting: boolean): void {
+  if (sprinting && params.stamina) {
+    state.stamina = Math.max(0, state.stamina - STAMINA.drain);
+    if (state.stamina === 0) state.winded = true;
+  } else if (state.stamina < STAMINA.full || state.winded) {
+    state.stamina = Math.min(STAMINA.full, state.stamina + 1);
+    if (state.winded && state.stamina >= STAMINA.recover) state.winded = false;
+  }
 }
 
 /** Whether this input represents sprinting (used for animation/network flags). */

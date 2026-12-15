@@ -63,6 +63,8 @@ type Snap = {
   remotes: Record<string, { x: number; y: number; z: number; visible: boolean; prop: number; role: string; inPlay: boolean }>;
 };
 const snap = (p: Page) => p.evaluate(() => (window as any).__niddy.snapshot()) as Promise<Snap>;
+interface MiniSnap { visible: boolean; machines: boolean[]; gates: Array<string | null>; count: string; player: { x: number; z: number; deg: number } | null }
+const mini = (p: Page) => p.evaluate(() => (window as any).__niddy.minimap()) as Promise<MiniSnap | null>;
 const setLook = (p: Page, yaw: number, pitch = 0) => p.evaluate(([y, pt]) => (window as any).__niddy.setLook(y, pt), [yaw, pitch]);
 const teleport = (p: Page, x: number, y: number, z: number) => p.evaluate(([a, b, c]) => (window as any).__niddy.teleport(a, b, c), [x, y, z]);
 const click = (p: Page) => p.evaluate(() => (window as any).__niddy.click());
@@ -127,6 +129,7 @@ const picked = await waitFor(async () => /Press Enter when ready/.test(await tex
 check("picking Survivor in the lineup and entering the farm: the lobby now says how to get ready", onFarm && picked && (await victim.page.getAttribute("#lp-pick-survivor", "aria-pressed")) === "true");
 const lobbyBanner = await text(victim.page, "#match-banner");
 check("lobby HUD on the farm: warm-up badge and how to get ready", (await text(victim.page, "#role-badge")) === "WARM-UP" && /Enter/.test(lobbyBanner), lobbyBanner);
+check("no minimap in the lobby", (await mini(victim.page))?.visible === false && (await victim.page.isHidden("#minimap")));
 await victim.page.keyboard.press("Enter"); // the real key
 await hunter.page.evaluate(() => (window as any).__niddy.ready());
 bots.forEach((b) => b.setReady(true));
@@ -155,6 +158,47 @@ await sleep(300);
 check("the hunter is released: blindfold gone, round timer running", started && (await hunter.page.isHidden("#blind")) && /^\d+:\d\d$/.test(await text(hunter.page, "#round-timer")));
 const hInfo = await text(hunter.page, "#round-status");
 check("hunter HUD: objectives and survivor counts, no guidance", /Machines 0\/5/.test(hInfo) && /survivors 5 in play/.test(hInfo) && (await hunter.page.isHidden("#guide")), hInfo);
+{
+  // Minimap: visible for both sides, every machine red, gates locked, 0/5, and only our own arrow.
+  const [vm, hm] = [await mini(victim.page), await mini(hunter.page)];
+  const fresh = (m: MiniSnap | null) => !!m && m.visible && m.machines.length === sites.objectives.length && m.machines.every((d) => !d) && m.gates.every((g) => g === "locked") && m.count === "⚙ 0/5";
+  check("minimap shows in the round for survivor and hunter: 7 red machines, both gates locked, 0/5", fresh(vm) && fresh(hm), JSON.stringify(vm));
+  // Marker positions: each machine dot sits where its map coordinates fall in the north-up circle.
+  const geo = await victim.page.evaluate((s) => {
+    const svg = document.querySelector<SVGSVGElement>("#minimap svg")!;
+    const r = svg.getBoundingClientRect(), vb = svg.viewBox.baseVal;
+    const at = (x: number, z: number) => [r.left + ((x - vb.x) / vb.width) * r.width, r.top + ((z - vb.y) / vb.height) * r.height];
+    const c = (e: Element) => { const b = e.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; };
+    const dots = Array.from(document.querySelectorAll("#minimap .mm-machine .mm-dot")).map(c);
+    const err = Math.max(...s.map((p, i) => { const e = at(p[0]!, p[1]!), d = dots[i]!; return Math.hypot(e[0]! - d[0]!, e[1]! - d[1]!); }));
+    const gates = Array.from(document.querySelectorAll("#minimap .mm-gate")).map(c);
+    const box = (sel: string) => { const e = document.querySelector<HTMLElement>(sel); if (!e || e.hidden || !e.offsetParent) return null; const b = e.getBoundingClientRect(); return { sel, l: b.left, r: b.right, t: b.top, b: b.bottom }; };
+    const others = ["#health", "#prop-health", "#abilities", "#voice-hud", "#round-info", "#guide"].map(box).filter((b) => b !== null);
+    const hit = others.filter((o) => o!.l < r.right && o!.r > r.left && o!.t < r.bottom && o!.b > r.top).map((o) => o!.sel);
+    return { err, gates, rect: [r.left, r.top, r.width, innerWidth, innerHeight], hit, markers: document.querySelectorAll("#minimap .mm-player").length };
+  }, sites.objectives.map((o) => [o.stand[0], o.stand[2]]));
+  const [l, t, w, iw, ih] = geo.rect as [number, number, number, number, number];
+  const centred = Math.abs(l + w / 2 - iw / 2) < 2 && t + w > ih - 40 && w >= 90;
+  check("minimap: circular, bottom centre, clear of the other HUD; machine dots at their map coordinates", centred && geo.hit.length === 0 && geo.err < 1.5,
+    `size ${w.toFixed(0)} px at (${l.toFixed(0)}, ${t.toFixed(0)}) of ${iw}x${ih}; largest dot error ${geo.err.toFixed(2)} px; overlaps ${geo.hit.join(",") || "none"}`);
+  // North gate near the top of the circle, east gate on the right.
+  const [ng, eg] = geo.gates as [number[], number[]];
+  check("minimap: the north gate is drawn at the top, the east gate on the right", ng[1]! < t + w * 0.25 && eg[0]! > l + w * 0.75, `north (${ng.map((v) => v.toFixed(0))}), east (${eg.map((v) => v.toFixed(0))})`);
+  // Our own arrow only (no hunter or other survivors), at our position, turned to our facing.
+  const me = (await snap(victim.page)).local!;
+  await setLook(victim.page, 0.7);
+  await sleep(150);
+  const turned = (await mini(victim.page))!.player!;
+  await setLook(victim.page, -Math.PI / 2);
+  await sleep(150);
+  const east = (await mini(victim.page))!.player!;
+  const hunterMini = (await mini(hunter.page))!.player!;
+  const hl = (await snap(hunter.page)).local!;
+  check("minimap: one arrow, ours, at our position (hunter's too), north-up and turning with us", geo.markers === 1 && Math.hypot(turned.x - me.x, turned.z - me.z) < 0.6
+    && Math.abs(turned.deg - (-0.7 * 180) / Math.PI) < 0.5 && Math.abs(east.deg - 90) < 0.5 && Math.hypot(hunterMini.x - hl.x, hunterMini.z - hl.z) < 0.6,
+    `arrows ${geo.markers}; survivor at (${turned.x.toFixed(1)}, ${turned.z.toFixed(1)}) vs (${me.x.toFixed(1)}, ${me.z.toFixed(1)}), yaw 0.7 -> ${turned.deg.toFixed(1)}°, facing east -> ${east.deg.toFixed(1)}°`);
+  await victim.page.locator("#minimap").screenshot({ path: `${OUT}/03b-minimap.png` });
+}
 check("survivor HUD: own health shown", (await text(victim.page, "#health-text")) === `${BALANCE.survivor.maxHealth} / ${BALANCE.survivor.maxHealth}` && (await hunter.page.isHidden("#health")));
 check("the hunter has a first-person club; the survivor sees the hunter's model", hs.viewModelVisible && !vs.viewModelVisible && vs.remotes[hs.sessionId]!.role === "hunter");
 await hunter.page.screenshot({ path: `${OUT}/03-hunter-released.png` });
@@ -172,10 +216,11 @@ await victim.page.keyboard.down("KeyE");
 await sleep(600);
 const working = await snap(victim.page);
 const actionText = await text(victim.page, "#action-text");
-const hunterSeesBusy = (await snap(hunter.page)).objectives[0]!.busy;
+const hunterView = await snap(hunter.page);
+const hunterSeesBusy = hunterView.objectives[0]!.busy;
 await victim.page.screenshot({ path: `${OUT}/04-survivor-working-objective.png` });
 check("holding E at the fuse box works it: progress bar on screen", working.me!.action === "objective" && /Working/.test(actionText) && working.objectives[0]!.progress > 0.05, `${actionText} ${(working.objectives[0]!.progress * 100).toFixed(0)}%`);
-check("the hunter's client sees the machine is busy (flashing lamp)", hunterSeesBusy);
+check("the hunter's client sees the machine is busy (flashing lamp)", hunterSeesBusy, `hunter sees ${JSON.stringify(hunterView.objectives[0])}, survivor sees ${JSON.stringify(working.objectives[0])}, survivor action ${working.me!.action}`);
 // Skill checks: the arc appears; release E and press it when the needle is in the window.
 let checksShown = 0, hits = 0, shot = false, arcVisible = false;
 const fuseEnd = Date.now() + (T.objectiveWorkTicks / 60) * 1000 * 4 + 4000;
@@ -212,6 +257,12 @@ while (Date.now() < fuseEnd) {
 const fuseDone = await waitFor(async () => (await snap(victim.page)).objectives[0]!.done, 3000);
 await victim.page.keyboard.up("KeyE");
 check("skill checks appear on the arc while repairing, and real key presses hit them", checksShown > 0 && arcVisible && hits > 0, `${hits}/${checksShown} hit`);
+{
+  const [vm, hm] = [await mini(victim.page), await mini(hunter.page)];
+  const greenClass = await hunter.page.evaluate(() => document.querySelector("#minimap .mm-machine")!.classList.contains("done"));
+  check("minimap: the repaired machine turns green for everyone, 1/5", !!vm && !!hm && vm.machines[0] === true && hm.machines[0] === true && vm.machines.slice(1).every((d) => !d) && vm.count === "⚙ 1/5" && hm.count === "⚙ 1/5" && greenClass,
+    `${JSON.stringify(vm?.machines)} ${vm?.count} / ${hm?.count}`);
+}
 check("the machine completes for everyone", fuseDone && (await snap(hunter.page)).objectives[0]!.done && /Machines 1\/5/.test(await text(victim.page, "#round-status")));
 
 // Bots finish four more machines: both doors open.
@@ -229,6 +280,10 @@ const shut = !(await snap(hunter.page)).escapeOpen;
 await botWork([[B1, 3], [B2, 4]]);
 const powered = await waitFor(async () => /gates powered/.test(await text(hunter.page, "#round-status")), 4000);
 const stillShut = !(await snap(victim.page)).escapeOpen;
+{
+  const vm = (await mini(victim.page))!;
+  check("minimap: five machines green and the gates marked powered", vm.machines.filter((d) => d).length === 5 && vm.count === "⚙ 5/5" && vm.gates.every((g) => g === "powered"), `${JSON.stringify(vm.machines)} ${vm.count} ${vm.gates}`);
+}
 check("three machines: gates unpowered; five of seven: gates powered but still shut", shut && powered && stillShut, await text(hunter.page, "#round-status"));
 // A bot opens the first gate at its switch (progress kept if interrupted).
 await botTo(B1, sites.escapes[0]!.lever.stand);
@@ -238,6 +293,11 @@ const partialProgress = B1.room.state.gates.at(0)!.progress;
 const kept = partialProgress > 0.2 && !B1.room.state.gates.at(0)!.done;
 await B1.hold((T.gateWorkTicks / 60) * 30 + 20);
 const open = await waitFor(async () => (await snap(victim.page)).escapeOpen && (await snap(hunter.page)).escapeOpen, 4000);
+{
+  const [vm, hm] = [(await mini(victim.page))!, (await mini(hunter.page))!];
+  check("minimap: the opened gate shows open on both screens, the other still powered", vm.gates[0] === "open" && hm.gates[0] === "open" && vm.gates[1] === "powered", `${vm.gates} / ${hm.gates}`);
+  await victim.page.locator("#minimap").screenshot({ path: `${OUT}/05b-minimap-gate-open.png` });
+}
 check("a survivor opens a gate at its switch; letting go keeps the progress; the gate opens on both screens", kept && open && /OPEN/.test(await text(hunter.page, "#round-status")), `${partialProgress.toFixed(2)} kept · ${await text(hunter.page, "#round-status")}`);
 const zone = sites.escapes[0]!.zone;
 const zoneMid = { x: (zone.minX + zone.maxX) / 2, y: 0.8, z: (zone.minZ + zone.maxZ) / 2 };
@@ -295,8 +355,9 @@ const hudBefore = await hunterInfo();
 const emittedBefore = (await snap(victim.page)).effectsEmitted as number;
 await click(hunter.page);
 await sleep(120);
-await hunter.page.screenshot({ path: `${OUT}/07-hunter-swing-hits-disguised-survivor.png` });
+// Read the ring before the screenshot: a slow screenshot can outlast the 0.8 s cooldown.
 const coolVisible = !(await hunter.page.isHidden("#cooldown"));
+await hunter.page.screenshot({ path: `${OUT}/07-hunter-swing-hits-disguised-survivor.png` });
 const hit = await waitFor(async () => (await snap(victim.page)).me!.health === BALANCE.survivor.maxHealth - BALANCE.melee.damage, 2000);
 await sleep(100);
 await victim.page.screenshot({ path: `${OUT}/08-survivor-hurt-view.png` });

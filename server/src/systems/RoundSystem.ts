@@ -403,12 +403,12 @@ export class RoundSystem {
 
   private checkInterval(): number {
     const S = BALANCE.skillCheck;
-    // Intervals scale with the machine's work time (identity with the real timing; shorter in fast test rounds).
-    const k = this.timing.objectiveWorkTicks / BALANCE.objectives.workTicks;
+    // Real rounds: as tuned; fast test rounds check more often (their machines take seconds).
+    const k = this.timing.skillCheckScale;
     return Math.max(30, Math.round((S.intervalTicks + (this.random() * 2 - 1) * S.jitterTicks) * k));
   }
 
-  /** Repair: each machine gets 1 work per tick with one worker, `pairRate` each with two. Skill checks start here. */
+  /** Repair: each machine gets 1 work per tick with one worker, `pairRate` each with two or more. Skill checks start here. */
   private work(working: Array<[string, RoundPlayer, Channel]>, fx: RoundEffects, input: (id: string) => RoundInput): void {
     for (const [, , ch] of working) this.objectives[ch.target as number]!.workers++;
     for (const [id, p, ch] of working) {

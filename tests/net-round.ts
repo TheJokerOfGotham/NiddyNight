@@ -303,13 +303,14 @@ try {
   // =================================================================== B. disconnects
   section("B. Disconnects in every phase");
   {
-    const b = await room(URL, 4);
+    // Exactly the minimum: one leaving drops the room below it.
+    const b = await room(URL, BALANCE.match.minPlayers);
     b.forEach((x) => x.setReady(true));
     await waitFor(() => b[0]!.room.state.phase === "countdown", 3000);
-    await b[3]!.room.leave(true);
+    await b[b.length - 1]!.room.leave(true);
     const back = await waitFor(() => b[0]!.room.state.phase === "lobby", 2000);
-    check("countdown: a player leaving cancels the start", back);
-    for (const x of b.slice(0, 3)) await x.room.leave(true);
+    check("countdown: a player leaving cancels the start (below the minimum)", back);
+    for (const x of b.slice(0, -1)) await x.room.leave(true);
   }
   {
     const b = await room(URL, 4);

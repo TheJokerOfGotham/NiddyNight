@@ -18,9 +18,17 @@ export const BALANCE = {
      * survivor is active in a round (never downed, captured or out).
      */
     regen: { perSecond: 1, delayTicks: 10 * 60 },
+    /**
+     * Sprint stamina (human form only): a full bar sprints for `sprintTicks`
+     * and refills in `refillTicks` while not sprinting (also while disguised).
+     * Running it dry leaves the survivor winded: no sprint until it is back to
+     * `recoverFraction`. Without this a sprinting survivor (7.5) always
+     * outran the hunter (6.4).
+     */
+    stamina: { sprintTicks: 4 * 60, refillTicks: 8 * 60, recoverFraction: 0.3 },
   },
   hunter: {
-    /** A little faster than a walking survivor; slower than a sprinting one. */
+    /** A little faster than a walking survivor; slower than a sprinting one, who can only sprint in bursts (stamina). */
     walkSpeed: 4.9,
     sprintSpeed: 6.4,
   },
@@ -71,7 +79,8 @@ export const BALANCE = {
     canHitHumanSurvivors: false,
   },
   match: {
-    minPlayers: 4,
+    /** One hunter and one survivor are enough to play. */
+    minPlayers: 2,
     /** All players ready -> match starts after this countdown (3 s). */
     countdownTicks: 180,
     /** Survivors' head start: the hunter is held (and blinded) this long (20 s). */
@@ -84,13 +93,16 @@ export const BALANCE = {
   objectives: {
     /** Of the seven machines, this many must be repaired to open both escape doors (Milestone 8). */
     required: 5,
-    /** Working time to repair one machine alone (14 s), skill checks aside; progress is kept if interrupted. */
-    workTicks: 14 * 60,
+    /** Working time to repair one machine alone (90 s), skill checks aside; progress is kept if interrupted. */
+    workTicks: 90 * 60,
     /** Max horizontal distance from a machine's stand point to work on it (m). */
     range: 1.7,
     /** How many survivors can work one machine at once... */
-    maxWorkers: 2,
-    /** ...and how much work each adds per tick when two work together (alone: 1). */
+    maxWorkers: 4,
+    /**
+     * ...and how much work each adds per tick when two or more work together (alone: 1):
+     * 90 s alone, 56 s with two, 37.5 s with three, 28 s with four.
+     */
     pairRate: 0.8,
   },
   /**
@@ -324,6 +336,8 @@ export interface RoundTiming {
   imprisonTicks: number;
   carryMaxTicks: number;
   gateWorkTicks: number;
+  /** Skill-check intervals are multiplied by this (1 for real rounds; fast test rounds check more often). */
+  skillCheckScale: number;
 }
 
 export const DEFAULT_TIMING: RoundTiming = {
@@ -339,6 +353,7 @@ export const DEFAULT_TIMING: RoundTiming = {
   imprisonTicks: BALANCE.carry.imprisonTicks,
   carryMaxTicks: BALANCE.carry.maxTicks,
   gateWorkTicks: BALANCE.gate.workTicks,
+  skillCheckScale: 1,
 };
 
 /** Short timings for automated end-to-end tests (server started with TEST_HOOKS=1, room option fastRound). */
@@ -355,4 +370,7 @@ export const FAST_TEST_TIMING: RoundTiming = {
   imprisonTicks: BALANCE.carry.imprisonTicks,
   carryMaxTicks: BALANCE.carry.maxTicks,
   gateWorkTicks: 3 * 60,
+  // A 3 s machine keeps the check rate the tests were written for (a check every ~0.9 s),
+  // whatever the real repair time is.
+  skillCheckScale: (3 * 60) / (14 * 60),
 };

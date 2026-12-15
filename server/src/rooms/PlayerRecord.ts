@@ -1,4 +1,4 @@
-import { BALANCE, NO_PROP, type ActionKind, type MicState, type MoveState, type Role, type RolePick, type SurvivorStatus } from "@niddynight/shared";
+import { BALANCE, NO_PROP, STAMINA, type ActionKind, type MicState, type MoveState, type Role, type RolePick, type SurvivorStatus } from "@niddynight/shared";
 
 /**
  * The server's own record of a player: everything the game rules read and
@@ -66,6 +66,8 @@ export class PlayerRecord implements MoveState {
   skillCd = 0;
   skillTicks = 0;
   stun = 0;
+  stamina = STAMINA.full;
+  winded = false;
   pose = 0;
   poseTicks = 0;
   scanTick = 0;

@@ -10,7 +10,7 @@ bathroom, attic), barn with hayloft, a two-part corn maze, silo yard, an undergr
 with three exits, an orchard with a cider-press shed, and an east pasture with a stable, a
 machine shed, a coop and a water tower.
 
-Everyone warms up in the lobby; when at least four players are ready, a round starts with one
+Everyone warms up in the lobby; when at least two players are ready, a round starts with one
 **hunter** and 3–5 **survivors**:
 
 - **Survivors** get a 20 s head start to hide while the hunter is blindfolded. They disguise
@@ -308,7 +308,11 @@ shared/src/map/farm/*.ts ──► FARM_MAP (shapes, lights, decor)
 | Large | hay bale, tyre, wheelbarrow | 3.1 m/s, sluggish | 0.59–0.78 m |
 
 Survivors in human form walk at 4.5 m/s and sprint at 7.5; the hunter walks at 4.9 and sprints at
-6.4. Jump heights: human 1.06 m; since Milestone 8 props jump high enough to clear a 1.8 m
+6.4. **Sprint stamina:** a survivor's sprint lasts 4 s on a full bar, which refills in 8 s while not
+sprinting (also while disguised). Running it dry leaves them winded: no sprint until it is back to
+30%. The hunter's sprint is unlimited, so long chases favour the hunter and short bursts the
+survivor. The stamina is part of the shared movement step (predicted, no corrections) and shows as
+a thin bar above the health bar while it isn't full (orange and pulsing when winded). Jump heights: human 1.06 m; since Milestone 8 props jump high enough to clear a 1.8 m
 hunter's head (small 2.22 m, medium 2.11 m, large 1.99 m). Large props are too wide for the farmhouse's 1.2 m doors; small props fit
 under the kitchen table, where a human can't go.
 
@@ -513,7 +517,7 @@ encloses the parts at rest.
 - **Lobby, stage 2: the farm warm-up.** Everyone is a warm-up human (explore, practise
   transforming). The mouse works as in a match: captured, and Esc frees it and opens the menu.
   **Enter** (or the Ready button) toggles ready. The menu's **Back to lineup** returns you to the
-  lineup to change role (it clears your ready). With at least 4 players, everyone picked and
+  lineup to change role (it clears your ready). With at least 2 players, everyone picked and
   ready, and exactly one Hunter, a 3 s countdown starts; anyone un-readying, going back to the
   lineup, switching role or leaving cancels it.
 - **Lineup flag (server):** `PlayerState.lineup` (public). Newcomers to the lobby start with it
@@ -564,14 +568,14 @@ encloses the parts at rest.
   Milestone 8 the **irrigation pump** (north corn), **cider press** (orchard) and **fuel pump**
   (machine shed). Five are required (`BALANCE.objectives.required`); the other two give
   survivors a choice (all 21 five-of-seven combinations are tested).
-- **Hold E** at a machine for 14 s of work in total. The server checks every tick that the player
+- **Hold E** at a machine for 90 s of work in total (alone; up to 4 survivors can work one machine, each at 80% speed: 56 s with two, 37.5 s with three, 28 s with four). The server checks every tick that the player
   is an active survivor within 1.7 m of the station's standing spot, on the same floor, with line
   of sight from the eye to the panel. It works the same in human form and disguised.
 - **Interruptions:** moving more than 0.35 m, taking damage, being downed, leaving range or
   releasing E stops the work. After an interruption E must be released and pressed again.
   Progress is kept; work resumes where it stopped.
-- **Two workers:** up to two survivors can work one machine; together each adds 0.8× (1.6× in
-  total). A third gets nothing.
+- **Teamwork:** up to four survivors can work one machine; with two or more each adds 0.8× (1.6×,
+  2.4×, 3.2× in total). A fifth gets nothing.
 - **Skill checks (Milestone 8):** every 4 s of work (±1 s), a check appears: a needle sweeps an
   arc in 1.1 s and the survivor presses **E** while it is inside the marked window. The needle's
   position is defined on the input-frame timeline, and the server judges the frame that carries
@@ -652,7 +656,7 @@ rescue) is used only by test rooms on a `TEST_HOOKS=1` server.
 ### Hunter and combat
 
 - **The hunter** is a human body with chase tuning: 4.9 m/s walking, 6.4 sprinting. That is
-  between a walking and a sprinting survivor, and faster than every prop (4.5 / 3.8 / 3.1). Others
+  between a walking and a sprinting survivor (whose sprint runs out after 4 s), and faster than every prop (4.5 / 3.8 / 3.1). Others
   see a darker, broader figure with glowing eyes and a club. The hunter sees the club in first
   person.
 - **Attack input:** left click sets an `Attack` button bit on that tick's input frame, so the
@@ -842,8 +846,14 @@ when "guarded") is gone. Survivors answer a camping hunter differently now:
 ### HUD
 
 - **Role badge:** WARM-UP / HUNTER / SURVIVOR / SPECTATING.
-- **Banner:** lobby ready count and "need 4 players", countdown, head start ("Hide! The hunter is
+- **Banner:** lobby ready count and "need 2 players", countdown, head start ("Hide! The hunter is
   released in…"), downed, captured, escaped, or who you are spectating.
+- **Minimap** (bottom centre, during a round, survivor and hunter; `client/src/ui/Minimap.ts`): the
+  farm north-up in a circle, with the 7 machines (red, green once repaired), both escape gates
+  (grey locked, yellow powered, cyan open), your own arrow turned to where you face, and a
+  machines counter (n/5). Machine and gate states come from the synced room state, so it updates
+  on every screen at once. It never shows the hunter or other survivors. The interaction prompt
+  sits above it while it is shown.
 - **Timer strip:** round time (red in the last minute; "Head start" during preparation) and
   objectives done / required, plus "gate OPEN". The hunter's strip adds survivor counts (in play,
   captured, escaped), never positions. Since M6 the hunter sees "in play" rather than active vs
@@ -1065,7 +1075,7 @@ needs real rendering or input.
 | `npm run test:prop-physics` | nothing | unit | Prop speeds; jumps for every prop type; landing topples (drum, milk can) vs. stable props (tyre, crate); knockback never topples; rolling (drum, tyre, bucket): lying collider, no-slip spin, speed cap, coasting, stopping, steering, hop, standing up, slopes, walls; determinism and replay; disguise health, breaking, lockout, human health kept, regeneration |
 | `npm run test:prop-variety` | nothing | unit | The prop-variety catalogue (every spec prop exists, parts and motions, materials, sounds, water / birds / doors / seat, hit and bump topples, rollables, parts within bounds); every new prop walks, jumps, lands upright, is stopped by a wall, and can be taken on and reverted on the farm; size agility; wheelbarrow coasting; round bale rolling; drum momentum vs. a default rollable; tyre steering lost at speed; a ladder toppling into a wall (a crate doesn't); knockOver; rockers rocking and settling; server PropActions on the farm: cupboard doors on originals and copies (cooldown, nearest wins, reset on form change), birds on E / strike / knock-over with cooldown |
 | `npm run test:clock` | nothing | unit | Client server-clock estimate: late samples, snaps |
-| `npm run test:physics` | nothing | unit | Movement mechanics on a small fixture level, for humans and every prop size: landing, jump height, sprint, a 17° ramp, a jumpable fence, prop jump heights, prop turn rates, **tipping** (bounded tilt and rate, settles exactly upright, no wobble when walking steadily, impacts, small > medium > large, humans never tip), determinism |
+| `npm run test:physics` | nothing | unit | Movement mechanics on a small fixture level, for humans and every prop size: landing, jump height, sprint, a 17° ramp, a jumpable fence, prop jump heights, prop turn rates, sprint stamina (4 s of sprint, winded until 30%, 8 s refill, the hunter unlimited), **tipping** (bounded tilt and rate, settles exactly upright, no wobble when walking steadily, impacts, small > medium > large, humans never tip), determinism |
 | `npm run test:match` | nothing | unit | Match rules (start needs 4 ready players, countdown/cancel, exactly one hunter (the player who picked it), role selection (exclusive Hunter slot, switching, simultaneous requests, leaving frees the slot, invalid requests, two-hunter guard, changes cancel the countdown, locked during a match, picks kept between matches), fixed roles, spectators, end conditions, back to lobby) and combat rules in the real farm (valid hit, damage, knockback and tip, cooldown incl. same-tick swings, survivors can't attack, inactive match, range, cone, walls, ordinary props, human-form survivors, health floor and downing, downed/protected survivors can't be hit), round phases (head start, hunter held, timer, time-up, results and their numbers, every win condition) |
 | `npm run test:round` | nothing | unit | Round rules in the real farm: objectives (range, floor, line of sight, persistent progress, interruption by movement / damage / leaving / release, two workers per machine, all 7 machines and all 21 five-of-seven combinations, both doors after 5), **skill checks** (start, success, miss, no press, mashing, frame-exact timing, interruptions, two workers, difficulty), **prisons** (nearest, overflow, rescue at each, simultaneous captures, timeouts), downing (frozen, recovery), capture (range, LOS, interruptions, cage slot, second capture permanent, cage timeout), rescue (interruptions, longest-caged first, health, protection), escape (closed gate, hold time, leaving the zone), disconnects while working / downed / captured / channelling |
 | `npm run test:headjump` | nothing | unit | Milestone 8 head-jump in the real farm physics: a landing on the crown stuns for exactly 420 ticks, movement / attack / abilities / interact masked, capture interrupted, the longest-held captive freed; misses (beside, sliding off, too slow, from below); one trigger per landing; immunity; per-survivor cooldown; nobody captured gives only a bonk; two jumpers at once; human-form survivors can't |

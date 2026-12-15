@@ -1,4 +1,5 @@
 import { schema, t, type SchemaType } from "@colyseus/schema";
+import { STAMINA } from "@niddynight/shared";
 
 /**
  * Synchronised state. Since Milestone 7 every client gets its own filtered
@@ -39,6 +40,9 @@ export const BodyState = schema(
     skillTicks: t.uint16().default(0),
     /** Milestone 8: head-jump stun ticks left (predicted like the skill). */
     stun: t.uint16().default(0),
+    /** Sprint stamina (units; STAMINA.full = full) and winded (ran dry), predicted like the stun. */
+    stamina: t.uint16().default(STAMINA.full),
+    winded: t.boolean().default(false),
     /** Prop body pose (0 upright, 1 falling over, 2 lying / rolling, 3 getting up) and ticks in it (predicted). */
     pose: t.uint8().default(0),
     poseTicks: t.uint16().default(0),

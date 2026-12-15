@@ -1,3 +1,5 @@
+import { STAMINA } from "../constants/movement.js";
+
 /** Bit flags for held buttons in one input frame. */
 export const Button = {
   Forward: 1 << 0,
@@ -81,6 +83,13 @@ export interface MoveState {
    * stunned player's prediction matches.
    */
   stun: number;
+  /**
+   * Sprint stamina (units, STAMINA.full = a full bar) and whether the
+   * survivor ran it dry and can't sprint until it recovers. Counted in the
+   * shared step so prediction matches the server.
+   */
+  stamina: number;
+  winded: boolean;
   /**
    * Prop body pose (POSE: 0 upright, 1 falling over, 2 lying / rolling,
    * 3 getting up) and ticks spent in it (lying: ticks lying still). Always 0
@@ -277,7 +286,7 @@ export interface NetPrison {
 }
 
 export function createMoveState(x = 0, y = 0, z = 0): MoveState {
-  return { x, y, z, vx: 0, vy: 0, vz: 0, grounded: false, heading: 0, tiltX: 0, tiltZ: 0, tiltVX: 0, tiltVZ: 0, skillCd: 0, skillTicks: 0, stun: 0, pose: 0, poseTicks: 0 };
+  return { x, y, z, vx: 0, vy: 0, vz: 0, grounded: false, heading: 0, tiltX: 0, tiltZ: 0, tiltVX: 0, tiltVZ: 0, skillCd: 0, skillTicks: 0, stun: 0, stamina: STAMINA.full, winded: false, pose: 0, poseTicks: 0 };
 }
 
 export function copyMoveState(from: MoveState, to: MoveState): MoveState {
@@ -296,6 +305,8 @@ export function copyMoveState(from: MoveState, to: MoveState): MoveState {
   to.skillCd = from.skillCd;
   to.skillTicks = from.skillTicks;
   to.stun = from.stun;
+  to.stamina = from.stamina;
+  to.winded = from.winded;
   to.pose = from.pose;
   to.poseTicks = from.poseTicks;
   return to;

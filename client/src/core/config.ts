@@ -10,23 +10,39 @@ function defaultServerUrl(): string {
 
 const params = new URLSearchParams(window.location.search);
 
+/** Extra ICE servers baked into the client build (VITE_ICE_SERVERS: a JSON array of RTCIceServer). */
+function builtInIceServers(): RTCIceServer[] {
+  const raw = import.meta.env.VITE_ICE_SERVERS as string | undefined;
+  if (!raw) return [];
+  try {
+    const v = JSON.parse(raw) as unknown;
+    if (Array.isArray(v)) return v as RTCIceServer[];
+  } catch {
+    /* ignored */
+  }
+  return [];
+}
+
 /**
- * WebRTC ICE servers for voice chat. VITE_ICE_SERVERS may hold a JSON array of
- * RTCIceServer (e.g. with a TURN relay for players behind strict NATs);
- * otherwise a public STUN server. `?ice=none` (tests, LAN) uses host candidates only.
+ * WebRTC ICE servers for voice chat until the server sends its own: a public STUN
+ * server plus VITE_ICE_SERVERS. `?ice=none` (tests, LAN) uses host candidates only.
  */
 function iceServers(): RTCIceServer[] {
   if (params.get("ice") === "none") return [];
-  const raw = import.meta.env.VITE_ICE_SERVERS as string | undefined;
-  if (raw) {
-    try {
-      const v = JSON.parse(raw) as unknown;
-      if (Array.isArray(v)) return v as RTCIceServer[];
-    } catch {
-      /* fall through to the default */
-    }
-  }
-  return [{ urls: "stun:stun.l.google.com:19302" }];
+  return [{ urls: "stun:stun.l.google.com:19302" }, ...builtInIceServers()];
+}
+
+/**
+ * The ICE servers to use once the server has sent its list (STUN and, if the host
+ * configured one, a TURN relay with per-player credentials), plus VITE_ICE_SERVERS.
+ * `?ice=none` still means host candidates only.
+ */
+export function voiceIceServers(fromServer: unknown): RTCIceServer[] {
+  if (params.get("ice") === "none") return [];
+  const list = Array.isArray(fromServer)
+    ? fromServer.filter((s): s is RTCIceServer => !!s && typeof s === "object" && Array.isArray((s as RTCIceServer).urls))
+    : [];
+  return list.length > 0 ? [...list, ...builtInIceServers()] : iceServers();
 }
 
 export const clientConfig = {

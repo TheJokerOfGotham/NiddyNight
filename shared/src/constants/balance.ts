@@ -75,8 +75,8 @@ export const BALANCE = {
     knockbackVertical: 2.5,
     /** Extra tip (angular velocity, rad/s) given to a struck prop, scaled by its tipping profile. */
     knockbackTilt: 3.0,
-    /** Whether survivors in human form can be hit (spec: only disguised survivors). */
-    canHitHumanSurvivors: false,
+    /** Whether survivors in human form can be hit (full damage, like a disguised survivor). */
+    canHitHumanSurvivors: true,
   },
   match: {
     /** One hunter and one survivor are enough to play. */

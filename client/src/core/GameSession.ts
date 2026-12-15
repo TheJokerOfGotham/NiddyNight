@@ -46,6 +46,7 @@ import {
   smoothDread,
   vignetteOpacity,
   voiceModeLabel,
+  type VoiceConfigMessage,
   type VoiceSignalIn,
 } from "@niddynight/shared";
 import type { RoundView } from "../world/RoundView.js";
@@ -57,7 +58,7 @@ import type { QualitySettings } from "./quality.js";
 import { FirstPersonLook } from "../camera/FirstPersonLook.js";
 import { Effects } from "../fx/Effects.js";
 import { VoiceChat } from "../networking/VoiceChat.js";
-import { clientConfig } from "./config.js";
+import { clientConfig, voiceIceServers } from "./config.js";
 import { NetworkClient } from "../networking/NetworkClient.js";
 import { ServerClock } from "../networking/ServerClock.js";
 import { KeyboardInput } from "../player/KeyboardInput.js";
@@ -812,6 +813,10 @@ export class GameSession {
 
   onVoiceSignal(msg: VoiceSignalIn): void {
     this.voice?.onSignal(msg);
+  }
+
+  onVoiceConfig(msg: VoiceConfigMessage): void {
+    this.voice?.setIceServers(voiceIceServers(msg?.iceServers));
   }
 
   /** Hunter proximity level (only survivors get these, only when it changes). */

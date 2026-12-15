@@ -5,7 +5,7 @@
  * hunter slot, switching, simultaneous requests, leaving), fixed roles during
  * a match, end conditions, return to the lobby.
  * CombatSystem (real farm physics): who may swing, cooldown, range, cone,
- * walls, only disguised survivors take damage, health floor, knockback.
+ * walls, human-form survivors take full damage too, health floor, knockback.
  */
 import {
   POSE, BALANCE, FARM_MAP, FIXED_DT, HOUSE, initPhysics, propType, createMoveState, formSpec,
@@ -307,12 +307,14 @@ for (const type of ["barrel", "drum", "ladder", "round_bale", "crate", "rocking_
     r.ok && r.impact ? `impact on the drum at z ${r.impact.z.toFixed(2)}` : "");
 }
 {
-  // A survivor in human form is not a valid target (spec: player-controlled props only).
+  // A survivor in human form takes full damage too.
   const a = arena();
   a.human("H", "hunter", -1, 0, -6);
   a.human("S", "survivor", -1, 0, -7.6);
   const r = a.combat.swing("H", a.aimAt("H", "S"), 1000, a.ps, true);
-  check("survivors in human form are not damaged", r.ok && r.victim === null && a.ps.get("S")!.health === BALANCE.survivor.maxHealth, `canHitHumanSurvivors=${BALANCE.melee.canHitHumanSurvivors}`);
+  const s = a.bodies.get("S")!.state;
+  check("survivors in human form take full damage and are knocked back", r.ok && r.victim === "S" && r.damage === BALANCE.melee.damage && a.ps.get("S")!.health === BALANCE.survivor.maxHealth - BALANCE.melee.damage && s.vz < 0 && s.vy > 0,
+    r.ok ? `victim ${r.victim} damage ${r.damage} v ${s.vz.toFixed(2)},${s.vy.toFixed(2)}` : "");
 }
 {
   // Health floor and elimination.

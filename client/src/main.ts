@@ -74,6 +74,7 @@ async function main(): Promise<void> {
       onSkillCheck: (msg) => s.onSkillCheck(msg),
       onVoicePeers: (peers) => s.onVoicePeers(peers),
       onVoiceSignal: (msg) => s.onVoiceSignal(msg),
+      onVoiceConfig: (msg) => s.onVoiceConfig(msg),
       onDread: (level) => s.onDread(level),
       onLeave: (consented, code) => {
         s.dispose();

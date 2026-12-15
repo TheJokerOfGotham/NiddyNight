@@ -221,7 +221,7 @@ export class RoundSystem {
     this.needsRelease.clear();
   }
 
-  /** A survivor's health reached zero: downed (frozen in place, copy still visible). */
+  /** A survivor's health reached zero: downed (frozen in place; the room drops a disguise to human form). */
   down(id: string, p: RoundPlayer, tick: number, fx: RoundEffects): void {
     p.status = "downed";
     p.health = 0;

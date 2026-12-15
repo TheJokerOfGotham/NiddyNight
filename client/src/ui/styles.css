@@ -123,6 +123,13 @@ button.small { padding: 3px 8px; font-size: 12px; }
 }
 #vignette.flash { opacity: 1; transition: none; }
 #vignette.injured { opacity: 0.35; }
+/* Downed: deep red closing in from the edges, pulsing like a racing pulse. */
+#vignette.downed {
+  opacity: 1; transition: opacity 300ms ease-out;
+  background: radial-gradient(ellipse at center, rgba(120, 0, 0, 0.12) 25%, rgba(170, 8, 8, 0.6) 65%, rgba(70, 0, 0, 0.95) 100%);
+  animation: downed-pulse 0.75s ease-in-out infinite;
+}
+@keyframes downed-pulse { 0%, 100% { opacity: 0.8; } 45% { opacity: 1; } }
 #round-info {
   position: absolute; top: 52px; left: 50%; transform: translateX(-50%); display: flex; gap: 12px; align-items: center;
   padding: 5px 12px; border-radius: 8px; background: rgba(8, 12, 28, 0.7); font-size: 13px; white-space: nowrap;
@@ -379,7 +386,12 @@ select { font: inherit; padding: 6px 8px; border-radius: 6px; background: rgba(2
 /* Hunter proximity: dark edges, a faint cold-red tint, centre always clear. Opacity is set per frame (no transition). */
 #dread {
   position: absolute; inset: 0; pointer-events: none; opacity: 0; will-change: opacity;
-  background: radial-gradient(ellipse at center, transparent 42%, rgba(18, 2, 6, 0.55) 72%, rgba(10, 0, 3, 0.96) 100%);
+  background: radial-gradient(ellipse at center, transparent 38%, rgba(0, 0, 0, 0.6) 68%, rgba(0, 0, 0, 0.98) 100%);
+}
+/* Throbs with each heartbeat: the black edge swells inward for a moment. */
+#dread-pulse {
+  position: absolute; inset: 0; pointer-events: none; opacity: 0; will-change: opacity;
+  background: radial-gradient(ellipse at center, transparent 30%, rgba(0, 0, 0, 0.55) 60%, rgba(0, 0, 0, 0.9) 100%);
 }
 
 /* Spectating survivors: a horizontal list of who is still in play, bottom right. Above the pause menu so it

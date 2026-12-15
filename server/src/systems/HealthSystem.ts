@@ -28,8 +28,8 @@ export function propHealthMax(size: PropSize): number {
  * nothing here is trusted from a client):
  *  - a disguise has its own pool, below the human maximum; a hit on a disguised
  *    survivor costs human health as before and wears the disguise down too;
- *  - an empty disguise forces the survivor back to human form (unless the same
- *    hit downed them: a downed survivor keeps the copy where it fell), and
+ *  - an empty disguise forces the survivor back to human form (a hit that downs
+ *    them does so as well, via the room), and
  *    they can't disguise again for a few seconds;
  *  - human health is never reset or refilled by transforming or reverting;
  *  - human health regenerates slowly, only for active survivors in a round and

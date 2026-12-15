@@ -74,6 +74,11 @@ export class PlayerRecord implements MoveState {
   /** Disguised: the copy's prop flags (PROP_FLAG; mirrored from PropActions). */
   flags = 0;
 
+  /** Body flag: down or carried (a downed survivor is always in human form, so this reveals no decoy). */
+  get downed(): boolean {
+    return this.status === "downed" || this.status === "carried";
+  }
+
   /** Coarse public status. Never "downed": a downed decoy must look like anything else to the hunter. */
   get publicStatus(): string {
     if (this.role === "spectator") return "spectator";

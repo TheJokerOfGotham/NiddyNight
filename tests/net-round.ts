@@ -217,16 +217,20 @@ try {
   await disguise(S1, "barrel", [13.4, 5.2]);
   await down(H, S1);
   const downed = await waitFor(() => everyone(all, S1.id, "downed"), 2000);
-  check("three hits down the survivor for everyone; the copy stays", downed && S1.server.prop !== NO_PROP);
+  check("three hits down the survivor for everyone; the disguise drops (down in human form)", downed && await waitFor(() => S1.server.prop === NO_PROP, 1000));
   check("teammates are told someone is down (the hunter isn't)", S3.events.some((e) => e.kind === "downed" && e.who === S1.id) && !H.events.some((e) => e.kind === "downed"));
+  check("everyone who sees the downed survivor sees the collapse (body flag), the hunter included, still only \"in play\" for them",
+    await waitFor(() => H.seen(S1.id)?.downed === true && S3.seen(S1.id)?.downed === true, 1000) && H.seen(S1.id)!.publicStatus === "in_play");
   const picked = await pickUp(H, S1);
   check("the hunter picks them up: carried for everyone, the hunter knows, everyone is told", picked && everyone(all, S1.id, "carried") && !!H.server.carrying && all.every((b) => b.events.some((e) => e.kind === "picked_up" && e.who === S1.id)));
-  // Carried: the body rides on the hunter's shoulder as the hunter walks.
-  for (let i = 0; i < 30; i++) await H.tick(Button.Forward, 0, 0);
+  // Carried: the body rides on the hunter's shoulder as the hunter walks (sprint held: refused).
+  let sprinted = false;
+  for (let i = 0; i < 30; i++) { await H.tick(Button.Forward | Button.Sprint, 0, 0); if (H.server.sprinting) sprinted = true; }
   await sleep(200);
   const ride = Math.hypot(S1.server.x - H.server.x, S1.server.z - H.server.z);
   const above = S1.server.y - H.server.y;
-  check("the carried survivor rides on the hunter's shoulder as they walk", ride < 1.2 && above > 0.3 && S1.server.prop !== NO_PROP, `${ride.toFixed(2)} m behind, ${above.toFixed(2)} m above`);
+  check("a hunter carrying a survivor can't sprint", !sprinted && H.server.carrying === true);
+  check("the carried survivor rides on the hunter's shoulder as they walk", ride < 1.2 && above > 0.3 && S1.server.prop === NO_PROP, `${ride.toFixed(2)} m behind, ${above.toFixed(2)} m above`);
   const pi = nearestFreePrison(H, H.server.x, H.server.z);
   const captured = await lockUp(H, S1, pi);
   const sp = S1.server;
@@ -338,7 +342,7 @@ try {
     void d.room.leave(false);
     await waitFor(() => h.seen(d.id)?.connected === false, 4000);
     const back = await waitFor(() => h.seen(d.id)?.connected === true, 8000);
-    check("reconnecting while downed: still downed, the copy still there", back && d.server.status === "downed" && d.server.prop !== NO_PROP && h.seen(d.id)!.publicStatus === "in_play");
+    check("reconnecting while downed: still downed, in human form", back && d.server.status === "downed" && d.server.prop === NO_PROP && h.seen(d.id)!.publicStatus === "in_play");
     // Leaving while downed and while captured: no stale player or prop state.
     await d.room.leave(true);
     await sleep(300);

@@ -96,7 +96,7 @@ const STARVATION_TICKS = 15;
 /** Swings are heard (and so broadcast) this far from the hunter even when out of sight. */
 const ATTACK_HEARING_RADIUS = 25;
 
-const BODY_FIELDS = ["x", "y", "z", "vx", "vy", "vz", "yaw", "pitch", "grounded", "sprinting", "ack", "prop", "heading", "tiltX", "tiltZ", "tiltVX", "tiltVZ", "skillCd", "skillTicks", "stun", "stamina", "winded", "pose", "poseTicks", "scanTick", "flags"] as const;
+const BODY_FIELDS = ["x", "y", "z", "vx", "vy", "vz", "yaw", "pitch", "grounded", "sprinting", "ack", "prop", "heading", "tiltX", "tiltZ", "tiltVX", "tiltVZ", "skillCd", "skillTicks", "stun", "stamina", "winded", "pose", "poseTicks", "scanTick", "flags", "downed"] as const;
 
 /** Assigns only when the value changed (keeps patches small). */
 function set<T extends object, K extends keyof T>(o: T, k: K, v: T[K]): void {
@@ -442,7 +442,8 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
       player.yaw = q.lastInput.yaw;
       player.pitch = q.lastInput.pitch;
       const body = this.bodies.get(id);
-      player.sprinting = prop === NO_PROP && isSprinting(q.lastInput) && q.starvedTicks <= STARVATION_TICKS && (!body || canSprint(body.state, body.form.params));
+      const allowed = allowedButtons(player.role as Role, player.status as SurvivorStatus, this.match.phase, this.roundSys.carriedBy(id) !== null);
+      player.sprinting = prop === NO_PROP && (allowed & Button.Sprint) !== 0 && isSprinting(q.lastInput) && q.starvedTicks <= STARVATION_TICKS && (!body || canSprint(body.state, body.form.params));
       player.ack = q.lastProcessedSeq;
     }
     this.flushProps();
@@ -623,7 +624,7 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     const rt = this.runtime.get(id);
     const q = rt?.queue;
     if (!p || !q || !rt) return { holding: false, pressedSeq: null, seq: 0 };
-    const buttons = q.lastInput.buttons & allowedButtons(p.role as Role, p.status as SurvivorStatus, this.match.phase);
+    const buttons = q.lastInput.buttons & allowedButtons(p.role as Role, p.status as SurvivorStatus, this.match.phase, this.roundSys.carriedBy(id) !== null);
     const stunned = (this.bodies.get(id)?.state.stun ?? 0) > 0;
     return { holding: !stunned && (buttons & Button.Interact) !== 0, pressedSeq: rt.pressedSeq, seq: q.lastProcessedSeq };
   }
@@ -910,7 +911,7 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     const player = this.players.get(id)!;
     const phase = this.match.phase;
     // The role/state rules mask the input exactly like client prediction does (held hunter, downed survivor).
-    const input = { ...frame.input, buttons: frame.input.buttons & allowedButtons(player.role as Role, player.status as SurvivorStatus, phase) };
+    const input = { ...frame.input, buttons: frame.input.buttons & allowedButtons(player.role as Role, player.status as SurvivorStatus, phase, this.roundSys.carriedBy(id) !== null) };
     // Stunned (head-jump): no swing, no abilities, no E. Movement is frozen by the shared step itself.
     if ((this.bodies.get(id)?.state.stun ?? 0) > 0) input.buttons &= ~(Button.Attack | Button.Ability1 | Button.Ability2 | Button.Interact);
     // Active survivors (and everyone in the lobby, as warm-up) may transform; the hunter never.
@@ -957,7 +958,26 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     if (birds) this.sendEvent({ kind: "birds", at: [birds.x, birds.y, birds.z] });
     if (!result.victim) return;
     this.hurt(id, result.victim, result.damage, actors.get(result.victim)!, tick);
-    if (result.downed) this.roundSys.down(result.victim, actors.get(result.victim)!, tick, this.fx);
+    if (result.downed) {
+      this.roundSys.down(result.victim, actors.get(result.victim)!, tick, this.fx);
+      this.downInHumanForm(result.victim, tick);
+    }
+  }
+
+  /**
+   * A downed survivor drops their disguise: they go down in human form where the copy was
+   * (or nearby). Decoys keep their prop (they freeze and crumble as before).
+   */
+  private downInHumanForm(id: string, tick: number): void {
+    const p = this.players.get(id);
+    if (!p || this.propSystem.propOf(id) === NO_PROP) return;
+    const yaw = this.runtime.get(id)?.queue.lastInput.yaw ?? 0;
+    if (!this.propSystem.breakDisguise(id, yaw, tick)) this.propSystem.forceRelease(id, tick);
+    HealthRules.undisguise(p);
+    p.prop = NO_PROP;
+    const body = this.bodies.get(id);
+    if (body) this.writeMove(p, body.state);
+    this.flushProps();
   }
 
   /**

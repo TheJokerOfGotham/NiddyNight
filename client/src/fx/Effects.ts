@@ -65,9 +65,17 @@ export class Effects {
   private music: { gain: GainNode; filter: BiquadFilterNode; oscs: OscillatorNode[] } | null = null;
   private beatBus: GainNode | null = null;
   private dread = 0;
+  /** Downed (our survivor): the heartbeat races and a tense, pulsing drone plays over everything. */
+  private downed = false;
+  private downedLayer: { gain: GainNode; oscs: OscillatorNode[] } | null = null;
   private nextBeat = 0;
   private beatCount = 0;
   private beatSeed = 3;
+  /** Audio-clock times of the last few scheduled heartbeats (the visual throb follows them). */
+  private readonly beatTimes = [0, 0, 0, 0];
+  private beatSlot = 0;
+  /** Hunter nearby: a throbbing bass and a high tremolo cluster that build with the dread. */
+  private chase: { gain: GainNode; filter: BiquadFilterNode; lfo: OscillatorNode; high: GainNode; oscs: OscillatorNode[] } | null = null;
   /** Wet patches on the ground (watering can): position, age and size per slot. */
   private readonly puddles: THREE.InstancedMesh;
   private readonly puddleAge = new Float32Array(PUDDLES).fill(PUDDLE_SECONDS);
@@ -84,6 +92,8 @@ export class Effects {
   flocks = 0;
   /** Music bed level at rest (gain on the ambience bus): quiet, under everything. */
   private static readonly MUSIC_LEVEL = 0.03;
+  private static readonly DOWNED_LEVEL = 0.035;
+  private static readonly CHASE_LEVEL = 0.05;
 
   constructor(scene: THREE.Scene) {
     for (let i = 0; i < BURSTS; i++) {
@@ -267,10 +277,27 @@ export class Effects {
     this.dread = Math.min(1, Math.max(0, intensity));
   }
 
+  /** 0..1: how strongly the heartbeat is throbbing right now (1 on a beat, fading within ~0.25 s). */
+  beatPulse(): number {
+    const ctx = this.audio;
+    if (!ctx || ctx.state !== "running") return 0;
+    const now = ctx.currentTime;
+    let last = -Infinity;
+    for (const t of this.beatTimes) if (t <= now && t > last) last = t;
+    if (last === -Infinity) return 0;
+    const dt = now - last;
+    return dt < 0.04 ? dt / 0.04 : Math.exp(-(dt - 0.04) / 0.11);
+  }
+
+  /** We're downed (or being carried): intense music until we're up, caged or out. */
+  setDowned(on: boolean): void {
+    this.downed = on;
+  }
+
   /** Heartbeat / music state (tests and the debug snapshot). */
-  dreadState(): { intensity: number; bpm: number; beatGain: number; music: number; beats: number; musicGain: number } {
-    const h = heartbeat(this.dread);
-    return { intensity: this.dread, bpm: h.bpm, beatGain: h.gain, music: h.music, beats: this.beatCount, musicGain: this.music?.gain.gain.value ?? 0 };
+  dreadState(): { intensity: number; bpm: number; beatGain: number; music: number; beats: number; musicGain: number; chaseGain: number; downed: boolean; downedGain: number } {
+    const h = heartbeat(this.downed ? 1 : this.dread);
+    return { intensity: this.dread, bpm: h.bpm, beatGain: h.gain, music: h.music, beats: this.beatCount, musicGain: this.music?.gain.gain.value ?? 0, chaseGain: this.chase?.gain.gain.value ?? 0, downed: this.downed, downedGain: this.downedLayer?.gain.gain.value ?? 0 };
   }
 
   update(dt: number): void {
@@ -490,13 +517,64 @@ export class Effects {
 
   /** A footstep (grass, dirt, wooden floor, stone). `loud` for a sprint or the hunter's heavy boots. */
   footstep(x: number, y: number, z: number, surface: "grass" | "wood" | "stone", loud = false): void {
-    const v = this.at(x, y, z, 0.35) * (loud ? 0.2 : 0.12);
-    const [f0, f1, len] = surface === "wood" ? [500, 220, 0.07] : surface === "stone" ? [1800, 900, 0.05] : [2600, 1400, 0.06];
-    this.playNoise(v, f0, f1, len);
-    if (surface === "wood") {
-      this.at(x, y, z, 0.35);
-      this.playTone(v * 0.6, 110, 70, 0.06, "triangle");
-    }
+    // A soft, low "dub": a body thump that drops in pitch, with a muffled scuff of the surface
+    // under it. Slightly different every step (pitch, level), so walking never sounds looped.
+    const v = this.at(x, y, z, 0.35) * (loud ? 0.42 : 0.3);
+    const vary = 0.92 + 0.16 * this.rand();
+    const pitch = (surface === "wood" ? 1.15 : surface === "stone" ? 1.05 : 0.95) * (loud ? 0.9 : 1) * vary;
+    this.thump(v * (0.9 + 0.2 * this.rand()), 125 * pitch, 62 * pitch, loud ? 0.2 : 0.16);
+    const [cut, scuff, len] = surface === "wood" ? [900, 0.18, 0.09] : surface === "stone" ? [1400, 0.16, 0.07] : [650, 0.22, 0.11];
+    this.at(x, y, z, 0.35);
+    this.muffled(v * scuff, cut * vary, len);
+  }
+
+  private footSeed = 7;
+  /** 0..1, a cheap deterministic generator for small per-step variations. */
+  private rand(): number {
+    this.footSeed = (this.footSeed * 16807) % 2147483647;
+    return this.footSeed / 2147483647;
+  }
+
+  /** A rounded low thump (triangle: its harmonics keep it audible on laptop speakers). */
+  private thump(gain: number, f0: number, f1: number, seconds: number): void {
+    const ctx = this.audio;
+    if (!ctx || !this.master || ctx.state !== "running" || gain < 0.003) { this.nextBus = "fx"; return; }
+    const t0 = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(f0, t0);
+    osc.frequency.exponentialRampToValueAtTime(f1, t0 + seconds * 0.6);
+    const lp = ctx.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.value = 420;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(gain, t0 + 0.008); // soft attack: no click
+    g.gain.exponentialRampToValueAtTime(0.001, t0 + seconds);
+    osc.connect(lp).connect(g);
+    if (!this.route(osc, g)) return;
+    osc.start(t0);
+    osc.stop(t0 + seconds + 0.02);
+  }
+
+  /** Low-passed noise with a soft attack (a muffled scuff). */
+  private muffled(gain: number, cutoff: number, seconds: number): void {
+    const ctx = this.audio;
+    if (!ctx || !this.noise || !this.master || ctx.state !== "running" || gain < 0.003) { this.nextBus = "fx"; return; }
+    const t0 = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise;
+    const lp = ctx.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.value = cutoff;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(gain, t0 + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.001, t0 + seconds);
+    src.connect(lp).connect(g);
+    if (!this.route(src, g)) return;
+    src.start(t0);
+    src.stop(t0 + seconds + 0.02);
   }
 
   /** Becoming a prop, or returning to normal: a soft whoosh and pop. */
@@ -765,6 +843,84 @@ export class Effects {
     });
     filter.connect(gain).connect(this.ambBus ?? this.master!);
     this.music = { gain, filter, oscs };
+    // Downed layer: a dissonant low cluster (A, B flat, E flat) and a high shrill note, all
+    // pulsing at a racing tremolo. Silent until we're downed.
+    const dGain = ctx.createGain();
+    dGain.gain.value = 0;
+    const tremolo = ctx.createGain();
+    tremolo.gain.value = 0.6;
+    const lfo = ctx.createOscillator();
+    lfo.frequency.value = 7;
+    const lfoDepth = ctx.createGain();
+    lfoDepth.gain.value = 0.4;
+    lfo.connect(lfoDepth).connect(tremolo.gain);
+    const dFilter = ctx.createBiquadFilter();
+    dFilter.type = "lowpass";
+    dFilter.frequency.value = 1400;
+    const dOscs = [55, 58.27, 77.78, 116.54, 932.33].map((f, i) => {
+      const o = ctx.createOscillator();
+      o.type = i === 4 ? "sine" : "sawtooth";
+      o.frequency.value = f;
+      o.detune.value = (i % 2 ? 1 : -1) * 6;
+      if (i === 4) {
+        const g = ctx.createGain();
+        g.gain.value = 0.25;
+        o.connect(g).connect(dFilter);
+      } else {
+        o.connect(dFilter);
+      }
+      o.start();
+      return o;
+    });
+    lfo.start();
+    dFilter.connect(tremolo).connect(dGain).connect(this.ambBus ?? this.master!);
+    this.downedLayer = { gain: dGain, oscs: [...dOscs, lfo] };
+    // Chase layer: a low sawtooth pair throbbing at twice the heartbeat (the filter opens as the
+    // hunter closes in), and over it, close up, a shrill tremolo minor second. Silent at rest.
+    const cGain = ctx.createGain();
+    cGain.gain.value = 0;
+    const cFilter = ctx.createBiquadFilter();
+    cFilter.type = "lowpass";
+    cFilter.frequency.value = 200;
+    cFilter.Q.value = 4;
+    const throb = ctx.createGain();
+    throb.gain.value = 0.5;
+    const cLfo = ctx.createOscillator();
+    cLfo.frequency.value = 2;
+    const cDepth = ctx.createGain();
+    cDepth.gain.value = 0.5;
+    cLfo.connect(cDepth).connect(throb.gain);
+    const bass = [41.2, 43.65, 82.4].map((f) => {
+      const o = ctx.createOscillator();
+      o.type = "sawtooth";
+      o.frequency.value = f;
+      o.connect(cFilter);
+      o.start();
+      return o;
+    });
+    const high = ctx.createGain();
+    high.gain.value = 0;
+    const hTrem = ctx.createGain();
+    hTrem.gain.value = 0.5;
+    const hLfo = ctx.createOscillator();
+    hLfo.frequency.value = 11;
+    const hDepth = ctx.createGain();
+    hDepth.gain.value = 0.5;
+    hLfo.connect(hDepth).connect(hTrem.gain);
+    const strings = [587.33, 622.25].map((f) => {
+      const o = ctx.createOscillator();
+      o.type = "triangle";
+      o.frequency.value = f;
+      o.connect(hTrem);
+      o.start();
+      return o;
+    });
+    cLfo.start();
+    hLfo.start();
+    cFilter.connect(throb).connect(cGain);
+    hTrem.connect(high).connect(cGain);
+    cGain.connect(this.ambBus ?? this.master!);
+    this.chase = { gain: cGain, filter: cFilter, lfo: cLfo, high, oscs: [...bass, ...strings, cLfo, hLfo] };
     this.beatBus = ctx.createGain();
     this.beatBus.gain.value = 1;
     this.beatBus.connect(this.ambBus ?? this.master!);
@@ -774,9 +930,11 @@ export class Effects {
   private updateDread(): void {
     const ctx = this.audio;
     if (!ctx || !this.music || ctx.state !== "running") return;
-    const h = heartbeat(this.dread);
+    const h = heartbeat(this.downed ? 1 : this.dread);
     const now = ctx.currentTime;
     this.music.gain.gain.setTargetAtTime(Effects.MUSIC_LEVEL * h.music, now, 0.8);
+    this.updateDownedLayer(now);
+    this.updateChase(now, h.bpm);
     // The pad darkens as the dread grows (and drifts gently on its own).
     const drift = 60 * Math.sin(this.time * 0.13);
     this.music.filter.frequency.setTargetAtTime(520 - 260 * this.dread + drift, now, 1.2);
@@ -790,8 +948,27 @@ export class Effects {
       this.beat(this.nextBeat, g, 52 * (0.97 + 0.06 * r()));
       this.beat(this.nextBeat + Math.min(0.2, period * 0.32), g * 0.6, 46 * (0.97 + 0.06 * r()));
       this.beatCount++;
+      this.beatTimes[this.beatSlot] = this.nextBeat;
+      this.beatSlot = (this.beatSlot + 1) % this.beatTimes.length;
       this.nextBeat += period;
     }
+  }
+
+  /** The chase layer follows the dread (silent while downed: the downed drone takes over). */
+  private updateChase(now: number, bpm: number): void {
+    const c = this.chase;
+    if (!c) return;
+    const i = this.downed ? 0 : this.dread;
+    c.gain.gain.setTargetAtTime(Effects.CHASE_LEVEL * Math.pow(i, 1.3), now, 0.5);
+    c.filter.frequency.setTargetAtTime(180 + 1100 * i, now, 0.6);
+    c.high.gain.setTargetAtTime(i > 0.5 ? 0.35 * ((i - 0.5) / 0.5) : 0, now, 0.6);
+    if (bpm > 0) c.lfo.frequency.setTargetAtTime((bpm / 60) * 2, now, 0.3);
+  }
+
+  /** Fades the downed drone in quickly and out slowly. */
+  private updateDownedLayer(now: number): void {
+    if (!this.downedLayer) return;
+    this.downedLayer.gain.gain.setTargetAtTime(this.downed ? Effects.DOWNED_LEVEL : 0, now, this.downed ? 0.4 : 1.2);
   }
 
   private beat(t0: number, gain: number, freq: number): void {
@@ -930,6 +1107,8 @@ export class Effects {
     try {
       this.wind?.src.stop();
       this.music?.oscs.forEach((o) => o.stop());
+      this.downedLayer?.oscs.forEach((o) => o.stop());
+      this.chase?.oscs.forEach((o) => o.stop());
     } catch {
       /* already stopped */
     }

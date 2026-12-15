@@ -193,7 +193,7 @@ try {
   }
   const gone = await waitFor(() => survivorRooms.every((r) => seenIn(r, victimId)!.status === "downed"), 2000);
   check("health reaches zero: the survivor is downed for their team; the hunter only knows they're still in play", gone && survivorRooms.every((r) => hpOn(r) === 0) && seenIn(host, victimId)!.publicStatus === "in_play" && seenIn(host, victimId)!.status === undefined, rooms.map(hpOn).join(","));
-  check("the downed survivor's copy stays where it fell", S1.server.prop === drum && S1.server.alive);
+  check("the downed survivor drops the disguise: down in human form where the copy was", await waitFor(() => S1.server.prop === NO_PROP, 1000) && S1.server.alive);
   check("the match goes on while survivors remain", host.state.phase === "active");
 
   // ------------------------------------------------------------ disconnects

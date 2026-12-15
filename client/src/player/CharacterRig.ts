@@ -177,6 +177,8 @@ export class CharacterRig {
 
   /** Seated blend 0..1 (bench). */
   private sit = 0;
+  /** Collapse progress 0..1 (downed): drops to the knees, then falls forward onto the ground. */
+  private fall = 0;
 
   /** One-shot actions (attack swing, slam, scan, a hit). */
   play(kind: RigAction): void {
@@ -188,9 +190,10 @@ export class CharacterRig {
    * `speed`: horizontal m/s; `airborne`; `slumped`: sitting caged; `held`: the
    * slam's wind-up/recovery as reported by the movement state (keeps the pose
    * in step with the server even if the play() call was missed). `seated`:
-   * standing still on a bench seat, so the character sits on it.
+   * standing still on a bench seat, so the character sits on it. `downed`: collapses
+   * (and gets back up, faster, when it clears).
    */
-  update(dt: number, speed: number, airborne: boolean, slumped: boolean, seated = false): void {
+  update(dt: number, speed: number, airborne: boolean, slumped: boolean, seated = false, downed = false): void {
     this.time += dt;
     const sprint = speed > 5.5;
     const moving = speed > 0.3;
@@ -230,6 +233,33 @@ export class CharacterRig {
       bob *= 1 - k;
     }
 
+    // Downed: knees buckle (first 40%), then the body tips forward onto the ground, arms out.
+    this.fall = Math.min(1, Math.max(0, this.fall + (downed ? dt / 1.1 : -dt / 0.6)));
+    let tipX = 0;
+    if (this.fall > 0) {
+      const kneel = Math.min(1, this.fall / 0.4);
+      const t = Math.max(0, (this.fall - 0.4) / 0.6);
+      const tip = t * t * (3 - 2 * t); // smoothstep
+      const k = kneel * kneel * (3 - 2 * kneel);
+      // Kneeling: thighs straight down, shins back along the ground (hips 0.4 m lower);
+      // lying: legs straight out behind, the hips at the ground.
+      hipsY = hipsY * (1 - k) + (-0.4 * (1 - tip) - 0.72 * tip) * k;
+      legL = legL * (1 - k) + 0.1 * tip * k;
+      legR = legR * (1 - k) - 0.08 * tip * k;
+      kneeL = kneeL * (1 - k) + (1.55 * (1 - tip) + 0.15 * tip) * k;
+      kneeR = kneeR * (1 - k) + (1.55 * (1 - tip) + 0.25 * tip) * k;
+      armL = armL * (1 - k) + (-0.3 * (1 - tip) - 2.6 * tip) * k;
+      armR = armR * (1 - k) + (-0.3 * (1 - tip) - 2.2 * tip) * k;
+      elbowL = elbowL * (1 - k) - 0.3 * k;
+      elbowR = elbowR * (1 - k) - 0.5 * k;
+      chestX = chestX * (1 - k) + 0.25 * (1 - tip) * k;
+      headX = headX * (1 - k) + (0.45 * (1 - tip) - 0.5 * tip) * k;
+      bob *= 1 - k;
+      tipX = 1.45 * tip * k;
+      // A downed character does nothing else.
+      if (this.fall > 0.2) this.action = null;
+    }
+
     // One-shot actions override the upper body.
     const a = this.action;
     if (a) {
@@ -260,9 +290,17 @@ export class CharacterRig {
       if (k >= 1) this.action = null;
     }
 
-    this.hips.position.y = 0.86 + bob + hipsY + breathe;
-    this.chest.rotation.set(chestX, chestY, 0);
-    this.head.rotation.set(headX, headY, 0);
+    // Running wobble: the hips roll toward the planted foot, the shoulders counter-roll and
+    // twist a little, and the head lags behind; grows with speed, strongest when sprinting.
+    const run = Math.min(1, Math.max(0, (speed - 2.5) / 3.5)) * this.stride * (1 - this.fall) * (airborne || this.sit > 0.5 ? 0 : 1);
+    const wob = Math.sin(this.phase);
+    const hipsRoll = wob * 0.065 * run;
+    const chestRoll = -wob * 0.09 * run;
+    const twist = Math.cos(this.phase) * 0.1 * run;
+    this.hips.position.y = 0.86 + bob + hipsY + breathe * (1 - this.fall);
+    this.hips.rotation.set(tipX, 0, hipsRoll);
+    this.chest.rotation.set(chestX, chestY + twist, chestRoll);
+    this.head.rotation.set(headX, headY - twist * 0.6, -chestRoll * 0.5 + Math.sin(this.phase * 2) * 0.03 * run);
     this.legL.rotation.x = legL;
     this.legR.rotation.x = legR;
     this.kneeL.rotation.x = kneeL;

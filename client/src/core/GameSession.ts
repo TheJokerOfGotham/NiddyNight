@@ -224,6 +224,10 @@ export class GameSession {
   private nextStars = 0;
   private shakeT = Infinity;
   private shakeAmp = 0;
+  /** First-person running wobble: stride phase (advances with distance) and its smoothed strength. */
+  private bobPhase = 0;
+  private bobAmt = 0;
+  private readonly bobLast = { x: 0, z: 0 };
   private lastScan: ScanResultMessage | null = null;
   /** Thunder seeds heard (tests: everyone hears the same ones). */
   private readonly thunders: number[] = [];
@@ -982,8 +986,29 @@ export class GameSession {
       cam.position.x += Math.sin(this.shakeT * 90) * a;
       cam.position.y += Math.sin(this.shakeT * 70 + 1) * a;
     }
+    // First-person wobble while running: one sway per step pair, in step with the footsteps.
+    let roll = 0, nod = 0;
+    const lp = this.local;
+    const firstPerson = this.inPlay && this.status !== "captured" && !!lp && lp.form.cameraDistance <= 0 && !lp.form.type;
+    const moved = Math.hypot(this.renderPos.x - this.bobLast.x, this.renderPos.z - this.bobLast.z);
+    this.bobLast.x = this.renderPos.x;
+    this.bobLast.z = this.renderPos.z;
+    const speed = dt > 0 ? Math.hypot(lp?.state.vx ?? 0, lp?.state.vz ?? 0) : 0;
+    const target = firstPerson && lp!.state.grounded ? Math.min(1, Math.max(0, (speed - 1.5) / 4.5)) : 0;
+    this.bobAmt += (target - this.bobAmt) * Math.min(1, dt * 6);
+    if (moved < 1) this.bobPhase += (moved / (speed > 5.2 ? 1.45 : 1.0)) * Math.PI;
+    if (this.bobAmt > 0.001 && firstPerson) {
+      const a = this.bobAmt;
+      const s = Math.sin(this.bobPhase);
+      const side = s * 0.022 * a;
+      cam.position.x += Math.cos(yaw) * side;
+      cam.position.z -= Math.sin(yaw) * side;
+      cam.position.y += (Math.abs(Math.cos(this.bobPhase)) - 0.6) * 0.032 * a;
+      roll = s * 0.014 * a;
+      nod = Math.sin(this.bobPhase * 2) * 0.005 * a;
+    }
     cam.rotation.order = "YXZ";
-    cam.rotation.set(pitch, yaw, 0);
+    cam.rotation.set(pitch + nod, yaw, roll);
   }
 
   /** Spectator view: orbit behind the watched living player (click to switch), never through walls. */
@@ -1048,7 +1073,7 @@ export class GameSession {
     // The same role/state rules the server applies (held hunter, downed survivor), so prediction agrees.
     // Controller buttons only while playing (not in the lineup or a menu).
     const padBits = this.lineupShown || this.lastPauseShown ? (this.pad.clear(), 0) : this.pad.sample();
-    let buttons = (this.keyboard.sample() | padBits) & allowedButtons(this.role as Role, this.status, this.room?.phase ?? "lobby");
+    let buttons = (this.keyboard.sample() | padBits) & allowedButtons(this.role as Role, this.status, this.room?.phase ?? "lobby", this.me?.carrying ?? false);
     // Stunned by a head-jump: the server ignores these too (movement is frozen by the shared step).
     if (local.state.stun > 0) buttons &= ~(Button.Attack | Button.Ability1 | Button.Ability2 | Button.Interact);
     if (this.pendingSwing) {
@@ -1269,7 +1294,7 @@ export class GameSession {
       s.d += Math.min(1, Math.hypot(x - s.x, z - s.z));
       s.x = x;
       s.z = z;
-      if (s.d >= (sprint ? 1.15 : 0.8)) {
+      if (s.d >= (sprint ? 1.45 : 1.0)) {
         s.d = 0;
         this.effects.footstep(x, feetY, z, surface(feetY, x, z), sprint || heavy);
       }
@@ -1641,7 +1666,7 @@ export class GameSession {
       : role === "hunter" && me.carrying && me.action === "" ? `Carrying a survivor  ·  hold ${this.k("interact")} at a prison lock to lock them in`
       : interact ? interact
       : local.form.type ? `You are a ${local.form.type.name.toLowerCase()}  ·  ${this.k("revert")} to return to normal${role === "survivor" && room.phase === "active" ? `  ·  hold ${this.k("interact")} at a machine` : ""}`
-      : role === "hunter" && room.phase === "active" ? `${this.k("primary")} to swing  ·  hold ${this.k("interact")} next to a downed prop to pick it up`
+      : role === "hunter" && room.phase === "active" ? `${this.k("primary")} to swing  ·  hold ${this.k("interact")} next to a downed survivor to pick them up`
       : role === "survivor" && room.phase === "active" ? `Hold ${this.k("interact")} at a machine or a prison lock`
       : "";
     if (prompt !== this.lastPrompt) {
@@ -1814,6 +1839,11 @@ export class GameSession {
     this.dreadValue = smoothDread(this.dreadValue, target, dt);
     this.hud.setDread(vignetteOpacity(this.dreadValue));
     this.effects.setDread(this.dreadValue);
+    // Each heartbeat makes the black edge throb (stronger the closer the hunter is).
+    this.hud.setDreadPulse(this.dreadValue > 0.01 ? Math.min(1, this.dreadValue * 1.2) * this.effects.beatPulse() : 0);
+    const downed = survivor && (this.status === "downed" || this.status === "carried");
+    this.hud.setDowned(downed);
+    this.effects.setDowned(downed);
   }
 
   private readonly onKeyDown = (e: KeyboardEvent): void => {
@@ -2127,7 +2157,7 @@ export class GameSession {
         mic: this.voice.mic, muted: this.voice.muted, mode: this.room ? voiceModeLabel(this.room.phase, this.room.voiceGlobal) : "lobby",
         global: this.room?.voiceGlobal ?? false, allowed: this.voice.allowedPeers, peers: this.voice.peerInfo(), speaking: this.voice.speaking,
       } : null,
-      dread: { target: this.dreadTarget, value: this.dreadValue, vignette: Number(getComputedStyle(document.getElementById("dread")!).opacity), audio: this.effects.dreadState() },
+      dread: { target: this.dreadTarget, value: this.dreadValue, vignette: Number(getComputedStyle(document.getElementById("dread")!).opacity), downedVignette: document.getElementById("vignette")!.classList.contains("downed"), audio: this.effects.dreadState() },
       lobbyStatus: this.room && (this.room.phase === "lobby" || this.room.phase === "countdown") ? (document.getElementById("lp-status")?.textContent ?? "") : "",
       copies: this.propView.copyList().map((c) => c.key),
       objectives: this.room ? Array.from({ length: this.room.objectives.length }, (_, i) => ({ ...this.room!.objectives.at(i)! })) : [],

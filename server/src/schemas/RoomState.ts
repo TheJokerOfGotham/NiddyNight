@@ -43,6 +43,8 @@ export const BodyState = schema(
     /** Sprint stamina (units; STAMINA.full = full) and winded (ran dry), predicted like the stun. */
     stamina: t.uint16().default(STAMINA.full),
     winded: t.boolean().default(false),
+    /** Down or carried: everyone who sees the body sees it collapse (the player list still only says "in play"). */
+    downed: t.boolean().default(false),
     /** Prop body pose (0 upright, 1 falling over, 2 lying / rolling, 3 getting up) and ticks in it (predicted). */
     pose: t.uint8().default(0),
     poseTicks: t.uint16().default(0),

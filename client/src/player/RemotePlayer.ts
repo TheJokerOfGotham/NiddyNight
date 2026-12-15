@@ -65,6 +65,8 @@ export class RemotePlayer {
   seated = false;
   /** Latest prop state flags (PROP_FLAG) of the player's copy. */
   flags = 0;
+  /** The server's body flag: down or carried (the hunter sees the collapse without the exact status). */
+  private bodyDowned = false;
   /** Hunter: tick of their latest scan (a change plays the pulse). */
   scanTick = 0;
   /** In the room and connected (a dropped player's human body is hidden; their prop stays put). */
@@ -128,6 +130,7 @@ export class RemotePlayer {
     this.status = p.status;
     this.scanTick = p.scanTick ?? 0;
     this.flags = p.flags ?? 0;
+    this.bodyDowned = p.downed ?? false;
     if (p.alive !== this.alive) {
       this.alive = p.alive;
       this.applyVisibility();
@@ -284,7 +287,7 @@ export class RemotePlayer {
     }
     this.prevSkill = skillTicks;
     if (this.root.visible) {
-      this.rig.update(dt, sprinting ? Math.max(this.speed, 6) : this.speed, Math.abs(this.vy) > 1.2, this.status === "captured", this.seated && this.speed < 0.3);
+      this.rig.update(dt, sprinting ? Math.max(this.speed, 6) : this.speed, Math.abs(this.vy) > 1.2, this.status === "captured", this.seated && this.speed < 0.3, this.bodyDowned || this.status === "downed" || this.status === "carried");
       this.rig.look(pitch);
     }
   }

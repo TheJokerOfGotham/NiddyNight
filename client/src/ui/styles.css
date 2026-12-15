@@ -584,5 +584,7 @@ kbd {
   font: 700 11px/1.5 system-ui, sans-serif; color: var(--text); white-space: nowrap;
   background: linear-gradient(#2a3150, #1d2238); border: 1px solid rgba(255, 255, 255, 0.18); border-bottom-width: 3px; border-radius: 6px;
 }
+.pad-status { margin: 0; font-size: 0.85em; }
+.pad-status b { color: var(--text, #fff); font-weight: 600; }
 .ctl-settings { display: flex; flex-direction: column; gap: 6px; padding-top: 4px; border-top: 1px solid var(--border); }
 @media (max-width: 720px) { .ctl-grid { grid-template-columns: 1fr; } }

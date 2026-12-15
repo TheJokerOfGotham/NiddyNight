@@ -61,6 +61,7 @@ import { NetworkClient } from "../networking/NetworkClient.js";
 import { ServerClock } from "../networking/ServerClock.js";
 import { KeyboardInput } from "../player/KeyboardInput.js";
 import { GamepadInput, PAD, savePadSettings } from "../player/GamepadInput.js";
+import { SELECTABLE_LAYOUTS, layoutLabel, type PadLayoutKind } from "../player/padLayouts.js";
 import { LocalPlayer } from "../player/LocalPlayer.js";
 import { RemotePlayer, SWING_SECONDS } from "../player/RemotePlayer.js";
 import type { CrosshairState, Hud, LobbyRow } from "../ui/Hud.js";
@@ -1856,6 +1857,7 @@ export class GameSession {
   private handlePad(dt: number): void {
     const pad = this.pad;
     pad.poll(dt);
+    this.updatePadStatus(dt);
     if (!pad.connected) return;
     const tutorial = document.getElementById("tutorial");
     if (tutorial && !tutorial.hidden) {
@@ -1904,12 +1906,48 @@ export class GameSession {
 
   private padSettingListeners: Array<[HTMLElement, string, () => void]> = [];
   /** The Controller tab's look speed / invert / vibration settings (remembered). */
+  private padStatusT = 0;
+  private padStatusText = "";
+
+  /** The controls guide's controller line: which pad, read how, and what's held right now (a live button check). */
+  private updatePadStatus(dt: number): void {
+    this.padStatusT -= dt;
+    if (this.padStatusT > 0) return;
+    this.padStatusT = 0.1;
+    const el = document.getElementById("pad-status");
+    if (!el || !el.offsetParent) return; // only while the controls guide is open
+    const pad = this.pad;
+    let html: string;
+    if (!pad.connected) html = "No controller found: connect one and press any button.";
+    else {
+      const how = pad.layoutSource === "browser" ? "recognised by the browser"
+        : pad.layoutSource === "chosen" ? "your choice"
+          : pad.layoutSource === "unrecognised" ? "not recognised: if buttons are wrong, pick a layout above"
+            : "detected";
+      const held = pad.heldNames();
+      html = `<b>${escapeHtml(pad.name)}</b> · ${escapeHtml(layoutLabel(pad.layout))} (${how})<br>Pressed: ${held.length ? `<b>${held.join(" ")}</b>` : "press a button to check it reads right"}`;
+    }
+    if (html !== this.padStatusText) { this.padStatusText = html; el.innerHTML = html; }
+    const lay = document.getElementById("pad-layout") as HTMLSelectElement | null;
+    if (lay && document.activeElement !== lay) lay.value = pad.chosenLayout ?? "";
+  }
+
   private bindPadSettings(): void {
     const sens = document.getElementById("pad-sens") as HTMLInputElement | null;
     const val = document.getElementById("pad-sens-val");
     const inv = document.getElementById("pad-invert") as HTMLSelectElement | null;
     const rum = document.getElementById("pad-rumble") as HTMLSelectElement | null;
     if (!sens || !inv || !rum) return;
+    const lay = document.getElementById("pad-layout") as HTMLSelectElement | null;
+    if (lay && lay.options.length === 1) {
+      for (const k of SELECTABLE_LAYOUTS) lay.add(new Option(layoutLabel(k), k));
+    }
+    if (lay) {
+      lay.value = this.pad.chosenLayout ?? "";
+      const onLayout = () => this.pad.chooseLayout((lay.value || null) as PadLayoutKind | null);
+      lay.addEventListener("change", onLayout);
+      this.padSettingListeners.push([lay, "change", onLayout]);
+    }
     const st = this.pad.settings;
     sens.value = String(Math.round(st.sensitivity * 100));
     if (val) val.textContent = `${sens.value}%`;
@@ -1984,7 +2022,7 @@ export class GameSession {
 
   /** Tests: controller state. */
   debugPad() {
-    return { connected: this.pad.connected, padPlay: this.padPlay, menu: this.lastPauseShown === true, usingPad: this.usingPad, yaw: this.look.yaw, pitch: this.look.pitch };
+    return { connected: this.pad.connected, padPlay: this.padPlay, menu: this.lastPauseShown === true, usingPad: this.usingPad, yaw: this.look.yaw, pitch: this.look.pitch, layout: this.pad.layout, held: this.pad.heldNames() };
   }
 
   /** Everyone in the room, in a stable order (by colour slot), for the lineup. */

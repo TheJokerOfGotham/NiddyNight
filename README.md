@@ -125,6 +125,13 @@ PlayStation in brackets). It feeds the same button bitmask as the keyboard
 (`client/src/player/GamepadInput.ts`), so nothing changes on the server. No pointer lock is
 needed: once you play on the controller, the menu opens only with Start.
 
+**Controllers the browser doesn't map** (many budget / Android-style pads such as the EvoFox One S,
+BETOP or ShanWan come through raw, so B reads as A, RB as RT and RT as Start) are translated to
+the standard layout first (`client/src/player/padLayouts.ts`): by the browser's own mapping, a
+known USB id, or the pad's shape (Xbox raw, generic Android-style HID gamepad, DirectInput). If a
+pad is still read wrong, pick its layout under **Controller layout** in the controls guide
+(remembered per controller); the line below it names the pad and shows the buttons held right now.
+
 | Controller | Action |
 |---|---|
 | Left stick · right stick | Move (8 directions, like WASD) · look |
@@ -145,7 +152,8 @@ In the lineup **A** goes to the farm. The How to Play slides take ← / → and 
 **Controls guide (Esc menu → Controls).** One page with a **Keyboard & mouse / Controller**
 switch (it opens on the device you're using), grouped into Move, Act, Abilities and Lobby,
 voice and menu, with key caps. The Controller view also holds the controller settings: **look
-speed** (25–200%), **invert look up / down** and **vibration**, remembered on this computer.
+speed** (25–200%), **invert look up / down** and **vibration**, remembered on this computer, plus
+the **controller layout** (Auto or a fixed layout) with a live button check.
 
 - **Hints follow the device:** prompts, banners, the lineup and lobby hints and the skill check
   name controller buttons ("Hold X", "Press Y when ready") while you're on the controller, and keys

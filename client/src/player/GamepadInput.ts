@@ -1,4 +1,5 @@
 import { Button, MOVEMENT, clamp, normalizeAngle } from "@niddynight/shared";
+import { STANDARD_NAMES, controllerName, resolveLayout, translatePad, type LayoutSource, type PadLayoutKind } from "./padLayouts.js";
 
 /**
  * Controller support via the browser Gamepad API ("standard" mapping: Xbox
@@ -17,6 +18,10 @@ import { Button, MOVEMENT, clamp, normalizeAngle } from "@niddynight/shared";
  *   D-pad ↑ / ↓ mic mute / Global Voice · ← / → spectate, lineup role
  *   Start       menu
  * Menus: D-pad / left stick move between buttons, A confirms, B goes back.
+ *
+ * Pads the browser doesn't map itself (many budget / Android-style pads) are
+ * translated to the standard layout first (see padLayouts.ts), so everything
+ * below reads standard indices.
  */
 export const PAD = {
   A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, LT: 6, RT: 7, View: 8, Start: 9, L3: 10, R3: 11,
@@ -41,6 +46,17 @@ const TRIGGER_DOWN = 0.4;
 const LOOK_YAW_SPEED = 3.4;
 const LOOK_PITCH_SPEED = 2.4;
 const SETTINGS_KEY = "niddynight.pad";
+const LAYOUTS_KEY = "niddynight.padLayouts";
+
+/** The player's layout choice per controller (Gamepad.id), kept in localStorage. */
+function loadLayoutChoices(): Record<string, PadLayoutKind> {
+  try {
+    const raw = JSON.parse(localStorage.getItem(LAYOUTS_KEY) ?? "{}") as unknown;
+    return raw && typeof raw === "object" ? (raw as Record<string, PadLayoutKind>) : {};
+  } catch {
+    return {};
+  }
+}
 
 /** Player settings for the controller (kept in localStorage). */
 export interface PadSettings {
@@ -83,6 +99,32 @@ export class GamepadInput {
   private navHeld: { dir: string; t: number; next: number } | null = null;
   private pad: Gamepad | null = null;
   settings: PadSettings = loadPadSettings();
+  /** Active controller: Gamepad.id, a readable name, and the layout it is read with. */
+  id = "";
+  name = "";
+  layout: PadLayoutKind = "standard";
+  layoutSource: LayoutSource = "browser";
+  private layoutChoices = loadLayoutChoices();
+  private relayout = false;
+
+  /** The player's layout for the active controller (null: automatic). Remembered per controller. */
+  chooseLayout(kind: PadLayoutKind | null): void {
+    if (!this.id) return;
+    if (kind) this.layoutChoices[this.id] = kind;
+    else delete this.layoutChoices[this.id];
+    try { localStorage.setItem(LAYOUTS_KEY, JSON.stringify(this.layoutChoices)); } catch { /* private mode */ }
+    this.relayout = true; // re-resolve on the next poll
+  }
+
+  /** The layout the player chose for the active controller, if any. */
+  get chosenLayout(): PadLayoutKind | null {
+    return (this.id && this.layoutChoices[this.id]) || null;
+  }
+
+  /** Standard names of the buttons held now (the controls guide shows them as a live check). */
+  heldNames(): string[] {
+    return STANDARD_NAMES.filter((_, i) => this.down[i]);
+  }
 
   /** Read the controller; call once per frame before using anything else. */
   poll(dt: number): void {
@@ -92,13 +134,23 @@ export class GamepadInput {
     this.connected = !!pad;
     this.pad = pad;
     if (!pad) {
+      this.id = this.name = "";
       this.down = [];
       this.axes = [0, 0, 0, 0];
       this.navHeld = null;
       return;
     }
-    this.down = pad.buttons.map((b, i) => (i === PAD.LT || i === PAD.RT ? b.value > TRIGGER_DOWN : b.pressed));
-    this.axes = [0, 1, 2, 3].map((i) => pad.axes[i] ?? 0);
+    if (pad.id !== this.id || this.relayout) {
+      this.relayout = false;
+      this.id = pad.id;
+      this.name = controllerName(pad.id);
+      const r = resolveLayout(pad, this.layoutChoices[pad.id]);
+      this.layout = r.kind;
+      this.layoutSource = r.source;
+    }
+    const st = translatePad(pad, this.layout);
+    this.down = st.pressed.map((p, i) => (i === PAD.LT || i === PAD.RT ? st.values[i]! > TRIGGER_DOWN : p));
+    this.axes = st.axes;
     const any = this.down.some((d) => d) || this.axes.some((a, i) => Math.abs(a) > (i < 2 ? MOVE_DEADZONE : LOOK_DEADZONE));
     if (any) this.lastUsed = performance.now();
     // Latch fresh presses so a tap shorter than a simulation tick still counts.

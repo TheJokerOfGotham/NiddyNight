@@ -131,7 +131,7 @@ export const TUTORIALS: Record<TutorialRole, { title: string; blurb: string; sli
         alt: "A downed survivor (an oil drum on its side) with the hunter standing close by.",
         heading: "Taking hits",
         lines: [
-          "The hunter can only hurt you while you're disguised. Three hits down you.",
+          "The hunter can hurt you disguised or not. Three hits down you, and a disguise drops when you go down.",
           "A small disguise breaks on the second hit; bigger props last longer.",
           "If the hunter picks you up, you're carried to a prison. Struggle for 25 s and you break free.",
         ],

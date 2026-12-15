@@ -18,7 +18,7 @@ export function copyBody(b: NetBody): NetBody {
   return {
     x: b.x, y: b.y, z: b.z, vx: b.vx, vy: b.vy, vz: b.vz, grounded: b.grounded, heading: b.heading,
     tiltX: b.tiltX, tiltZ: b.tiltZ, tiltVX: b.tiltVX, tiltVZ: b.tiltVZ, skillCd: b.skillCd, skillTicks: b.skillTicks, stun: b.stun, stamina: b.stamina ?? STAMINA.full, winded: b.winded ?? false,
-    pose: b.pose, poseTicks: b.poseTicks, yaw: b.yaw, pitch: b.pitch, sprinting: b.sprinting, ack: b.ack, prop: b.prop, scanTick: b.scanTick, flags: b.flags ?? 0,
+    pose: b.pose, poseTicks: b.poseTicks, yaw: b.yaw, pitch: b.pitch, sprinting: b.sprinting, ack: b.ack, prop: b.prop, scanTick: b.scanTick, flags: b.flags ?? 0, downed: b.downed ?? false,
   };
 }
 

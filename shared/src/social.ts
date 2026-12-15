@@ -65,13 +65,13 @@ export const PROXIMITY = {
   riseSeconds: 0.7,
   fallSeconds: 1.6,
   /** Strongest vignette (edge opacity at full intensity): dark enough to feel, never hiding the view. */
-  maxVignette: 0.62,
+  maxVignette: 0.85,
   /** Heartbeat rate from first hint to full (beats per minute). */
   minBpm: 58,
   maxBpm: 138,
   /** Heartbeat loudness at first hint and at full (gain on the ambience bus): never louder than gameplay sounds. */
-  minBeatGain: 0.05,
-  maxBeatGain: 0.2,
+  minBeatGain: 0.08,
+  maxBeatGain: 0.32,
   /** How far the music bed dips at full intensity (fraction of its normal level kept). */
   musicFloor: 0.15,
 } as const;

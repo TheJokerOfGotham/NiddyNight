@@ -339,6 +339,7 @@ section("Burst");
   hum.step("S", Button.Ability2 | Button.Forward);
   check("no burst in human form", hum.bodies.get("S")!.state.skillTicks === 0 && hum.bodies.get("S")!.state.skillCd === 0);
   check("abilities are off for downed survivors", allowedButtons("survivor", "downed", "active") === 0);
+  check("a hunter carrying a survivor can't sprint (still walks and swings)", (allowedButtons("hunter", "none", "active", true) & Button.Sprint) === 0 && (allowedButtons("hunter", "none", "active", true) & (Button.Forward | Button.Attack)) === (Button.Forward | Button.Attack) && (allowedButtons("hunter", "none", "active") & Button.Sprint) !== 0);
   check("the hunter has no abilities during the head start, survivors do", (allowedButtons("hunter", "none", "preparation") & (Button.Ability1 | Button.Ability2)) === 0 && (allowedButtons("survivor", "active", "preparation") & Button.Ability2) !== 0);
   check("warm-up players may practise the burst but never drop decoys", (allowedButtons("none", "none", "lobby") & Button.Ability2) !== 0 && (allowedButtons("none", "none", "lobby") & Button.Ability1) === 0);
   check("abilities outside the round are off for both roles", (allowedButtons("hunter", "none", "ended") & (Button.Ability1 | Button.Ability2)) === 0 && (allowedButtons("survivor", "escaped", "ended") & (Button.Ability1 | Button.Ability2)) === 0);

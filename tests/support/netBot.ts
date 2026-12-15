@@ -28,10 +28,10 @@ export type Seen = {
   name: string; colorIndex: number; connected: boolean; role: Role; alive: boolean; ready: boolean; spawnSeq: number; publicStatus: string; hunts: number; pick: string; mic: string;
   hasBody: boolean; hasTeam: boolean;
   x: number; y: number; z: number; vx: number; vy: number; vz: number; grounded: boolean; heading: number; tiltX: number; tiltZ: number; tiltVX: number; tiltVZ: number;
-  skillCd: number; skillTicks: number; stun: number; pose: number; poseTicks: number; yaw: number; pitch: number; sprinting: boolean; ack: number; prop: number; scanTick: number; flags: number;
+  skillCd: number; skillTicks: number; stun: number; pose: number; poseTicks: number; yaw: number; pitch: number; sprinting: boolean; ack: number; prop: number; scanTick: number; flags: number; downed: boolean;
   health: number; status: string; captures: number; action: string; actionProgress: number; protectedUntil: number; abilityReadyTick: number; decoysLeft: number; propHealth: number; carrying: boolean;
 };
-const BODY_KEYS = ["x", "y", "z", "vx", "vy", "vz", "grounded", "heading", "tiltX", "tiltZ", "tiltVX", "tiltVZ", "skillCd", "skillTicks", "stun", "pose", "poseTicks", "yaw", "pitch", "sprinting", "ack", "prop", "scanTick", "flags"] as const;
+const BODY_KEYS = ["x", "y", "z", "vx", "vy", "vz", "grounded", "heading", "tiltX", "tiltZ", "tiltVX", "tiltVZ", "skillCd", "skillTicks", "stun", "pose", "poseTicks", "yaw", "pitch", "sprinting", "ack", "prop", "scanTick", "flags", "downed"] as const;
 const TEAM_KEYS = ["health", "status", "captures", "action", "actionProgress", "protectedUntil", "abilityReadyTick", "decoysLeft", "propHealth", "carrying"] as const;
 const PUBLIC_KEYS = ["name", "colorIndex", "connected", "role", "alive", "ready", "spawnSeq", "publicStatus", "hunts", "pick", "mic", "lineup"] as const;
 

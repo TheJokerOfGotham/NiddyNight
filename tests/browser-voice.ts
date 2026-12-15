@@ -50,7 +50,7 @@ type Snap = {
   phase: string;
   me: { role: string } | null;
   voice: { mic: string; muted: boolean; mode: string; global: boolean; allowed: string[]; peers: PeerInfo[]; speaking: boolean } | null;
-  dread: { target: number; value: number; vignette: number; audio: { intensity: number; bpm: number; beatGain: number; music: number; beats: number; musicGain: number } };
+  dread: { target: number; value: number; vignette: number; audio: { intensity: number; bpm: number; beatGain: number; music: number; beats: number; musicGain: number; chaseGain: number } };
   local: { x: number; y: number; z: number } | null;
 };
 const snap = (p: Page) => p.evaluate(() => (window as any).__niddy.snapshot()) as Promise<Snap>;
@@ -226,6 +226,7 @@ try {
   const beatsPer2s = s4.dread.audio.beats - beats0;
   check("the heartbeat plays at the expected rate", beatsPer2s >= Math.floor((s4.dread.audio.bpm / 60) * 2 * 0.6) && beatsPer2s <= Math.ceil((s4.dread.audio.bpm / 60) * 2 * 1.4) + 1, `${beatsPer2s} beats in 2 s at ${s4.dread.audio.bpm.toFixed(0)} bpm`);
   check("the music dips under the heartbeat", s4.dread.audio.music < 0.6 && s4.dread.audio.musicGain < musicBase * 0.5, `music ×${s4.dread.audio.music.toFixed(2)}, gain ${s4.dread.audio.musicGain.toFixed(4)} of ${musicBase.toFixed(4)}`);
+  check("the chase music builds under the heartbeat", s4.dread.audio.chaseGain > 0.01, `chase gain ${s4.dread.audio.chaseGain.toFixed(4)}`);
   await A.page.screenshot({ path: `${OUT}/dread-full.png` });
   const hs = await snap(H.page), bs = await snap(B.page);
   check("only the approached survivor feels it: the hunter and a far survivor don't", hs.dread.vignette === 0 && hs.dread.target === 0 && bs.dread.target === 0, `hunter ${hs.dread.target}, Bob ${bs.dread.target}`);
@@ -233,7 +234,7 @@ try {
   await teleport(H.page, -39, 0.2, -21); // the corn clearing, 44 m away
   await sleep(1000);
   const easing = await snap(A.page);
-  const calm = await waitFor(async () => { const s = await snap(A.page); return s.dread.vignette === 0 && s.dread.audio.bpm === 0 && s.dread.audio.music === 1 && s.dread.audio.musicGain >= musicBase * 0.95; }, 12000);
+  const calm = await waitFor(async () => { const s = await snap(A.page); return s.dread.vignette === 0 && s.dread.audio.bpm === 0 && s.dread.audio.music === 1 && s.dread.audio.musicGain >= musicBase * 0.95 && s.dread.audio.chaseGain < 0.002; }, 12000);
   check("hunter gone: the effect eases off (not an instant cut), then everything is back to normal", easing.dread.vignette > 0 && calm, `after 1 s: v${easing.dread.vignette.toFixed(2)}; music gain ${(await snap(A.page)).dread.audio.musicGain.toFixed(4)}`);
 
   // ------------------------------------------------------------------ resilience

@@ -386,7 +386,9 @@ const isDown = await waitFor(async () => (await snap(victim.page)).me!.status ==
 await sleep(400);
 const vd = await snap(victim.page);
 const downBanner = await text(victim.page, "#match-banner");
-check("three hits down the survivor: the copy stays, frozen; downed banner", isDown && vd.local!.prop === drum.id && /You are down/.test(downBanner), downBanner);
+check("three hits down the survivor: back in human form, downed banner", isDown && vd.local!.prop === NO_PROP && /You are down/.test(downBanner), `${downBanner} prop ${vd.local!.prop}`);
+const dd = (vd as { dread?: { downedVignette: boolean; audio: { downed: boolean; bpm: number } } }).dread;
+check("downed: red vignette and intense music (racing heartbeat) for that survivor", !!dd && dd.downedVignette && dd.audio.downed && dd.audio.bpm > 0, JSON.stringify(dd?.audio));
 await victim.page.screenshot({ path: `${OUT}/09-survivor-downed.png` });
 // A bowled-over drum rolls to a stop and stands itself back up (that moves its anchor):
 // wait for it to be upright and still; input is what must not move it.
@@ -404,9 +406,9 @@ const after = (await snap(victim.page)).local!;
 check("a downed survivor can't move", Math.hypot(after.x - before.x, after.z - before.z) < 0.05, `${Math.hypot(after.x - before.x, after.z - before.z).toFixed(3)} m`);
 const hdown = await snap(hunter.page);
 const hcopies = (await hunter.page.evaluate(() => (window as any).__niddy.props().copies)) as Array<{ key: string; type: string }>;
-check("the hunter still sees the downed copy, only as an anonymous drum (no label, no marker, no player link)", hcopies.some((c) => c.key.startsWith("entity:") && c.type === "drum") && !hcopies.some((c) => c.key === vs.sessionId) && hdown.crosshair.state === "none");
+check("the hunter sees no drum copy any more (the survivor is down in human form)", !hcopies.some((c) => c.type === "drum") && hdown.crosshair.state === "none");
 
-// ---------------- capture: the hunter holds E next to the downed copy ----------------
+// ---------------- capture: the hunter holds E next to the downed survivor ----------------
 const dpos = (await snap(victim.page)).local!;
 await teleport(hunter.page, dpos.x, 0, dpos.z + 1.4);
 await sleep(700);

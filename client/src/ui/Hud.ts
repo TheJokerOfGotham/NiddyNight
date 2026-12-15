@@ -129,6 +129,8 @@ export class Hud {
   private lastVoiceKey = "";
   private lastDread = -1;
   private readonly dread = el("dread");
+  private readonly dreadPulse = el("dread-pulse");
+  private lastPulse = -1;
   private readyHandler: (() => void) | null = null;
   private pickHandler: ((role: "survivor" | "hunter") => void) | null = null;
   private micHandler: (() => void) | null = null;
@@ -284,12 +286,25 @@ export class Hud {
     this.globalHandler = h.global;
   }
 
+  /** We're downed (or carried): a heavy, pulsing red vignette. */
+  setDowned(on: boolean): void {
+    this.vignette.classList.toggle("downed", on);
+  }
+
   /** Hunter-proximity vignette (edge opacity 0..1). Touches the DOM only when it visibly changes. */
   setDread(opacity: number): void {
     const o = Math.round(opacity * 500) / 500;
     if (o === this.lastDread) return;
     this.lastDread = o;
     this.dread.style.opacity = String(o);
+  }
+
+  /** The heartbeat throb over the dread vignette (opacity 0..1). */
+  setDreadPulse(opacity: number): void {
+    const o = Math.round(opacity * 200) / 200;
+    if (o === this.lastPulse) return;
+    this.lastPulse = o;
+    this.dreadPulse.style.opacity = String(o);
   }
 
   /** In-match voice widget; null hides it. */

@@ -147,6 +147,8 @@ export interface NetBody extends MoveState {
   scanTick: number;
   /** Disguised: the copy's PROP_FLAG bits (a cupboard's doors). */
   flags: number;
+  /** Down or being carried: the body collapses for everyone who can see it (always in human form). */
+  downed?: boolean;
 }
 
 /** Round details only the player and their team receive (state.teams, keyed by session id). */

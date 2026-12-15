@@ -25,6 +25,8 @@ import {
   RECONNECT_GRACE_SECONDS,
   SIM_HZ,
   isSprinting,
+  canSprint,
+  STAMINA,
   parseInputMessage,
   sanitizePlayerName,
   PROXIMITY,
@@ -88,7 +90,7 @@ const STARVATION_TICKS = 15;
 /** Swings are heard (and so broadcast) this far from the hunter even when out of sight. */
 const ATTACK_HEARING_RADIUS = 25;
 
-const BODY_FIELDS = ["x", "y", "z", "vx", "vy", "vz", "yaw", "pitch", "grounded", "sprinting", "ack", "prop", "heading", "tiltX", "tiltZ", "tiltVX", "tiltVZ", "skillCd", "skillTicks", "stun", "pose", "poseTicks", "scanTick", "flags"] as const;
+const BODY_FIELDS = ["x", "y", "z", "vx", "vy", "vz", "yaw", "pitch", "grounded", "sprinting", "ack", "prop", "heading", "tiltX", "tiltZ", "tiltVX", "tiltVZ", "skillCd", "skillTicks", "stun", "stamina", "winded", "pose", "poseTicks", "scanTick", "flags"] as const;
 
 /** Assigns only when the value changed (keeps patches small). */
 function set<T extends object, K extends keyof T>(o: T, k: K, v: T[K]): void {
@@ -423,7 +425,8 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
       if (prop === NO_PROP && player.propHealth !== 0) HealthRules.undisguise(player);
       player.yaw = q.lastInput.yaw;
       player.pitch = q.lastInput.pitch;
-      player.sprinting = prop === NO_PROP && isSprinting(q.lastInput) && q.starvedTicks <= STARVATION_TICKS;
+      const body = this.bodies.get(id);
+      player.sprinting = prop === NO_PROP && isSprinting(q.lastInput) && q.starvedTicks <= STARVATION_TICKS && (!body || canSprint(body.state, body.form.params));
       player.ack = q.lastProcessedSeq;
     }
     this.flushProps();
@@ -871,6 +874,8 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     body.state.skillCd = 0;
     body.state.skillTicks = 0;
     body.state.stun = 0;
+    body.state.stamina = STAMINA.full;
+    body.state.winded = false;
     // Face the middle of the farm.
     this.bodies.placeAt(id, feet, Math.atan2(-(-4 - feet[0]), -(-6 - feet[2])));
     this.runtime.get(id)?.queue.discardPending();
@@ -1140,6 +1145,8 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     player.skillCd = m.skillCd;
     player.skillTicks = m.skillTicks;
     player.stun = m.stun;
+    player.stamina = m.stamina;
+    player.winded = m.winded;
     player.pose = m.pose;
     player.poseTicks = m.poseTicks;
   }

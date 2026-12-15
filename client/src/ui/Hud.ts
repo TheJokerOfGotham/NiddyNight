@@ -74,6 +74,9 @@ export class Hud {
   private readonly health = el("health");
   private readonly healthFill = el("health-fill");
   private readonly healthText = el("health-text");
+  private readonly stamina = el("stamina");
+  private readonly staminaFill = el("stamina-fill");
+  private lastStamina = -2;
   private readonly propHealth = el("prop-health");
   private readonly propHealthFill = el("prop-health-fill");
   private readonly propHealthText = el("prop-health-text");
@@ -697,6 +700,17 @@ export class Hud {
     if (value === null) return;
     this.propHealthFill.style.width = `${((Math.max(0, value) / max) * 100).toFixed(0)}%`;
     this.propHealthText.textContent = `Disguise ${Math.max(0, value)} / ${max}`;
+  }
+
+  /** Survivor sprint stamina, 0..1 (null hides it; also hidden when full and not winded). */
+  setStamina(fraction: number | null, winded: boolean): void {
+    const v = fraction === null || (fraction >= 1 && !winded) ? -1 : Math.round(fraction * 100) + (winded ? 1000 : 0);
+    if (v === this.lastStamina) return;
+    this.lastStamina = v;
+    this.stamina.hidden = v === -1;
+    if (v === -1 || fraction === null) return;
+    this.stamina.classList.toggle("winded", winded);
+    this.staminaFill.style.transform = `scaleX(${Math.round(fraction * 100) / 100})`;
   }
 
   /** Hunter swing readiness, 0..1 (null hides it). */

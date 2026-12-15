@@ -80,6 +80,8 @@
       <div id="guide" hidden><span id="guide-arrow">▲</span><span id="guide-text"></span></div>
       <div id="feed"></div>
       <div id="action" hidden><div id="action-fill"></div><span id="action-text"></span></div>
+      <!-- Match minimap (bottom centre): machines, escape gates and you; before #blind so the hunter's blindfold covers it -->
+      <div id="minimap" hidden></div>
       <div id="blind" hidden><p id="blind-text"></p></div>
       <div id="results" class="overlay" hidden><div class="panel results-panel"><h2 id="results-title"></h2><table class="controls" id="results-table"></table><ul id="results-players"></ul><p class="muted" id="results-foot"></p></div></div>
       <div id="alert" hidden></div>
@@ -101,6 +103,7 @@
       <div id="cooldown" hidden></div>
       <div id="crosshair"></div>
       <div id="health" hidden><div id="health-fill"></div><span id="health-text"></span></div>
+      <div id="stamina" hidden><div id="stamina-fill"></div></div>
       <div id="prop-health" hidden><div id="prop-health-fill"></div><span id="prop-health-text"></span></div>
       <div id="notice" hidden></div>
       <div id="prompt" hidden></div>
@@ -162,7 +165,7 @@
               <div class="ctl-row"><span class="ctl-keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><span class="ctl-do">Move</span></div>
               <div class="ctl-row"><span class="ctl-keys"><kbd>Mouse</kbd></span><span class="ctl-do">Look around</span></div>
               <div class="ctl-row"><span class="ctl-keys"><kbd>Space</kbd></span><span class="ctl-do">Jump</span></div>
-              <div class="ctl-row"><span class="ctl-keys"><kbd>Shift</kbd></span><span class="ctl-do">Sprint <small>(normal form)</small></span></div>
+              <div class="ctl-row"><span class="ctl-keys"><kbd>Shift</kbd></span><span class="ctl-do">Sprint <small>(normal form; survivors: about 4 s, then catch your breath)</small></span></div>
               <div class="ctl-row"><span class="ctl-keys"><kbd>C</kbd></span><span class="ctl-do">Roll <small>(round props)</small></span></div>
             </section>
             <section class="ctl-group">
@@ -195,7 +198,7 @@
               <div class="ctl-row"><span class="ctl-keys"><kbd>Left stick</kbd></span><span class="ctl-do">Move</span></div>
               <div class="ctl-row"><span class="ctl-keys"><kbd>Right stick</kbd></span><span class="ctl-do">Look around</span></div>
               <div class="ctl-row"><span class="ctl-keys"><kbd>A ✕</kbd></span><span class="ctl-do">Jump</span></div>
-              <div class="ctl-row"><span class="ctl-keys"><kbd>LT L2</kbd></span><span class="ctl-do">Sprint <small>(normal form)</small> · roll <small>(round props)</small></span></div>
+              <div class="ctl-row"><span class="ctl-keys"><kbd>LT L2</kbd></span><span class="ctl-do">Sprint <small>(normal form; survivors: about 4 s)</small> · roll <small>(round props)</small></span></div>
             </section>
             <section class="ctl-group">
               <h3>Act</h3>

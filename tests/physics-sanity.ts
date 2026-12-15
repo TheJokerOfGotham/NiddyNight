@@ -11,7 +11,7 @@
 import type RAPIER from "@dimforge/rapier3d-compat";
 import {
   initPhysics, createPhysicsWorld, createFormCollider, createPlayerCollider, formSpec, stepMovement, createMoveState,
-  PLAYER_CENTER_HEIGHT, FIXED_DT, Button, HUMAN_FORM, type FormSpec, type MoveInput, type MoveState, type PropInstance,
+  PLAYER_CENTER_HEIGHT, FIXED_DT, Button, HUMAN_FORM, HUNTER_FORM, BALANCE, STAMINA, type FormSpec, type MoveInput, type MoveState, type PropInstance,
 } from "@niddynight/shared";
 import { TEST_LEVEL } from "./fixtures/testLevel.js";
 
@@ -164,6 +164,74 @@ const label = (f: FormSpec) => `${f.type!.size} ${f.type!.id}`;
   const h = createMoveState(0, PLAYER_CENTER_HEIGHT, 3);
   run(h, { buttons: Button.Forward | Button.Jump, yaw: Math.PI, pitch: 0 }, 120);
   check("humans never tip", h.tiltX === 0 && h.tiltZ === 0 && h.tiltVX === 0 && h.tiltVZ === 0, "");
+}
+
+{
+  // Sprint stamina: survivors sprint in bursts; the hunter doesn't tire. Sprinting east along open
+  // ground (z = -30) from the west wall, reading the speed every tick.
+  const S = BALANCE.survivor.stamina;
+  // A fresh world: earlier checks leave bodies of their own lying around.
+  const pw = createPhysicsWorld(TEST_LEVEL);
+  const sprintFor = (form: FormSpec, ticks: number, st = createMoveState(-36, PLAYER_CENTER_HEIGHT, -30)) => {
+    const c: RAPIER.Collider = form === HUMAN_FORM ? createPlayerCollider(pw, st.x, st.y, st.z) : createFormCollider(pw, form, st.x, st.y, st.z);
+    const speeds: number[] = [];
+    for (let i = 0; i < ticks; i++) {
+      stepMovement(pw, c, st, { buttons: Button.Forward | Button.Sprint, yaw: -Math.PI / 2, pitch: 0 }, FIXED_DT, form.params);
+      speeds.push(Math.hypot(st.vx, st.vz));
+    }
+    pw.world.removeCollider(c, false);
+    return { st, speeds };
+  };
+  const { st, speeds } = sprintFor(HUMAN_FORM, S.sprintTicks + 60);
+  // Every tick: full sprint while the bar lasts, then walking.
+  const during = speeds.slice(30, S.sprintTicks - 2), after = speeds.slice(S.sprintTicks + 15);
+  check(`survivor sprints ${S.sprintTicks / 60} s, then is winded and walks`,
+    during.every((v) => Math.abs(v - BALANCE.survivor.sprintSpeed) < 0.05) && after.every((v) => Math.abs(v - BALANCE.survivor.walkSpeed) < 0.05) && st.winded,
+    `${Math.min(...during).toFixed(2)}–${Math.max(...during).toFixed(2)} m/s while the bar lasts, then ${Math.min(...after).toFixed(2)}–${Math.max(...after).toFixed(2)} m/s, winded ${st.winded}`);
+  // Holding sprint while winded: walking (and refilling) until the bar is back to recoverFraction.
+  let ticks = 0;
+  const c = createPlayerCollider(pw, st.x, st.y, st.z);
+  while (st.winded && ticks < 2000) { stepMovement(pw, c, st, { buttons: Button.Forward | Button.Sprint, yaw: Math.PI / 2, pitch: 0 }, FIXED_DT, HUMAN_FORM.params); ticks++; }
+  pw.world.removeCollider(c, false);
+  // (60 ticks of refilling already happened at the end of the sprint above.)
+  const expectRecover = Math.round(S.refillTicks * S.recoverFraction) - 60;
+  check("winded: no sprint until the bar refills to the recovery mark, even holding sprint", Math.abs(ticks - expectRecover) <= 2, `${(ticks / 60).toFixed(1)} s (expected about ${(expectRecover / 60).toFixed(1)} s)`);
+  // Resting refills the whole bar in refillTicks.
+  const r = createMoveState(-20, PLAYER_CENTER_HEIGHT, -20);
+  r.stamina = 0;
+  run(r, { buttons: 0, yaw: 0, pitch: 0 }, S.refillTicks - 1);
+  const almost = r.stamina;
+  run(r, { buttons: 0, yaw: 0, pitch: 0 }, 1);
+  check(`an empty bar refills in ${S.refillTicks / 60} s of rest`, almost < STAMINA.full && r.stamina === STAMINA.full, `${almost} -> ${r.stamina} of ${STAMINA.full}`);
+  // The hunter never tires.
+  const h = sprintFor(HUNTER_FORM, S.sprintTicks + 60);
+  const hLate = h.speeds.slice(30);
+  check("the hunter sprints without limit", hLate.every((v) => Math.abs(v - BALANCE.hunter.sprintSpeed) < 0.05) && h.st.stamina === STAMINA.full && !h.st.winded,
+    `${Math.min(...hLate).toFixed(2)}–${Math.max(...hLate).toFixed(2)} m/s for ${(S.sprintTicks + 60) / 60} s, bar ${h.st.stamina}/${STAMINA.full}`);
+}
+{
+  // Walking across open flat ground never stops dead for a tick (Rapier used to report a zero-distance
+  // ground hit now and then and refuse the whole move), and it doesn't bob: at most a slow settle
+  // onto the controller's 2 cm contact margin and millimetre corrections, never a visible step.
+  const pw = createPhysicsWorld(TEST_LEVEL);
+  const lanes: Array<[number, number, number]> = [[-36, -30, -Math.PI / 2], [-30, -36, Math.PI], [36, -30, Math.PI / 2], [30, 30, 0]];
+  const res = lanes.map(([x, z, yaw]) => {
+    const st = createMoveState(x, PLAYER_CENTER_HEIGHT, z);
+    const c = createPlayerCollider(pw, st.x, st.y, st.z);
+    let slow = 0, jump = 0, prevY = st.y;
+    for (let i = 0; i < 360; i++) {
+      stepMovement(pw, c, st, { buttons: Button.Forward, yaw, pitch: 0 }, FIXED_DT, HUMAN_FORM.params);
+      if (i > 20) {
+        if (Math.hypot(st.vx, st.vz) < BALANCE.survivor.walkSpeed - 0.05) slow++;
+        jump = Math.max(jump, Math.abs(st.y - prevY));
+      }
+      prevY = st.y;
+    }
+    pw.world.removeCollider(c, false);
+    return { slow, jump, y: st.y };
+  });
+  check("walking across flat ground never stalls for a tick and doesn't bob", res.every((r) => r.slow === 0 && r.jump < 0.01 && r.y < PLAYER_CENTER_HEIGHT + 0.021),
+    res.map((r) => `${r.slow} stalls, largest step ${(r.jump * 1000).toFixed(2)} mm, at ${r.y.toFixed(3)} m`).join(" · "));
 }
 
 console.log(failures === 0 ? "\nAll physics checks passed." : `\n${failures} physics check(s) FAILED.`);

@@ -53,20 +53,19 @@ try {
     (code ? await new Client(URL).joinById(code, { name, preferHunter }) : await new Client(URL).create(ROOM_NAME, { name, preferHunter, fastRound: true })) as R;
   const host = await join("Hunter", true);
   const rooms: R[] = [host];
-  for (const n of ["S1", "S2"]) rooms.push(await join(n, false, host.roomId));
-  const bots = rooms.map((r, i) => new NetBot(["Hunter", "S1", "S2"][i]!, r));
-  await Promise.all(bots.map((b) => b.init()));
-  bots.forEach((b) => b.setReady(true));
+  const bots = [new NetBot("Hunter", host)];
+  await bots[0]!.init();
+  bots[0]!.setReady(true);
   await sleep(600);
-  check("three ready players can't start a match", host.state.phase === "lobby", `phase ${host.state.phase}`);
-  for (const n of ["S3", "S4", "S5"]) {
+  check(`fewer than ${BALANCE.match.minPlayers} ready players can't start a match`, host.state.phase === "lobby", `phase ${host.state.phase}`);
+  for (const n of ["S1", "S2", "S3", "S4", "S5"]) {
     const r = await join(n, false, host.roomId);
     rooms.push(r);
     bots.push(new NetBot(n, r));
   }
-  await Promise.all(bots.slice(3).map((b) => b.init()));
+  await Promise.all(bots.slice(1).map((b) => b.init()));
   check(`${MAX_PLAYERS} players in the room`, host.state.players.size === MAX_PLAYERS);
-  bots.slice(3, 5).forEach((b) => b.setReady(true));
+  bots.slice(1, 5).forEach((b) => b.setReady(true));
   await sleep(600);
   check("not everyone ready: still no match", host.state.phase === "lobby");
   bots[5]!.setReady(true);

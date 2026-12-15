@@ -34,9 +34,9 @@ let seed = 1;
 const rng = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
 {
   const m = new MatchSystem(rng);
-  const three = players(3);
-  m.tick(0, three);
-  check("a match can't start with 3 players", m.phase === "lobby" && m.startBlocker(three) !== null, m.startBlocker(three) ?? "");
+  const one = players(BALANCE.match.minPlayers - 1);
+  m.tick(0, one);
+  check(`a match can't start with fewer than ${BALANCE.match.minPlayers} players`, m.phase === "lobby" && m.startBlocker(one) !== null, m.startBlocker(one) ?? "");
   const four = players(4, false);
   m.tick(1, four);
   check("a match can't start until everyone is ready", m.phase === "lobby" && /ready/.test(m.startBlocker(four) ?? ""), m.startBlocker(four) ?? "");

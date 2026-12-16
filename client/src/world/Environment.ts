@@ -4,6 +4,7 @@ import { buildDecor } from "./decor.js";
 import { PropView } from "./PropView.js";
 import { RoundView } from "./RoundView.js";
 import { buildShapesGeometry, buildStaticGeometry } from "./staticGeometry.js";
+import { TractorView } from "./TractorView.js";
 import { DeviceView } from "./DeviceView.js";
 import { DoorView } from "./DoorView.js";
 import { LightView } from "./LightView.js";
@@ -22,6 +23,7 @@ export interface EnvironmentViews {
   doors: DoorView;
   devices: DeviceView;
   blobs: BlobShadows;
+  tractor: TractorView;
   /** The preset currently applied. */
   readonly quality: QualitySettings;
   /** Applies a quality preset to everything the environment owns (live). */
@@ -203,8 +205,12 @@ export function buildEnvironment(scene: THREE.Scene, renderer: THREE.WebGLRender
     }),
   ]).then(() => { renderer.shadowMap.needsUpdate = true; });
 
+  // The drivable barn tractor (moves, so not part of the static map).
+  const tractor = new TractorView(material);
+  scene.add(tractor.root);
+
   const views = {
-    props, round, lights, doors, devices, blobs, assets, assetsReady, rain,
+    props, round, lights, doors, devices, blobs, assets, assetsReady, rain, tractor,
     updateWeather: (serverTick: number, dt: number, camera: THREE.Vector3, underRoof: boolean) => {
       weatherTime += dt;
       rain.update(serverTick, weatherTime, dt, camera, underRoof);

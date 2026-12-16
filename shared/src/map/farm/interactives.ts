@@ -15,7 +15,7 @@ import { HOUSE } from "./layout.js";
  *   switches   farmhouse breaker (porch), barn light (inside the big doors),
  *              silo floodlight (on its pole), pasture lights (inside the
  *              stable's west doors), orchard lantern (on a press-shed post)
- *   devices    farm bell (yard), the barn tractor, a crate stack (silo yard)
+ *   devices    farm bell (yard), a crate stack (silo yard) (the barn tractor is drivable instead)
  */
 const F = HOUSE.floorY;
 const LEAF = 0.06;
@@ -49,7 +49,6 @@ export function doorCenter(d: DoorDef): Vec3 {
 
 const DEVICES: DeviceDef[] = [
   { id: "bell", name: "Farm bell", kind: "bell", stand: [-8.2, 0, 0.6], point: [-8.75, 1.2, 0.6], hearRadius: 80, effectTicks: 3 * 60 },
-  { id: "tractor", name: "Barn tractor", kind: "tractor", stand: [13.98, 0, -8.58], point: [14.75, 1.0, -8.88], hearRadius: 35, effectTicks: 6 * 60 },
   { id: "crates", name: "Crate stack", kind: "crates", stand: [29.5, 0, -41.3], point: [29.5, 0.6, -42.25], hearRadius: 28, effectTicks: 30 * 60 },
 ];
 

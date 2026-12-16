@@ -67,6 +67,11 @@ export class RemotePlayer {
   flags = 0;
   /** The server's body flag: down or carried (the hunter sees the collapse without the exact status). */
   private bodyDowned = false;
+  /** Driving the tractor: the TractorView draws them in the seat, so the standing body is hidden. */
+  private _driving = false;
+  get driving(): boolean {
+    return this._driving;
+  }
   /** Hunter: tick of their latest scan (a change plays the pulse). */
   scanTick = 0;
   /** In the room and connected (a dropped player's human body is hidden; their prop stays put). */
@@ -75,6 +80,10 @@ export class RemotePlayer {
   private alive = true;
   /** Whether this client currently receives the player's body (out of sight for the hunter, etc.). */
   private present = true;
+  /** The server is telling us where this player is (in view). */
+  get isPresent(): boolean {
+    return this.present;
+  }
   role: Role = "none";
   status = "none";
   private spawnSeq = -1;
@@ -131,6 +140,7 @@ export class RemotePlayer {
     this.scanTick = p.scanTick ?? 0;
     this.flags = p.flags ?? 0;
     this.bodyDowned = p.downed ?? false;
+    this._driving = p.driving ?? false;
     if (p.alive !== this.alive) {
       this.alive = p.alive;
       this.applyVisibility();
@@ -201,7 +211,7 @@ export class RemotePlayer {
 
   /** The human body is shown only for a connected, living player in normal form. */
   private applyVisibility(): void {
-    this.root.visible = this.present && this.connected && this.alive && this.renderProp === NO_PROP && this.snapshots.length > 0;
+    this.root.visible = this.present && this.connected && this.alive && this.renderProp === NO_PROP && !this._driving && this.snapshots.length > 0;
   }
 
   /** Clear history, e.g. after the player reappears from a reconnect. */

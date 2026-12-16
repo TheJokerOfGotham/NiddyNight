@@ -189,7 +189,7 @@ for (const id of ["drum", "tire", "bucket"]) {
   const a = Body.at("crate", 0, 0, 3), c = Body.at("crate", 0, 0, 3);
   a.run(input(Button.Forward), 50).run(input(Button.Forward | Button.Roll), 30);
   c.run(input(Button.Forward), 50).run(input(Button.Forward), 30);
-  check("non-rollable props keep their movement (C does nothing to a crate)", JSON.stringify(a.s) === JSON.stringify(c.s) && a.s.pose === POSE.upright);
+  check("non-rollable props keep their movement (C does nothing to a crate)", JSON.stringify({ ...a.s, rollHeld: false }) === JSON.stringify({ ...c.s, rollHeld: false }) && a.s.pose === POSE.upright);
   a.dispose(); c.dispose();
   // Standing still, C does nothing either (it needs momentum).
   const s = Body.at("drum", 0, 0, 3);

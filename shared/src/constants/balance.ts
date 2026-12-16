@@ -139,20 +139,50 @@ export const BALANCE = {
    * already stunned, or the jumper cooling down, it's only a bonk.
    */
   headJump: {
-    /** Stun length: exactly 7 s. */
-    stunTicks: 7 * 60,
-    /** After a stun ends the hunter can't be stunned again for this long (no stun-lock). */
-    immunityTicks: 15 * 60,
+    /** Stun length: exactly 6 s. */
+    stunTicks: 6 * 60,
+    /** After a stun ends, a short grace (3 s) before the hunter can be stunned again (no back-to-back chains). */
+    immunityTicks: 3 * 60,
     /** Per survivor: time between successful head-jumps. */
-    cooldownTicks: 40 * 60,
-    /** The prop's base must pass down through this height below the top of the hunter's head (rounded crown). */
-    crownDrop: 0.1,
-    /** Horizontal overlap: centre distance at most hunter radius + this fraction of the prop's radius. */
-    overlap: 0.8,
-    /** Minimum downward speed when crossing (m/s): walking off a ledge onto them still counts, sliding past doesn't. */
-    minFallSpeed: 1.0,
+    cooldownTicks: 30 * 60,
+    /** The prop's base must pass down through this height below the top of the hunter's head (head and shoulders). */
+    crownDrop: 0.3,
+    /** Horizontal overlap: centre distance at most hunter radius + this fraction of the prop's radius (a shoulder or the hat brim counts). */
+    overlap: 1.2,
+    /** Minimum downward speed when crossing (m/s): a short hop off a crate onto them counts, sliding past doesn't. */
+    minFallSpeed: 0.5,
     /** The jumper bounces off the head. */
     bounceSpeed: 6.0,
+  },
+  /**
+   * The barn tractor: each survivor may drive it once a round (in normal form). Much faster
+   * than the hunter's sprint, driven like a car (W throttle, S brake / reverse, A/D steer the
+   * front wheels): it turns in arcs, never on the spot. A ride ends when the fuel runs out,
+   * the driver gets off, or the hunter hits it (the driver is thrown off hurt).
+   */
+  tractor: {
+    /** Top speed (m/s): the hunter sprints at 6.4. */
+    maxSpeed: 11.5,
+    /** Throttle (m/s²; eases off toward top speed), reverse top speed (m/s). */
+    accel: 5.5,
+    reverseSpeed: 4.5,
+    /** S while rolling forward (or W while reversing), and coasting with nothing held (m/s²). */
+    brake: 11,
+    coast: 3,
+    /** Front-to-rear axle distance (m): turning radius = wheelbase / tan(steer). */
+    wheelbase: 2.4,
+    /** Steering lock (rad) at a crawl and at top speed (less lock when fast: wide, stable arcs). */
+    maxSteer: 0.62,
+    minSteer: 0.2,
+    /** How fast the wheels turn in (rad/s) and straighten back when A/D is let go. */
+    steerRate: 2.2,
+    steerReturn: 3.2,
+    /** Fuel per ride (20 s of driving). */
+    fuelTicks: 20 * 60,
+    /** A hunter's hit on the tractor throws the driver off with this much damage. */
+    knockOffDamage: 45,
+    /** Getting on: within this distance (m) of the tractor's middle. */
+    mountRange: 2.8,
   },
   downed: {
     /** A downed survivor nobody captures gets up again after this long (30 s)... */

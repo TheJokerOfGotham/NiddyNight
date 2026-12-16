@@ -85,6 +85,17 @@ button.small { padding: 3px 8px; font-size: 12px; }
 }
 #crosshair.target { background: #ffd23a; }
 #crosshair.occupied { background: #ff5a4a; }
+/* Disguised and in the air right above the hunter's head: a ring with a down-arrow says "land now". */
+#headjump-cue {
+  position: absolute; left: 50%; top: 50%; width: 34px; height: 34px; margin: -17px 0 0 -17px; pointer-events: none;
+  border: 2px solid #ffd23a; border-radius: 50%; box-shadow: 0 0 6px rgba(0, 0, 0, 0.8), inset 0 0 4px rgba(0, 0, 0, 0.6);
+  animation: headjump-pulse 0.5s ease-in-out infinite alternate;
+}
+#headjump-cue::after {
+  content: ""; position: absolute; left: 50%; top: 100%; margin: 4px 0 0 -6px;
+  border: 6px solid transparent; border-top: 8px solid #ffd23a; filter: drop-shadow(0 0 2px #000);
+}
+@keyframes headjump-pulse { from { transform: scale(0.9); opacity: 0.75; } to { transform: scale(1.05); opacity: 1; } }
 #role-badge {
   position: absolute; top: 16px; left: 50%; transform: translateX(-50%);
   padding: 4px 12px; border-radius: 999px; font-size: 12px; font-weight: 700; letter-spacing: 0.12em;

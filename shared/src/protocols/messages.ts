@@ -71,7 +71,10 @@ export interface RoundEventMessage {
     | "voice_mode" // to everyone: `who` switched Global Voice `global` on / off
     // Prop variety
     | "birds" // to everyone: birds burst out of a birdhouse `at` (a public distraction)
-    | "cupboard"; // to everyone: a cupboard's doors at `at` were `open`ed / shut (for the creak)
+    | "cupboard" // to everyone: a cupboard's doors at `at` were `open`ed / shut (for the creak)
+    // The tractor
+    | "tractor_on" // to everyone: `who` started the tractor (the engine is heard across the farm)
+    | "tractor_off"; // to everyone: `who` got off / was thrown off (`reason`) the tractor, parked `at`
   /** Player concerned (session id), if any. */
   who?: string;
   /** Objective station index, for objective_done. */
@@ -96,6 +99,8 @@ export interface RoundEventMessage {
   global?: boolean;
   /** cupboard: the doors' new state. */
   open?: boolean;
+  /** tractor_off: why the ride ended. */
+  reason?: "left" | "fuel" | "hit" | "out";
 }
 
 /**

@@ -306,7 +306,7 @@ export const TUTORIALS: Record<TutorialRole, { title: string; blurb: string; sli
         heading: "Guard the prisons",
         lines: [
           "There are 4 prisons around the farm. Survivors free a captive by holding {interact} at the lock for 5 s.",
-          "A prop landing on your head stuns you for 7 s and drops anyone you're carrying. Look up!",
+          "A prop landing on your head stuns you for 6 s and drops anyone you're carrying. Look up!",
           "A captive left for 90 s without rescue is out for good.",
         ],
         marks: [

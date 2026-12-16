@@ -1,5 +1,5 @@
 import type RAPIER from "@dimforge/rapier3d-compat";
-import { HUMAN_MOVE, MOVEMENT, PLAYER_SHAPE, STAMINA, type MoveParams, type PoseProfile, type TipProfile } from "../constants/movement.js";
+import { HUMAN_MOVE, MOVEMENT, PLAYER_SHAPE, STAMINA, type MoveParams, type PoseProfile, type TipProfile, type VehicleParams } from "../constants/movement.js";
 import { POSE, ROLLING, TIPPING } from "../constants/props.js";
 import { normalizeAngle } from "../protocols/messages.js";
 import { Button, type MoveInput, type MoveState } from "../types/player.js";
@@ -27,11 +27,21 @@ export function stepMovement(
   params: MoveParams = HUMAN_MOVE,
   ignore?: RAPIER.Collider,
 ): void {
+  // C (Roll) toggles: one press tips a rollable prop into a roll, the next one ends it. A press
+  // stays armed while C is held until it does something (so holding C, then moving off, still
+  // tips it); `rollHeld` marks a hold that has been used, cleared when C is let go.
+  const rollDown = (input.buttons & Button.Roll) !== 0;
+  if (!rollDown) state.rollHeld = false;
+  const rollPressed = rollDown && !state.rollHeld;
+  if (params.vehicle) {
+    stepVehicle(phys, collider, state, input, dt, params, params.vehicle);
+    return;
+  }
   const pose = params.pose;
   if (pose) {
     if (state.pose !== POSE.upright) {
       stepStamina(state, params, false);
-      stepDown(phys, collider, state, input, dt, params, pose, ignore);
+      stepDown(phys, collider, state, input, dt, params, pose, ignore, rollPressed);
       return;
     }
     setUpright(collider, pose);
@@ -178,7 +188,8 @@ export function stepMovement(
     const topple = stepTip(state, params.tip, state.vx - vx0, state.vz - vz0, jumped ? { vx: vx0, vz: vz0 } : null, landed && fallSpeed >= TIPPING.toppleMinFall, landed ? Math.min(fallSpeed, TIPPING.maxLandingFall) : 0, dt);
     if (pose && topple) beginFall(state);
     // C (Roll): a rollable prop moving along tips over sideways onto its side and rolls on.
-    else if (pose?.rollable && groundedNow && !jumped && !bursting && (b & Button.Roll) !== 0 && Math.hypot(state.vx, state.vz) >= ROLLING.tipIntoRollSpeed * params.walkSpeed) {
+    else if (pose?.rollable && groundedNow && !jumped && !bursting && rollPressed && (b & Button.Roll) !== 0 && Math.hypot(state.vx, state.vz) >= ROLLING.tipIntoRollSpeed * params.walkSpeed) {
+      state.rollHeld = true; // this press is used: keep holding C and it rolls on
       // Fall to the side the body already leans toward (or the left of its motion).
       const sp = Math.hypot(state.vx, state.vz);
       let dx = state.vz / sp, dz = -state.vx / sp;
@@ -387,6 +398,89 @@ function fits(phys: PhysicsWorld, shape: RAPIER.Shape, x: number, y: number, z: 
   return !blocked;
 }
 
+/**
+ * Driving (the tractor). WASD give a wish direction relative to the camera, as on
+ * foot; the vehicle turns toward it at a limited rate (slower at a crawl) and drives
+ * along its own heading, picking up speed slowly. Pointing far from where it heads,
+ * it slows to a crawl and swings round in an arc. Nothing held: it brakes to a stop.
+ * No jumping, sprinting or skills; walls stop it like anything else.
+ */
+function stepVehicle(phys: PhysicsWorld, collider: RAPIER.Collider, state: MoveState, input: MoveInput, dt: number, params: MoveParams, v: VehicleParams): void {
+  let b = input.buttons;
+  if (state.stun > 0) {
+    state.stun--;
+    b = 0;
+  }
+  if (state.skillCd > 0) state.skillCd--;
+  if (state.skillTicks > 0) state.skillTicks--;
+  stepStamina(state, params, false);
+  const grounded0 = state.grounded;
+
+  // Car controls, independent of where the camera looks: W throttle, S brake then reverse, A/D steer.
+  const throttle = ((b & Button.Forward) !== 0 ? 1 : 0) - ((b & Button.Back) !== 0 ? 1 : 0);
+  const steerIn = ((b & Button.Left) !== 0 ? 1 : 0) - ((b & Button.Right) !== 0 ? 1 : 0);
+
+  // Signed speed along the heading (forward for heading h is (-sin h, -cos h)); negative = reversing.
+  let hx = -Math.sin(state.heading), hz = -Math.cos(state.heading);
+  let speed = state.vx * hx + state.vz * hz;
+  if (state.grounded) {
+    if (throttle > 0) {
+      // Forward: brake first if rolling backwards; ease off toward top speed (no hard cap feel).
+      if (speed < 0) speed = Math.min(0, speed + v.brake * dt);
+      else speed = Math.min(v.maxSpeed, speed + v.accel * dt * (1 - 0.55 * (speed / v.maxSpeed)));
+    } else if (throttle < 0) {
+      // S: brake hard while rolling forward, then reverse (slowly).
+      if (speed > 0.05) speed = Math.max(0, speed - v.brake * dt);
+      else speed = Math.max(-v.reverseSpeed, speed - v.accel * 0.6 * dt);
+    } else {
+      speed = speed > 0 ? Math.max(0, speed - v.coast * dt) : Math.min(0, speed + v.coast * dt);
+    }
+  }
+
+  // Steering: the front wheels turn in (and straighten) at a limited rate; less lock at speed.
+  const lock = v.maxSteer + (v.minSteer - v.maxSteer) * Math.min(1, Math.abs(speed) / v.maxSpeed);
+  const target = steerIn * lock;
+  const rate = (steerIn === 0 || Math.sign(target) !== Math.sign(state.steer) ? v.steerReturn : v.steerRate) * dt;
+  state.steer = Math.fround(state.steer + Math.max(-rate, Math.min(rate, target - state.steer)));
+  if (Math.abs(state.steer) > lock) state.steer = Math.fround(Math.sign(state.steer) * lock);
+  // Bicycle model: it turns only while rolling, along an arc of radius wheelbase / tan(steer)
+  // (reversing swings the nose the other way, like a real one).
+  if (state.grounded) state.heading = normalizeAngle(state.heading + (speed / v.wheelbase) * Math.tan(state.steer) * dt);
+
+  hx = -Math.sin(state.heading);
+  hz = -Math.cos(state.heading);
+  if (state.grounded) {
+    state.vx = hx * speed;
+    state.vz = hz * speed;
+  }
+  state.vy = Math.max(state.vy - MOVEMENT.gravity * dt, -MOVEMENT.maxFallSpeed);
+
+  const ctrl = phys.controller;
+  ctrl.setMinSlopeSlideAngle((params.minSlopeSlideDeg * Math.PI) / 180);
+  if (state.vy > 0) ctrl.disableSnapToGround();
+  else ctrl.enableSnapToGround(PLAYER_SHAPE.snapToGround);
+  collider.setTranslation({ x: state.x, y: state.y, z: state.z });
+  // As on foot: driving on the ground asks for no downward motion (snap-to-ground keeps it down).
+  const desired = { x: state.vx * dt, y: grounded0 && Math.abs(speed) > 0.05 ? 0 : state.vy * dt, z: state.vz * dt };
+  ctrl.computeColliderMovement(collider, desired, phys.rapier.QueryFilterFlags.EXCLUDE_SENSORS);
+  const moved = ctrl.computedMovement();
+  state.x += moved.x;
+  state.y += moved.y;
+  state.z += moved.z;
+  if (touchedWall(ctrl)) {
+    state.vx = moved.x / dt;
+    state.vz = moved.z / dt;
+  }
+  const groundedNow = ctrl.computedGrounded() && state.vy <= 0;
+  if (groundedNow) state.vy = 0;
+  else if (state.vy > 0 && moved.y < desired.y - 1e-4) state.vy = 0;
+  state.grounded = groundedNow;
+  state.tiltX = state.tiltZ = state.tiltVX = state.tiltVZ = 0;
+  state.pose = state.poseTicks = 0;
+  quantizeState(state);
+  collider.setTranslation({ x: state.x, y: state.y, z: state.z });
+}
+
 /** Collide-and-slide of the controlled collider (already shaped and placed) by v·dt; returns the movement. */
 function slide(phys: PhysicsWorld, collider: RAPIER.Collider, state: MoveState, dt: number, ignore?: RAPIER.Collider): { x: number; y: number; z: number } {
   const ctrl = phys.controller;
@@ -416,7 +510,7 @@ function brake(state: MoveState, decel: number, dt: number): void {
 }
 
 /** Falling (tipping over), lying / rolling, or getting up. */
-function stepDown(phys: PhysicsWorld, collider: RAPIER.Collider, state: MoveState, input: MoveInput, dt: number, params: MoveParams, p: PoseProfile, ignore?: RAPIER.Collider): void {
+function stepDown(phys: PhysicsWorld, collider: RAPIER.Collider, state: MoveState, input: MoveInput, dt: number, params: MoveParams, p: PoseProfile, ignore?: RAPIER.Collider, rollPressed = false): void {
   let b = input.buttons;
   if (state.stun > 0) {
     state.stun--;
@@ -583,6 +677,19 @@ function stepDown(phys: PhysicsWorld, collider: RAPIER.Collider, state: MoveStat
   state.tiltX = ROLLING.lieTilt * dz;
   state.tiltZ = -ROLLING.lieTilt * dx;
   state.tiltVX = state.tiltVZ = 0;
+
+  // C again while rolling: it stops and stands back up (if there's room; otherwise it rolls on).
+  if (rollPressed && (b & Button.Roll) !== 0 && p.rollable && state.grounded) {
+    const vx = state.vx, vz = state.vz;
+    state.vx = state.vz = 0;
+    if (standUp(phys, collider, state, p, dx, dz, ignore)) {
+      state.rollHeld = true;
+      quantizeState(state);
+      return;
+    }
+    state.vx = vx;
+    state.vz = vz;
+  }
 
   // Lying still for a moment (or landed still after a fall), it gets up by itself.
   if (state.grounded && Math.hypot(state.vx, state.vz) < ROLLING.stillSpeed) {

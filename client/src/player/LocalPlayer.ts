@@ -8,6 +8,7 @@ import {
   createPhysicsWorld,
   findTransformTarget,
   formFor,
+  TractorCollider,
   setColliderForm,
   stepMovement,
   FARM_MAP,
@@ -59,6 +60,8 @@ export class LocalPlayer {
   readonly props: PropColliders;
   /** Door leaves (open or closed as the server says), so prediction collides with them too. */
   readonly doors: DoorColliders;
+  /** The parked tractor (a solid box), or nothing while someone drives it. */
+  readonly tractor: TractorCollider;
   private readonly collider: RAPIER.Collider;
   /** Predicted state after the latest tick. */
   readonly state: MoveState;
@@ -81,9 +84,10 @@ export class LocalPlayer {
     this.phys = createPhysicsWorld(FARM_MAP);
     this.props = new PropColliders(this.phys, FARM_MAP.props);
     this.doors = new DoorColliders(this.phys, FARM_MAP.interactives.doors);
+    this.tractor = new TractorCollider(this.phys);
     this.state = copyMoveState(spawn, createMoveState());
     this.prev = copyMoveState(spawn, createMoveState());
-    this._form = formFor(FARM_MAP.props, spawn.prop, spawn.role);
+    this._form = formFor(FARM_MAP.props, spawn.prop, spawn.role, spawn.driving ?? false);
     this.spawnSeq = spawn.spawnSeq;
     this.collider = createFormCollider(this.phys, this._form, spawn.x, spawn.y, spawn.z);
   }
@@ -139,7 +143,7 @@ export class LocalPlayer {
     while (i < this.pending.length && this.pending[i]!.seq <= server.ack) i++;
     if (i > 0) this.pending = this.pending.slice(i);
 
-    const next = formFor(FARM_MAP.props, server.prop, server.role);
+    const next = formFor(FARM_MAP.props, server.prop, server.role, server.driving ?? false);
     const formChanged = next.key !== this._form.key;
     if (formChanged) {
       this._form = next;
@@ -171,6 +175,8 @@ export class LocalPlayer {
     this.state.winded = server.winded ?? false;
     this.state.pose = server.pose ?? 0;
     this.state.poseTicks = server.poseTicks ?? 0;
+    this.state.rollHeld = server.rollHeld ?? false;
+    this.state.steer = server.steer ?? 0;
     for (const p of this.pending) stepMovement(this.phys, this.collider, this.state, p.input, FIXED_DT, this._form.params);
 
     if (formChanged || teleported) {

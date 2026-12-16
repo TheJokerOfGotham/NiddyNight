@@ -24,6 +24,8 @@ export interface Combatant {
   status: string;
   /** Rescued survivors can't be hurt until this tick. */
   protectedUntil: number;
+  /** Driving the tractor: a hit knocks them off for BALANCE.tractor.knockOffDamage (the room ends the ride). */
+  driving?: boolean;
 }
 
 export type SwingResult =
@@ -87,11 +89,11 @@ export class CombatSystem {
     if (!best) return { ok: true, impact: this.worldImpact(eye, dir), victim: null, damage: 0, downed: false };
 
     const victim = players.get(best.id)!;
-    const damage = Math.min(victim.health, BALANCE.melee.damage);
+    const damage = Math.min(victim.health, victim.driving ? BALANCE.tractor.knockOffDamage : BALANCE.melee.damage);
     victim.health -= damage;
     const downed = victim.health <= 0;
-    // A downing blow doesn't push: the downed prop stays where it fell.
-    if (!downed) applyKnockback(body, best.body, BALANCE.melee.knockbackHorizontal, BALANCE.melee.knockbackVertical, BALANCE.melee.knockbackTilt);
+    // A downing blow doesn't push: the downed prop stays where it fell. A driver is pushed once off the tractor (by the room).
+    if (!downed && !victim.driving) applyKnockback(body, best.body, BALANCE.melee.knockbackHorizontal, BALANCE.melee.knockbackVertical, BALANCE.melee.knockbackTilt);
     return { ok: true, impact: best.point, victim: best.id, damage, downed };
   }
 

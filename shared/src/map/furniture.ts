@@ -162,6 +162,43 @@ export const tractor = (): MapShape[] => {
   ];
 };
 
+/**
+ * The drivable barn tractor (drawn as a moving object, not baked into the map): base at
+ * y = 0, nose toward -z, about 2.1 x 3.5 m. An open cab (roof on four posts) so the
+ * driver shows on the seat, big rear wheels under fenders, an exhaust stack and lamps.
+ */
+export const drivableTractor = (): MapShape[] => {
+  const wheel = (x: number, y: number, z: number, r: number, w: number) => [
+    cylinder(x, y, z, r, w, C.dark, { segments: 12, rot: [0, 0, Math.PI / 2] }),
+    cylinder(x + Math.sign(x) * 0.01, y, z, r * 0.5, w + 0.02, 0xa8862e, { segments: 8, rot: [0, 0, Math.PI / 2] }), // hub
+  ];
+  return [
+    box(0, 0.62, 0.05, 0.8, 0.32, 3.0, C.dark), // chassis
+    box(0, 1.02, -0.85, 0.86, 0.72, 1.7, C.tractor), // engine hood
+    box(0, 1.4, -0.85, 0.9, 0.06, 1.74, 0x6e2c1c), // hood top trim
+    box(0, 0.98, -1.72, 0.76, 0.6, 0.06, 0x2d2a28), // grille
+    box(-0.27, 1.12, -1.76, 0.14, 0.12, 0.04, C.lampWarm), // lamps
+    box(0.27, 1.12, -1.76, 0.14, 0.12, 0.04, C.lampWarm),
+    cylinder(0.3, 1.85, -1.25, 0.05, 1.0, C.dark, { segments: 6 }), // exhaust stack
+    box(0, 0.98, 0.45, 1.0, 0.16, 1.15, C.tractor), // cab floor
+    box(0, 1.08, 0.72, 0.5, 0.1, 0.46, 0x33302c), // seat
+    box(0, 1.4, 0.98, 0.5, 0.56, 0.08, 0x33302c), // seat back
+    box(0, 1.3, 0.15, 0.06, 0.5, 0.06, C.dark), // steering column
+    cylinder(0, 1.58, 0.2, 0.19, 0.04, C.dark, { segments: 10, rot: [-0.9, 0, 0] }), // steering wheel
+    box(-0.82, 1.55, 0.85, 0.42, 0.07, 1.35, C.tractor), // rear fenders
+    box(0.82, 1.55, 0.85, 0.42, 0.07, 1.35, C.tractor),
+    box(-0.55, 2.02, 0.1, 0.06, 1.95, 0.06, C.dark), // roof posts
+    box(0.55, 2.02, 0.1, 0.06, 1.95, 0.06, C.dark),
+    box(-0.55, 2.02, 1.3, 0.06, 1.95, 0.06, C.dark),
+    box(0.55, 2.02, 1.3, 0.06, 1.95, 0.06, C.dark),
+    box(0, 3.0, 0.7, 1.35, 0.08, 1.5, 0x6e2c1c), // roof
+    ...wheel(-0.85, 0.75, 0.85, 0.75, 0.38),
+    ...wheel(0.85, 0.75, 0.85, 0.75, 0.38),
+    ...wheel(-0.68, 0.45, -1.3, 0.45, 0.26),
+    ...wheel(0.68, 0.45, -1.3, 0.45, 0.26),
+  ];
+};
+
 export const fenceSegment = (len: number): MapShape[] => {
   const posts: MapShape[] = [];
   const n = Math.max(1, Math.round(len / 2.5));

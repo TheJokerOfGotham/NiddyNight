@@ -1,5 +1,5 @@
 import RAPIER from "@dimforge/rapier3d-compat";
-import { HUMAN_MOVE, HUNTER_MOVE, PLAYER_CENTER_HEIGHT, PLAYER_SHAPE, type MoveParams } from "../constants/movement.js";
+import { HUMAN_MOVE, HUNTER_MOVE, PLAYER_CENTER_HEIGHT, PLAYER_SHAPE, TRACTOR_MOVE, type MoveParams } from "../constants/movement.js";
 import type { Role } from "../types/player.js";
 import { NO_PROP, POSE, PROP_RULES } from "../constants/props.js";
 import type { PhysicsWorld } from "../physics/world.js";
@@ -73,9 +73,27 @@ export function formSpec(props: readonly PropInstance[], prop: number): FormSpec
 /** The hunter: a human body with chase tuning. */
 export const HUNTER_FORM: FormSpec = { ...HUMAN_FORM, key: "hunter", params: HUNTER_MOVE };
 
-/** A player's form from their networked role and prop. */
-export function formFor(props: readonly PropInstance[], prop: number, role: Role): FormSpec {
+/**
+ * A survivor driving the tractor: an upright cylinder about the tractor's middle (as wide
+ * as its body; the nose and tail overhang a little), eye at the driver's seat, chase camera.
+ * Still a human for every disguise rule (prop stays NO_PROP; `type` is null).
+ */
+export const TRACTOR_HALF_HEIGHT = 1.25;
+export const TRACTOR_FORM: FormSpec = {
+  key: "tractor",
+  prop: NO_PROP,
+  type: null,
+  params: TRACTOR_MOVE,
+  shape: { kind: "cylinder", radius: 1.2, halfHeight: TRACTOR_HALF_HEIGHT },
+  centerToEye: -(TRACTOR_HALF_HEIGHT + PLAYER_SHAPE.skin) + 2.3,
+  centerToBase: -(TRACTOR_HALF_HEIGHT + PLAYER_SHAPE.skin),
+  cameraDistance: 5.5,
+};
+
+/** A player's form from their networked role, prop and whether they are driving the tractor. */
+export function formFor(props: readonly PropInstance[], prop: number, role: Role, driving = false): FormSpec {
   if (prop !== NO_PROP) return formSpec(props, prop);
+  if (driving) return TRACTOR_FORM;
   return role === "hunter" ? HUNTER_FORM : HUMAN_FORM;
 }
 

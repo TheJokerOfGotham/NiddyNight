@@ -23,14 +23,14 @@ Everyone warms up in the lobby; when at least two players are ready, a round sta
   survivor (a disguise drops: they collapse in human form); holding **E** next to it **picks them up**, and the
   hunter **carries** them to any of **four prisons** and locks them in at its lock. A teammate can
   **rescue** them at that prison's lock. Landing on the hunter's head as a prop (**head-jump**)
-  stuns the hunter for 7 s and drops the survivor being carried (it never opens a prison). A
+  stuns the hunter for 6 s and drops the survivor being carried (it never opens a prison). A
   second capture is permanent.
 - **Survivors win** if at least one escapes. **The hunter wins** if every survivor is captured or
   out, or the 9-minute timer runs out first. A results screen follows, then the lobby.
 - **Abilities (Milestone 6):** the hunter has **Prop Scan** (Q) and **Ground Slam** (F);
   disguised survivors can drop a **Decoy** (Q) and **Burst** (F). Five doors open and close, three
-  switches darken parts of the farm, and survivors can rig a bell, the barn tractor or a crate
-  stack as distractions. Thunder rolls, lights
+  switches darken parts of the farm, and survivors can rig a bell or a crate
+  stack as distractions (and drive the barn tractor once a round; see Tractor). Thunder rolls, lights
   flicker, generators hum. The design and its reasoning: [docs/milestone-6-plan.md](docs/milestone-6-plan.md).
 - **Milestone 7:** per-client filtered network state (a client only receives what its player may
   know), surface detail and weathering, height fog, sky, rain, Low / Medium / High graphics,
@@ -105,7 +105,7 @@ LAN can open `http://<your-LAN-IP>:5173` and connect automatically.
 | Mouse | Look |
 | Space | Jump (hold to re-jump on landing). As a prop: about 2 m, high enough to land on the hunter's head (head-jump), tipping as it takes off and lands |
 | Shift | Sprint (humans and the hunter; props can't sprint) |
-| C | **Rollable prop** (barrel, drum, tyre, keg, bucket, cans, log stump, propane tank) moving at least 60% of walk speed: tip onto its side and roll. While lying: W/S push, A/D or mouse steer, Space stands up (or hops while rolling fast) |
+| C | **Rollable prop** (barrel, drum, tyre, keg, bucket, cans, log stump, propane tank) moving at least 60% of walk speed: press to tip onto its side and roll; **press again to stand back up**. A press held before you move off tips it as soon as you're fast enough; holding C never toggles twice. While lying: W/S push, A/D or mouse steer, Space stands up (or hops while rolling fast) |
 | Enter | Lineup: go to the farm (after picking a role). Farm warm-up: ready / not ready |
 | 1 · 2 | Lineup: pick **Survivor** · **Hunter** |
 | T | Mute / unmute your microphone (also the **Mic** buttons on the lobby panel and voice widget) |
@@ -624,18 +624,46 @@ encloses the parts at rest.
 ### Head-jump
 
 - A **disguised survivor landing on the hunter's head** (the prop's base passing down through the
-  hunter's crown at ≥ 1 m/s with enough horizontal overlap) **stuns the hunter for exactly 7 s**
-  (420 ticks): no moving, jumping, sprinting, swinging, abilities or interacting, and any channel
+  top 30 cm of the hunter, head and shoulders, at ≥ 0.5 m/s, within the hunter's radius plus
+  1.2× the prop's radius horizontally) **stuns the hunter for exactly 6 s** (360 ticks): no moving, jumping, sprinting, swinging, abilities or interacting, and any channel
   in progress is cancelled. If the hunter is **carrying** a survivor, they are dropped and freed
   (see Breaking free). It **never frees anyone from a prison**; only a rescue at the lock does.
   The jumper bounces off.
-- **Limits:** one trigger per landing; the hunter is immune for 15 s after a stun ends (no
-  stun-lock); each survivor can do it once every 40 s. With the hunter immune or already
+- **Limits:** one trigger per landing; the hunter has a 3 s grace after a stun ends (no
+  instant re-stun: at most one stun per 9 s); each survivor can do it once every 30 s. With the hunter in the grace or already
   stunned, it's only a **bonk** (a sound, nothing else).
 - **Feedback:** everyone hears the impact at the hunter's head and sees stars; the hunter gets a
   "Stunned" HUD with a countdown; a dropped survivor is announced in the feed.
 - Movement masking lives in the shared `stepMovement` (`MoveState.stun`), so the hunter's own
   prediction freezes with the server and shows no corrections.
+
+### Tractor
+
+- The **barn tractor is drivable**. A survivor in normal form presses **E** next to it to get on;
+  **each survivor gets one ride per round**. Getting off (E again), running out of **fuel (20 s)**
+  or being hit ends the ride for good. The tractor stays wherever it was left, so a teammate who
+  hasn't had their ride can take it from there. Every round it starts back in the barn.
+- **Warm-up:** in the lobby (on the farm, before a match) anyone can drive it, as often as they
+  like (same 20 s of fuel per ride). Warm-up rides don't count toward the round's one ride, and
+  the match start puts it back in the barn.
+- **Driving:** car controls, independent of the camera: **W** throttle, **S** brakes and then
+  reverses (up to 4.5 m/s), **A/D** steer the front wheels (left stick on a controller). Top speed
+  is **11.5 m/s**, far above the hunter's sprint (6.4 m/s); about 1 s gets it to ~5 m/s. Steering
+  is a bicycle model (turn radius = 2.4 m wheelbase / tan(steer)): it turns only while rolling,
+  along smooth arcs, with less steering lock at speed; the wheels turn in and straighten at a
+  limited rate, and reversing swings the nose the other way. Let go and it coasts to a stop.
+  The third-person camera swings back behind the tractor whenever you stop turning the view.
+- **One hunter hit knocks the driver off** for **45 damage**, thrown clear. A hit that takes them
+  to zero downs them as usual. The engine is loud, heard across much of the farm.
+- While driving: no disguising, no abilities, no channels (repairs, gates, rescues). The driver
+  counts as a human survivor, so the hunter sees them, can hit them, and they can't head-jump.
+- **How it works:** the driver's body *becomes* the tractor (`TRACTOR_FORM`: a cylinder of radius
+  1.2 m, and `TRACTOR_MOVE` with car steering in the shared `stepMovement`; the steering angle is `MoveState.steer`), so the driver's
+  own prediction matches the server exactly. Parked, it is a solid box (`TractorCollider`) in the
+  server's and every client's physics world. The pose and driver are in the room state
+  (`tractorX/Y/Z/Heading`, `tractorDriver`); `driving` is a body flag; `tractorUsed` and
+  `tractorFuel` are team fields. Rules: `server/src/systems/TractorSystem.ts`; view:
+  `client/src/world/TractorView.ts` (mesh plus the driver seated at the wheel).
 
 ### Escape
 
@@ -746,9 +774,9 @@ Defined in `shared/src/map/farm/interactives.ts`; server-authoritative (`Interac
   - Lights also flicker briefly on events: an objective done (nearby group), the gate opening
     (all), a capture (barn), a slam (within 12 m). Flicker is a deterministic function of the
     server tick, so everyone sees the same flicker.
-- **Distractions (survivors only):** the farm bell in the yard (heard everywhere), the barn tractor
-  (engine and smoke for 6 s; heard within 35 m), a crate stack in the silo yard (topples with a
-  crash, resets after 30 s; heard within 28 m).
+- **Distractions (survivors only):** the farm bell in the yard (heard everywhere) and a crate
+  stack in the silo yard (topples with a crash, resets after 30 s; heard within 28 m). (The barn
+  tractor used to be one; it is now drivable, see Tractor.)
   - Press E to rig it; it goes off **3 s later**, so the survivor is gone by then, and nothing
     says who rigged it.
   - Limits: 45 s per device, 20 s per survivor, 4 uses per device per round.
@@ -785,7 +813,7 @@ when "guarded") is gone. Survivors answer a camping hunter differently now:
 - **Ability and environment sounds:** sonar ping (scan), wind-up groan and thump plus a dust ring,
   shockwave ring and camera shake within 10 m (slam), puff and whoosh (burst), a soft thunk heard
   only by the owner (decoy), creak and thud (doors), click (switches), the bell's strikes, the
-  tractor's chug and smoke, the crates' crash.
+  crates' crash, the driven tractor's diesel chug.
 - **Pooling:** particles are pooled (10 bursts); the scan sphere, danger ring and shockwave are
   one reusable mesh each; nothing is allocated per frame.
 - **Rain (M7):** light rain everywhere, heavier in bursts. It is derived from the server tick,
@@ -1080,7 +1108,8 @@ needs real rendering or input.
 
 | Command | Needs | Layer | What it checks |
 |---|---|---|---|
-| `npm test` | nothing | unit | Runs the twelve offline suites below (including `test:clock`, `test:prop-physics`, `test:prop-variety` and `test:social`) |
+| `npm test` | nothing | unit | Runs the offline suites below (including `test:clock`, `test:prop-physics`, `test:prop-variety`, `test:social`, `test:gamepad` and `test:tractor`) |
+| `npm run test:tractor` | nothing | unit | Tractor driving in the shared step (no turning on the spot, top speed above the hunter's sprint and capped, gradual acceleration, smooth steering arcs, S brakes then reverses, reverse steering, coasting, no jump or tilt), the C roll toggle (press tips, hold doesn't re-toggle, press again stands up), and the server ride rules on the real farm (refusals, mount, fuel, once per round, parked where left, a teammate takes over, one hit = 45 damage and off, drop-out, reset, solid when parked) |
 | `npm run test:social` | nothing | unit | Voice permission matrix (lobby / round / Global Voice, spectators), signal validation (sizes, kinds, spoofed sender dropped), the server's `VoiceSystem` (lists only on change, team split, global both ways, drop / reconnect / leave, results), dread levels at several distances (monotonic, one level at a time, whole range), smoothing (rise / fall times, no abrupt change, frame-rate independent, settles at zero), vignette bounds, heartbeat and music at 0 / ½ / 1 and back to normal |
 | `npm run test:prop-physics` | nothing | unit | Prop speeds; jumps for every prop type; landing topples (drum, milk can) vs. stable props (tyre, crate); knockback never topples; rolling (drum, tyre, bucket): lying collider, no-slip spin, speed cap, coasting, stopping, steering, hop, standing up, slopes, walls; determinism and replay; disguise health, breaking, lockout, human health kept, regeneration |
 | `npm run test:prop-variety` | nothing | unit | The prop-variety catalogue (every spec prop exists, parts and motions, materials, sounds, water / birds / doors / seat, hit and bump topples, rollables, parts within bounds); every new prop walks, jumps, lands upright, is stopped by a wall, and can be taken on and reverted on the farm; size agility; wheelbarrow coasting; round bale rolling; drum momentum vs. a default rollable; tyre steering lost at speed; a ladder toppling into a wall (a crate doesn't); knockOver; rockers rocking and settling; server PropActions on the farm: cupboard doors on originals and copies (cooldown, nearest wins, reset on form change), birds on E / strike / knock-over with cooldown |
@@ -1096,6 +1125,7 @@ needs real rendering or input.
 | `npm run test:net` | server | integration | Room codes, 6-player cap, input validation, rate limiting, leaving and abrupt disconnects |
 | `npm run test:net-props` | server | integration | Prop transformation over the real protocol with 6 clients: simultaneous requests, repeated clicks, invalid/occupied/obstructed targets, state and ownership identical on every client, the copy appears beside the original at the same server-chosen spot on every client and the original never moves, copy movement sync and walls, return to normal, consented leave, drop + automatic reconnection, drop without return. Also starts its own server with 100 ms simulated latency: movement **and tipping** stay identical to the server's |
 | `npm run test:net-match` | nothing (starts its own server) | integration | A whole match with 6 clients: 3 ready can't start, all ready → countdown → head start (hunter held) → active, exactly one hunter and identical roles on every client, role spawns, the hunter can't transform, survivors can't attack, the hunter crosses the farm, a hit's damage/knockback/events reach the right clients, spammed swings vs. cooldown, an ordinary prop hit reveals nothing, out of range, downing for everyone, survivor and hunter disconnects, back to the lobby and a new round |
+| `npm run test:net-tractor` | a server with `TEST_HOOKS=1` (`SERVER_URL`) | integration | The tractor with real clients: warm-up rides in the lobby (unlimited), then in a round get on with E, drive out of the barn with zero prediction corrections, teammates see the driver, get off, can't get back on, a teammate takes it from where it was left, one hunter hit = 45 damage and off, the event reaches everyone |
 | `npm run test:net-round` | nothing (starts its own servers) | integration | Full rounds with real clients and short test timings: a 6-player round from lobby to results (head start, closed-gate escape refused, interrupted and contested objectives, gate opening, down → capture → reconnect in the cage → rescue → protection, four escapes, a permanent second capture, survivors' win, identical results everywhere, full reset to the lobby); disconnects in countdown, head start (hunter), active (while working, downed, captured; the last survivor) and results; reconnection while downed and captured; the core flow with 80 ms latency and 5% lost inputs; hunter wins by capturing everyone and by time running out. Milestone 8: five of seven machines, skill checks over the wire (miss, mashing, co-workers; check messages only to their survivor), prisons, the head-jump with real clients, and seeded layouts identical on every client |
 | `npm run test:net-chaos` | nothing (starts its own servers) | integration | Milestone 6 with six real clients: scan (result only to the hunter with just `{count, quadrants}`, personal warnings, cooldown), slam (the hunter's client predicts the lock, knockback and damage seen by all, range), burst (prediction agreement), decoys (synced as type + pose with no owner field, a hit is the same broadcast as any hit, no `hurt` to anyone, refusals to the requester only), doors (sync, blocked movement predicted without corrections, anti-trap), lights, the bell (rigger told, everyone gets the firing), capture, then a hunter waiting at the prison (Milestone 8: no alerts, no meter) and the rescue, thunder (same events for all), reconnects mid-burst and with a decoy out, the owner leaving removes their decoy, **leak checks** over every message each client received, the round ending with effects in flight; then everything again with 80 ms latency and 5% input loss |
 | `npm run test:explore` | server | integration | 6 networked bots exploring different areas at the same time (props are solid obstacles); floor checkpoints verified against the server |
@@ -1273,7 +1303,8 @@ Lobby, voice chat and hunter proximity:
 Gameplay and content expansion (Milestone 8):
 
 - **Balance is untested with people.** Five of seven machines, the skill-check numbers, the
-  7 s stun, the 15 s immunity and the 40 s cooldown are all guesses in `balance.ts`.
+  6 s stun, the 3 s grace and the 30 s cooldown are all guesses in `balance.ts`, and so is
+  everything about the tractor (`BALANCE.tractor`).
 - **The head-jump uses the hunter's current server position**, not lag-compensated; a jumper with
   high latency must aim a little ahead of a running hunter.
 - **Props jump 2–2.2 m**, so they can now reach some furniture tops and fence rails they couldn't

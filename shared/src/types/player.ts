@@ -98,6 +98,10 @@ export interface MoveState {
    */
   pose: number;
   poseTicks: number;
+  /** C (Roll) was held on the previous step: a roll starts / ends only on a fresh press. */
+  rollHeld: boolean;
+  /** Driving: front-wheel steering angle (rad, + = left), eased toward the A/D input. */
+  steer: number;
 }
 
 /** Coarse public status of a player (never "downed": that could tell a decoy from a survivor). */
@@ -149,6 +153,8 @@ export interface NetBody extends MoveState {
   flags: number;
   /** Down or being carried: the body collapses for everyone who can see it (always in human form). */
   downed?: boolean;
+  /** Driving the tractor: the body moves as the tractor (form TRACTOR_FORM), drawn with its driver. */
+  driving?: boolean;
 }
 
 /** Round details only the player and their team receive (state.teams, keyed by session id). */
@@ -170,6 +176,10 @@ export interface NetTeam {
   propHealth: number;
   /** Hunter: carrying a survivor right now. */
   carrying?: boolean;
+  /** Survivor: already had their tractor ride this round. */
+  tractorUsed?: boolean;
+  /** Survivor driving the tractor: fuel left (ticks). */
+  tractorFuel?: number;
 }
 
 /**
@@ -262,6 +272,12 @@ export interface NetRoomState {
   layoutSeed: number;
   /** Global Voice: everyone hears everyone during a round (otherwise teammates only). */
   voiceGlobal: boolean;
+  /** The barn tractor: base point and heading (parked, or where the server has it while driven); driver ("" = parked). */
+  tractorX?: number;
+  tractorY?: number;
+  tractorZ?: number;
+  tractorHeading?: number;
+  tractorDriver?: string;
   /** Milestone 8: how many captives each prison holds (public: the cages are in plain sight). */
   prisons: { at(i: number): NetPrison | undefined; forEach(cb: (p: NetPrison, i: number) => void): void; readonly length: number };
   objectives: {
@@ -288,7 +304,7 @@ export interface NetPrison {
 }
 
 export function createMoveState(x = 0, y = 0, z = 0): MoveState {
-  return { x, y, z, vx: 0, vy: 0, vz: 0, grounded: false, heading: 0, tiltX: 0, tiltZ: 0, tiltVX: 0, tiltVZ: 0, skillCd: 0, skillTicks: 0, stun: 0, stamina: STAMINA.full, winded: false, pose: 0, poseTicks: 0 };
+  return { x, y, z, vx: 0, vy: 0, vz: 0, grounded: false, heading: 0, tiltX: 0, tiltZ: 0, tiltVX: 0, tiltVZ: 0, skillCd: 0, skillTicks: 0, stun: 0, stamina: STAMINA.full, winded: false, pose: 0, poseTicks: 0, rollHeld: false, steer: 0 };
 }
 
 export function copyMoveState(from: MoveState, to: MoveState): MoveState {
@@ -311,5 +327,7 @@ export function copyMoveState(from: MoveState, to: MoveState): MoveState {
   to.winded = from.winded;
   to.pose = from.pose;
   to.poseTicks = from.poseTicks;
+  to.rollHeld = from.rollHeld;
+  to.steer = from.steer;
   return to;
 }

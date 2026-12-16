@@ -58,6 +58,11 @@ export class PlayerRecord implements MoveState {
   sprinting = false;
   ack = 0;
   prop: number = NO_PROP;
+  /** Driving the tractor (body field). */
+  driving = false;
+  /** Had their tractor ride this round (team field), and fuel left while driving. */
+  tractorUsed = false;
+  tractorFuel = 0;
   heading = 0;
   tiltX = 0;
   tiltZ = 0;
@@ -70,6 +75,8 @@ export class PlayerRecord implements MoveState {
   winded = false;
   pose = 0;
   poseTicks = 0;
+  rollHeld = false;
+  steer = 0;
   scanTick = 0;
   /** Disguised: the copy's prop flags (PROP_FLAG; mirrored from PropActions). */
   flags = 0;

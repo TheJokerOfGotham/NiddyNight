@@ -9,7 +9,7 @@
 import type { Room } from "@colyseus/sdk";
 import type RAPIER from "@dimforge/rapier3d-compat";
 import {
-  Button, ClientMessage, FARM_MAP, FIXED_DT, HUMAN_FORM, NO_PROP, PLAYER_CENTER_HEIGHT, PropColliders, DoorColliders, ServerMessage,
+  Button, ClientMessage, FARM_MAP, FIXED_DT, HUMAN_FORM, NO_PROP, PLAYER_CENTER_HEIGHT, PropColliders, DoorColliders, ServerMessage, TRACTOR, TractorCollider,
   allowedButtons, insideRect, createFormCollider, createMoveState, createPhysicsWorld, findTransformTarget, formFor, propType, setColliderForm, stepMovement, viewOrigin,
   type AttackMessage, type FormSpec, type HurtMessage, type InputFrame, type MoveState, type NetRoomState, type NoticeMessage, type PhysicsWorld,
   type Role, type RoundEventMessage, type SurvivorStatus, type ScanResultMessage, type SkillCheckMessage, type VoiceSignalIn,
@@ -28,11 +28,11 @@ export type Seen = {
   name: string; colorIndex: number; connected: boolean; role: Role; alive: boolean; ready: boolean; spawnSeq: number; publicStatus: string; hunts: number; pick: string; mic: string;
   hasBody: boolean; hasTeam: boolean;
   x: number; y: number; z: number; vx: number; vy: number; vz: number; grounded: boolean; heading: number; tiltX: number; tiltZ: number; tiltVX: number; tiltVZ: number;
-  skillCd: number; skillTicks: number; stun: number; pose: number; poseTicks: number; yaw: number; pitch: number; sprinting: boolean; ack: number; prop: number; scanTick: number; flags: number; downed: boolean;
-  health: number; status: string; captures: number; action: string; actionProgress: number; protectedUntil: number; abilityReadyTick: number; decoysLeft: number; propHealth: number; carrying: boolean;
+  skillCd: number; skillTicks: number; stun: number; pose: number; poseTicks: number; yaw: number; pitch: number; sprinting: boolean; ack: number; prop: number; scanTick: number; flags: number; downed: boolean; rollHeld: boolean; steer: number; driving: boolean;
+  health: number; status: string; captures: number; action: string; actionProgress: number; protectedUntil: number; abilityReadyTick: number; decoysLeft: number; propHealth: number; carrying: boolean; tractorUsed: boolean; tractorFuel: number;
 };
-const BODY_KEYS = ["x", "y", "z", "vx", "vy", "vz", "grounded", "heading", "tiltX", "tiltZ", "tiltVX", "tiltVZ", "skillCd", "skillTicks", "stun", "pose", "poseTicks", "yaw", "pitch", "sprinting", "ack", "prop", "scanTick", "flags", "downed"] as const;
-const TEAM_KEYS = ["health", "status", "captures", "action", "actionProgress", "protectedUntil", "abilityReadyTick", "decoysLeft", "propHealth", "carrying"] as const;
+const BODY_KEYS = ["x", "y", "z", "vx", "vy", "vz", "grounded", "heading", "tiltX", "tiltZ", "tiltVX", "tiltVZ", "skillCd", "skillTicks", "stun", "pose", "poseTicks", "yaw", "pitch", "sprinting", "ack", "prop", "scanTick", "flags", "downed", "rollHeld", "steer", "driving"] as const;
+const TEAM_KEYS = ["health", "status", "captures", "action", "actionProgress", "protectedUntil", "abilityReadyTick", "decoysLeft", "propHealth", "carrying", "tractorUsed", "tractorFuel"] as const;
 const PUBLIC_KEYS = ["name", "colorIndex", "connected", "role", "alive", "ready", "spawnSeq", "publicStatus", "hunts", "pick", "mic", "lineup"] as const;
 
 /** What a client (room) receives about a player: public facts, plus body / team details when it receives them. */
@@ -59,6 +59,7 @@ export class NetBot {
   readonly phys: PhysicsWorld = createPhysicsWorld(FARM_MAP);
   readonly props = new PropColliders(this.phys, FARM_MAP.props);
   readonly doors = new DoorColliders(this.phys, FARM_MAP.interactives.doors);
+  readonly tractor = new TractorCollider(this.phys);
   /** Every message this client received, by type (leak checks). */
   readonly received: Array<{ type: string; msg: unknown }> = [];
   readonly scans: ScanResultMessage[] = [];
@@ -127,7 +128,7 @@ export class NetBot {
     while (!this.room.state.players?.get(this.room.sessionId)) await sleep(20);
     const s = this.server;
     this.state = createMoveState(s.x, s.y, s.z);
-    this.form = formFor(FARM_MAP.props, s.prop, s.role);
+    this.form = formFor(FARM_MAP.props, s.prop, s.role, !!s.driving);
     this.spawnSeq = s.spawnSeq;
     this.collider = createFormCollider(this.phys, this.form, s.x, s.y, s.z);
     this.syncProps();
@@ -149,6 +150,8 @@ export class NetBot {
     this.props.refresh();
     this.room.state.doors?.forEach((d, i) => this.doors.set(i, d.open));
     this.doors.refresh();
+    const st = this.room.state;
+    this.tractor.set(st.tractorDriver ? null : { x: st.tractorX ?? TRACTOR.home.x, y: st.tractorY ?? TRACTOR.home.y, z: st.tractorZ ?? TRACTOR.home.z, heading: st.tractorHeading ?? TRACTOR.home.heading });
   }
 
   /** Same algorithm as client/src/player/LocalPlayer.reconcile(). */
@@ -158,7 +161,7 @@ export class NetBot {
     if (s.ack <= this.lastAck) return;
     this.lastAck = s.ack;
     this.pending = this.pending.filter((p) => p.seq > s.ack);
-    const next = formFor(FARM_MAP.props, s.prop, s.role);
+    const next = formFor(FARM_MAP.props, s.prop, s.role, !!s.driving);
     const formChanged = next.key !== this.form.key || s.spawnSeq !== this.spawnSeq;
     this.spawnSeq = s.spawnSeq;
     if (next.key !== this.form.key) {
@@ -166,7 +169,7 @@ export class NetBot {
       setColliderForm(this.collider, this.form);
     }
     const before = { x: this.state.x, y: this.state.y, z: this.state.z, tiltX: this.state.tiltX, tiltZ: this.state.tiltZ };
-    Object.assign(this.state, { x: s.x, y: s.y, z: s.z, vx: s.vx, vy: s.vy, vz: s.vz, grounded: s.grounded, heading: s.heading, tiltX: s.tiltX, tiltZ: s.tiltZ, tiltVX: s.tiltVX, tiltVZ: s.tiltVZ, skillCd: s.skillCd, skillTicks: s.skillTicks, stun: s.stun ?? 0, pose: s.pose ?? 0, poseTicks: s.poseTicks ?? 0 });
+    Object.assign(this.state, { x: s.x, y: s.y, z: s.z, vx: s.vx, vy: s.vy, vz: s.vz, grounded: s.grounded, heading: s.heading, tiltX: s.tiltX, tiltZ: s.tiltZ, tiltVX: s.tiltVX, tiltVZ: s.tiltVZ, skillCd: s.skillCd, skillTicks: s.skillTicks, stun: s.stun ?? 0, pose: s.pose ?? 0, poseTicks: s.poseTicks ?? 0, rollHeld: s.rollHeld ?? false, steer: s.steer ?? 0 });
     for (const p of this.pending) stepMovement(this.phys, this.collider, this.state, { buttons: p.buttons, yaw: p.yaw, pitch: p.pitch }, FIXED_DT, this.form.params);
     if (formChanged) return; // moving into/out of a prop (or a server teleport) is not a misprediction
     this.maxTiltError = Math.max(this.maxTiltError, Math.abs(before.tiltX - this.state.tiltX), Math.abs(before.tiltZ - this.state.tiltZ));
@@ -262,7 +265,7 @@ export class NetBot {
   aimAtPlayer(id: string): { yaw: number; pitch: number } {
     const mine = this.seen(id);
     const p = mine?.hasBody ? mine : NetBot.registry.get(id)!.server;
-    const f = formFor(FARM_MAP.props, p.prop, p.role);
+    const f = formFor(FARM_MAP.props, p.prop, p.role, !!p.driving);
     const h = f.type ? f.type.collision.height : 1.8;
     const e = this.eye();
     const dx = p.x - e.x, dy = p.y + f.centerToBase + h / 2 - e.y, dz = p.z - e.z;

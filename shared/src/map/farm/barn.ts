@@ -1,5 +1,5 @@
 import { block, box, door, gableRoof, place, prism, slab, stairs, wall, windowAt } from "../builders.js";
-import { C, crate, hayBale, shelf, table, tractor } from "../furniture.js";
+import { C, crate, hayBale, shelf, table } from "../furniture.js";
 import type { MapLight, MapShape } from "../types.js";
 import { BARN } from "./layout.js";
 import { bracedPanel, cornerTrim, foundation, streak, windowFrame, type WallRef } from "../details.js";
@@ -64,7 +64,7 @@ export function buildBarn(): { shapes: MapShape[]; lights: MapLight[] } {
   out.push(...place(hayBale(), 24.8, ly, -7, Math.PI / 2));
 
   // Machinery and storage.
-  out.push(...place(tractor(), 15.5, 0, -8.5, 0.35));
+  // (The barn tractor is drivable: drawn and simulated as a movable object, see physics/tractor.ts.)
   out.push(...place(table(2.0, 0.8, 0.9), 24.9, 0, -8.0, Math.PI / 2)); // workbench under the loft
   out.push(...place(shelf(3), a.minX + e + 0.05, 0, -12.5, Math.PI / 2));
   out.push(...place(crate(1.1), 8.0, 0, -14.4, 0.1), ...place(crate(0.8), 8.0, 1.1, -14.4, 0.5));

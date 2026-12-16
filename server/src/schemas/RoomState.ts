@@ -45,6 +45,11 @@ export const BodyState = schema(
     winded: t.boolean().default(false),
     /** Down or carried: everyone who sees the body sees it collapse (the player list still only says "in play"). */
     downed: t.boolean().default(false),
+    /** C (Roll) held on the last step (a roll starts / ends on a fresh press; predicted). */
+    rollHeld: t.boolean().default(false),
+    steer: t.float32().default(0),
+    /** Driving the tractor: the body is the tractor (TRACTOR_FORM). */
+    driving: t.boolean().default(false),
     /** Prop body pose (0 upright, 1 falling over, 2 lying / rolling, 3 getting up) and ticks in it (predicted). */
     pose: t.uint8().default(0),
     poseTicks: t.uint16().default(0),
@@ -76,6 +81,10 @@ export const TeamState = schema(
     propHealth: t.uint8().default(0),
     /** Hunter: carrying a survivor right now. */
     carrying: t.boolean().default(false),
+    /** Survivor: already had their tractor ride this round. */
+    tractorUsed: t.boolean().default(false),
+    /** Survivor driving: fuel left (ticks). */
+    tractorFuel: t.uint16().default(0),
   },
   "TeamState",
 );
@@ -209,6 +218,12 @@ export const NiddyRoomState = schema(
     lights: t.array(LightState),
     devices: t.array(DeviceState),
     prisons: t.array(PrisonState),
+    /** The barn tractor: where it is parked (or, while driven, where it is) and who drives it ("" = parked). */
+    tractorX: t.float32().default(0),
+    tractorY: t.float32().default(0),
+    tractorZ: t.float32().default(0),
+    tractorHeading: t.float32().default(0),
+    tractorDriver: t.string().default(""),
   },
   "NiddyRoomState",
 );

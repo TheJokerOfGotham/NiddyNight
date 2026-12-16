@@ -54,6 +54,22 @@ export interface MoveParams {
   skill: SkillParams | null;
   /** Sprinting uses stamina (human survivors). Absent / false: unlimited (the hunter; props can't sprint). */
   stamina?: boolean;
+  /** A vehicle (the tractor): driven, not walked (see stepVehicle). */
+  vehicle?: VehicleParams;
+}
+
+/** Driving (see stepVehicle): car controls, bicycle-model steering (BALANCE.tractor). */
+export interface VehicleParams {
+  maxSpeed: number;
+  accel: number;
+  reverseSpeed: number;
+  brake: number;
+  coast: number;
+  wheelbase: number;
+  maxSteer: number;
+  minSteer: number;
+  steerRate: number;
+  steerReturn: number;
 }
 
 /**
@@ -180,6 +196,29 @@ export const HUNTER_MOVE: MoveParams = {
   sprintSpeed: BALANCE.hunter.sprintSpeed,
   skill: SLAM_SKILL,
   stamina: false,
+};
+
+/** The tractor (see BALANCE.tractor): no jumping, sprinting, tipping or skills. */
+export const TRACTOR_MOVE: MoveParams = {
+  ...HUMAN_MOVE,
+  walkSpeed: BALANCE.tractor.maxSpeed,
+  sprintSpeed: BALANCE.tractor.maxSpeed,
+  jumpSpeed: 0,
+  minSlopeSlideDeg: 89,
+  slopeKeepsSpeed: true,
+  stamina: false,
+  vehicle: {
+    maxSpeed: BALANCE.tractor.maxSpeed,
+    accel: BALANCE.tractor.accel,
+    reverseSpeed: BALANCE.tractor.reverseSpeed,
+    brake: BALANCE.tractor.brake,
+    coast: BALANCE.tractor.coast,
+    wheelbase: BALANCE.tractor.wheelbase,
+    maxSteer: BALANCE.tractor.maxSteer,
+    minSteer: BALANCE.tractor.minSteer,
+    steerRate: BALANCE.tractor.steerRate,
+    steerReturn: BALANCE.tractor.steerReturn,
+  },
 };
 
 /** Player capsule dimensions (Rapier capsules are defined by half-height + radius). */

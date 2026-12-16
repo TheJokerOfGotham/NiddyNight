@@ -6,45 +6,53 @@ import * as THREE from "three";
  * the hips, shoulders, elbows and knees, posed every frame from the
  * character's movement and state. Parts are baked into one skinned mesh per character (one draw call).
  *
- *  - Survivor: work clothes in the player's colour (jacket), dark trousers,
- *    boots, a cap; lean, average height.
- *  - Hunter: a little taller (not cartoonishly), long dark coat, wide-brimmed
- *    hat over a gaunt pale face with two dim ember eyes, a heavy club.
+ *  - Survivor: a work jacket in the player's colour (collar, zip, pockets, belt), a
+ *    knit cap, aviator-style goggles over the eyes, a small backpack, gloves, dark
+ *    trousers and soled boots.
+ *  - Hunter: a little taller, a long dark coat with a raised collar, buttons and belt,
+ *    a wide-brimmed hat with a band, a cloth wrapped over a gaunt pale face with two dim
+ *    ember eyes, leather gloves and a heavy iron-banded club.
  *
- * States: idle (breathing), walk, sprint (bigger stride, lean), air, swing
- * (club), slam (two-handed overhead strike), scan (hand raised, head turns),
- * flinch (hit reaction), slumped (caged). The feet are at the rig's origin.
+ * Orientation: the character faces local -z (the rig is turned by the player's yaw, and
+ * forward for a yaw is -z). With three.js X rotations that means:
+ *  - a hanging limb (thigh, upper arm) swings FORWARD with a positive angle;
+ *  - a knee bends (shin goes back) with a negative angle; an elbow bends (forearm comes
+ *    forward) with a positive angle;
+ *  - an upright part (chest, head) leans FORWARD with a negative angle.
+ *
+ * States: idle (breathing), walk, sprint (bigger stride, forward lean, wobble), air,
+ * swing (club), slam (two-handed overhead strike), scan (arm raised, head turns), flinch
+ * (hit reaction), slumped (sitting caged), seated (bench), downed (collapse). The feet
+ * are at the rig's origin.
  */
 export type RigAction = "swing" | "slam" | "scan" | "flinch";
 
-const box = (w: number, h: number, d: number, y = 0) => new THREE.BoxGeometry(w, h, d).translate(0, y, 0);
-const GEO = {
-  // survivor
-  torso: box(0.4, 0.52, 0.22, 0.26),
-  head: box(0.22, 0.24, 0.22, 0.12),
-  cap: box(0.24, 0.07, 0.3, 0.27).translate(0, 0, -0.03),
-  upperArm: box(0.11, 0.3, 0.11, -0.15),
-  foreArm: box(0.1, 0.28, 0.1, -0.14),
-  thigh: box(0.15, 0.4, 0.15, -0.2),
-  shin: box(0.13, 0.4, 0.13, -0.2),
-  boot: box(0.14, 0.08, 0.24, -0.04).translate(0, 0, -0.04),
-  // hunter
-  coat: box(0.5, 0.62, 0.28, 0.31),
-  coatSkirt: box(0.52, 0.55, 0.3, -0.27),
-  hatBrim: box(0.52, 0.03, 0.52, 0.26),
-  hatCrown: box(0.26, 0.17, 0.26, 0.36),
-  eye: box(0.05, 0.025, 0.02, 0),
-  club: box(0.07, 0.78, 0.07, -0.39),
-  clubHead: box(0.13, 0.22, 0.13, -0.78),
-};
-const SKIN = new THREE.MeshLambertMaterial({ color: 0xb08a6e, flatShading: true });
-const PALE = new THREE.MeshLambertMaterial({ color: 0x8f8a80, flatShading: true });
-const TROUSERS = new THREE.MeshLambertMaterial({ color: 0x2b2a33, flatShading: true });
-const BOOTS = new THREE.MeshLambertMaterial({ color: 0x241c16, flatShading: true });
-const COAT = new THREE.MeshLambertMaterial({ color: 0x241a17, flatShading: true });
-const HAT = new THREE.MeshLambertMaterial({ color: 0x1b1614, flatShading: true });
-const WOOD = new THREE.MeshLambertMaterial({ color: 0x4a3524, flatShading: true });
+const box = (w: number, h: number, d: number, x = 0, y = 0, z = 0) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
+const lambert = (color: number) => new THREE.MeshLambertMaterial({ color, flatShading: true });
+
+const SKIN = lambert(0xb08a6e);
+const PALE = lambert(0x8f8a80);
+const TROUSERS = lambert(0x2b2a33);
+const KNEE = lambert(0x24232b);
+const BOOTS = lambert(0x241c16);
+const SOLE = lambert(0x4a3e33);
+const GLOVE = lambert(0x2c2622);
+const LEATHER = lambert(0x3a2a1e);
+const BRASS = lambert(0x8a7340);
+const ZIP = lambert(0x9aa0a8);
+const STRAP = lambert(0x1c1a1a);
+const FRAME = lambert(0x3c3f44);
+const PACK = lambert(0x3d3a2b);
+const COAT = lambert(0x241a17);
+const COAT_DARK = lambert(0x1a1210);
+const HAT = lambert(0x1b1614);
+const HAT_BAND = lambert(0x4a1612);
+const WRAP = lambert(0x1e1918);
+const WOOD = lambert(0x4a3524);
+const IRON = lambert(0x55575c);
+/** Unlit parts (kept out of the baked mesh so they glow faintly in the dark). */
 const EMBER = new THREE.MeshBasicMaterial({ color: 0xff5a2a });
+const LENS = new THREE.MeshBasicMaterial({ color: 0x4f9fb0 });
 
 const mesh = (g: THREE.BufferGeometry, m: THREE.Material) => new THREE.Mesh(g, m);
 const pivot = (x: number, y: number, z: number, ...kids: THREE.Object3D[]) => {
@@ -53,6 +61,8 @@ const pivot = (x: number, y: number, z: number, ...kids: THREE.Object3D[]) => {
   g.add(...kids);
   return g;
 };
+const smooth = (t: number) => t * t * (3 - 2 * t);
+const mix = (a: number, b: number, k: number) => a + (b - a) * k;
 
 export class CharacterRig {
   readonly root = new THREE.Group();
@@ -74,51 +84,133 @@ export class CharacterRig {
   private action: { kind: RigAction; t: number; dur: number } | null = null;
   private time = 0;
   readonly jacket: THREE.MeshLambertMaterial;
+  private readonly jacketDark: THREE.MeshLambertMaterial;
   /** The one material of the baked mesh (vertex colours). */
   private readonly material = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
 
   constructor(readonly kind: "survivor" | "hunter", color: number) {
     const hunter = kind === "hunter";
-    this.jacket = new THREE.MeshLambertMaterial({ color: hunter ? 0x241a17 : color, flatShading: true });
+    this.jacket = lambert(hunter ? 0x241a17 : color);
+    this.jacketDark = lambert(new THREE.Color(hunter ? 0x241a17 : color).multiplyScalar(0.62).getHex());
     const scale = hunter ? 1.06 : 1;
-    // Legs (hip pivots at 0.86 m).
-    const leg = () => {
-      const knee = pivot(0, -0.4, 0, mesh(GEO.shin, TROUSERS), pivot(0, -0.4, 0, mesh(GEO.boot, BOOTS)));
-      return { hip: pivot(0, 0, 0, mesh(GEO.thigh, TROUSERS), knee), knee };
+    const sleeve = hunter ? COAT : this.jacket;
+
+    // Legs (hip pivots at 0.86 m): thigh, knee pad, shin, boot with a sole and a toe cap.
+    const leg = (side: number) => {
+      const foot = pivot(0, -0.4, 0,
+        mesh(box(0.14, 0.09, 0.25, 0, -0.035, -0.045), BOOTS),
+        mesh(box(0.15, 0.025, 0.26, 0, -0.0825, -0.045), SOLE),
+        mesh(box(0.13, 0.05, 0.05, 0, -0.045, -0.16), BOOTS));
+      const knee = pivot(0, -0.4, 0, mesh(box(0.13, 0.4, 0.13, 0, -0.2), TROUSERS), foot);
+      const parts: THREE.Object3D[] = [mesh(box(0.15, 0.4, 0.15, 0, -0.2), TROUSERS), knee];
+      if (!hunter) parts.push(mesh(box(0.1, 0.09, 0.02, 0, -0.38, -0.08), KNEE));
+      const hip = pivot(side * 0.1, 0, 0, ...parts);
+      return { hip, knee };
     };
-    const l = leg(), r = leg();
-    l.hip.position.set(-0.1, 0, 0);
-    r.hip.position.set(0.1, 0, 0);
+    const l = leg(-1), r = leg(1);
     this.legL = l.hip; this.legR = r.hip; this.kneeL = l.knee; this.kneeR = r.knee;
-    // Arms (shoulder pivots at the top of the torso).
+
+    // Arms (shoulder pivots at the top of the torso): sleeve, cuff, glove.
     const arm = (side: number) => {
-      const elbow = pivot(0, -0.3, 0, mesh(GEO.foreArm, hunter ? COAT : this.jacket), pivot(0, -0.28, 0, mesh(box(0.09, 0.1, 0.09, -0.05), hunter ? PALE : SKIN)));
-      return { shoulder: pivot(side * (hunter ? 0.3 : 0.26), 0.5, 0, mesh(GEO.upperArm, hunter ? COAT : this.jacket), elbow), elbow };
+      const hand = mesh(box(0.095, 0.11, 0.1, 0, -0.055), hunter ? LEATHER : GLOVE);
+      const elbow = pivot(0, -0.3, 0,
+        mesh(box(0.1, 0.28, 0.1, 0, -0.14), sleeve),
+        mesh(box(0.11, 0.045, 0.11, 0, -0.255), hunter ? COAT_DARK : this.jacketDark),
+        pivot(0, -0.28, 0, hand));
+      const shoulder = pivot(side * (hunter ? 0.3 : 0.26), 0.5, 0,
+        mesh(box(0.115, 0.3, 0.115, 0, -0.15), sleeve),
+        mesh(box(0.13, 0.08, 0.13, 0, -0.02), hunter ? COAT : this.jacketDark),
+        elbow);
+      return { shoulder, elbow };
     };
     const al = arm(-1), ar = arm(1);
     this.armL = al.shoulder; this.armR = ar.shoulder; this.elbowL = al.elbow; this.elbowR = ar.elbow;
-    // Head.
-    const headParts: THREE.Object3D[] = [mesh(GEO.head, hunter ? PALE : SKIN)];
+
+    // Head (pivot at the neck). The face is the -z side.
+    const headParts: THREE.Object3D[] = [
+      mesh(box(0.22, 0.23, 0.22, 0, 0.125), hunter ? PALE : SKIN),
+      mesh(box(0.03, 0.06, 0.05, -0.115, 0.12), hunter ? PALE : SKIN), // ears
+      mesh(box(0.03, 0.06, 0.05, 0.115, 0.12), hunter ? PALE : SKIN),
+    ];
     if (hunter) {
-      headParts.push(mesh(GEO.hatBrim, HAT), mesh(GEO.hatCrown, HAT));
+      headParts.push(
+        mesh(box(0.54, 0.03, 0.54, 0, 0.255), HAT),
+        mesh(box(0.27, 0.17, 0.27, 0, 0.35), HAT),
+        mesh(box(0.28, 0.04, 0.28, 0, 0.29), HAT_BAND),
+        // A cloth wrapped over the mouth and jaw, up to just under the eyes.
+        mesh(box(0.235, 0.1, 0.235, 0, 0.055), WRAP),
+        mesh(box(0.08, 0.12, 0.03, 0.05, -0.02, -0.11), WRAP), // loose end hanging down
+      );
       for (const x of [-0.05, 0.05]) {
-        const e = mesh(GEO.eye, EMBER);
-        e.position.set(x, 0.14, -0.115);
+        const e = mesh(box(0.055, 0.028, 0.02), EMBER);
+        e.position.set(x, 0.145, -0.115);
         headParts.push(e);
       }
     } else {
-      headParts.push(mesh(GEO.cap, this.jacket));
+      headParts.push(
+        mesh(box(0.035, 0.05, 0.04, 0, 0.09, -0.125), SKIN), // nose
+        // Knit cap in the jacket colour with a turned-up band.
+        mesh(box(0.235, 0.085, 0.235, 0, 0.235), this.jacket),
+        mesh(box(0.245, 0.04, 0.245, 0, 0.19), this.jacketDark),
+        // Goggles: a strap round the head, two frames and a bridge over the eyes.
+        mesh(box(0.232, 0.032, 0.232, 0, 0.14), STRAP),
+        mesh(box(0.085, 0.062, 0.03, -0.052, 0.14, -0.122), FRAME),
+        mesh(box(0.085, 0.062, 0.03, 0.052, 0.14, -0.122), FRAME),
+        mesh(box(0.03, 0.022, 0.02, 0, 0.14, -0.128), FRAME),
+      );
+      for (const x of [-0.052, 0.052]) {
+        const lens = mesh(box(0.062, 0.042, 0.01), LENS);
+        lens.position.set(x, 0.14, -0.139);
+        headParts.push(lens);
+      }
     }
     this.head = pivot(0, 0.54, 0, ...headParts);
-    // Torso.
-    const torso = hunter ? [mesh(GEO.coat, COAT), mesh(GEO.coatSkirt, COAT)] : [mesh(GEO.torso, this.jacket)];
-    this.chest = pivot(0, 0, 0, ...torso, this.head, this.armL, this.armR);
-    this.hips = pivot(0, 0.86, 0, this.chest, this.legL, this.legR);
+
+    // Torso (in the chest, so it bends and twists with it).
+    const torso: THREE.Object3D[] = [];
     if (hunter) {
-      // The club in the right hand.
-      this.club = pivot(0, -0.3, 0.02, mesh(GEO.club, WOOD), mesh(GEO.clubHead, WOOD));
-      this.club.rotation.x = -1.2;
-      this.elbowR.add(this.club);
+      torso.push(
+        mesh(box(0.5, 0.62, 0.28, 0, 0.31), COAT),
+        mesh(box(0.38, 0.15, 0.3, 0, 0.6), COAT_DARK), // raised collar
+        mesh(box(0.52, 0.06, 0.3, 0, 0.04), LEATHER), // belt
+        mesh(box(0.06, 0.05, 0.01, 0, 0.04, -0.152), BRASS),
+        mesh(box(0.04, 0.6, 0.01, 0, 0.32, -0.142), COAT_DARK), // front opening
+      );
+      for (const y of [0.18, 0.32, 0.46]) torso.push(mesh(box(0.035, 0.035, 0.012, 0.05, y, -0.146), BRASS));
+    } else {
+      torso.push(
+        mesh(box(0.4, 0.5, 0.22, 0, 0.27), this.jacket),
+        mesh(box(0.3, 0.06, 0.25, 0, 0.5), this.jacketDark), // collar
+        mesh(box(0.022, 0.4, 0.01, 0, 0.29, -0.113), ZIP),
+        mesh(box(0.1, 0.08, 0.012, -0.11, 0.14, -0.114), this.jacketDark), // pockets
+        mesh(box(0.1, 0.08, 0.012, 0.11, 0.14, -0.114), this.jacketDark),
+        mesh(box(0.41, 0.05, 0.23, 0, 0.03), LEATHER), // belt
+        mesh(box(0.05, 0.04, 0.01, 0, 0.03, -0.118), BRASS),
+        // Backpack and its shoulder straps.
+        mesh(box(0.3, 0.32, 0.12, 0, 0.3, 0.17), PACK),
+        mesh(box(0.26, 0.08, 0.04, 0, 0.42, 0.24), this.jacketDark), // flap
+        mesh(box(0.05, 0.38, 0.012, -0.1, 0.3, -0.114), PACK),
+        mesh(box(0.05, 0.38, 0.012, 0.1, 0.3, -0.114), PACK),
+      );
+    }
+    // Neck (on the chest, under the head).
+    torso.push(mesh(box(0.1, 0.06, 0.1, 0, 0.53), hunter ? PALE : SKIN));
+    this.chest = pivot(0, 0, 0, ...torso, this.head, this.armL, this.armR);
+    // Pelvis and (hunter) coat skirt hang from the hips, not the chest.
+    const pelvis: THREE.Object3D[] = hunter
+      ? [mesh(box(0.52, 0.55, 0.3, 0, -0.27), COAT)]
+      : [mesh(box(0.36, 0.12, 0.2, 0, -0.03), TROUSERS)];
+    this.hips = pivot(0, 0.86, 0, ...pelvis, this.chest, this.legL, this.legR);
+    if (hunter) {
+      // The club in the right hand, angled forward: wooden haft, heavy head, an iron band and studs, hanging angled forward.
+      this.club = pivot(0, -0.08, -0.02,
+        mesh(box(0.07, 0.78, 0.07, 0, -0.39), WOOD),
+        mesh(box(0.14, 0.24, 0.14, 0, -0.78), WOOD),
+        mesh(box(0.155, 0.045, 0.155, 0, -0.69), IRON),
+        mesh(box(0.17, 0.03, 0.03, 0, -0.8), IRON),
+        mesh(box(0.03, 0.03, 0.17, 0, -0.86), IRON));
+      this.club.rotation.x = 0.55;
+      (this.elbowR.children.at(-1) as THREE.Group).add(this.club);
     }
     this.root.add(this.hips);
     this.skin();
@@ -127,10 +219,10 @@ export class CharacterRig {
 
   /**
    * Bakes every lit part into one skinned mesh (one draw call per character
-   * instead of fifteen). The pivot groups stay as the "bones": each part is
+   * instead of dozens). The pivot groups stay as the "bones": each part is
    * rigidly bound (weight 1) to the pivot it hangs from, so posing the pivots
    * poses the mesh exactly as the separate parts did. Unlit parts (the hunter's
-   * ember eyes) stay as a separate small mesh.
+   * ember eyes, the survivor's goggle lenses) stay as separate small meshes.
    */
   private skin(): void {
     this.root.updateMatrixWorld(true);
@@ -158,6 +250,7 @@ export class CharacterRig {
         skinWeight.push(1, 0, 0, 0);
       }
       g.dispose();
+      part.geometry.dispose();
       part.removeFromParent();
     }
     const geo = new THREE.BufferGeometry();
@@ -170,13 +263,17 @@ export class CharacterRig {
     // Pivot groups act as bones (Skeleton only reads their world matrices).
     const inverses = bones.map((b) => b.matrixWorld.clone().invert());
     skinned.bind(new THREE.Skeleton(bones as THREE.Bone[], inverses), new THREE.Matrix4());
-    // Generous fixed bounds: covers every pose (arms overhead, club swing, slumped).
-    skinned.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 1, 0), 1.9);
+    // Generous fixed bounds: covers every pose (arms overhead, club swing, slumped, lying).
+    skinned.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.9, 0), 2);
     this.root.add(skinned);
   }
 
   /** Seated blend 0..1 (bench). */
   private sit = 0;
+  /** Seated at a steering wheel (the tractor): when sitting, the hands reach forward to it. */
+  drive = false;
+  /** Caged blend 0..1 (sitting on the floor against the bars). */
+  private slump = 0;
   /** Collapse progress 0..1 (downed): drops to the knees, then falls forward onto the ground. */
   private fall = 0;
 
@@ -187,11 +284,9 @@ export class CharacterRig {
   }
 
   /**
-   * `speed`: horizontal m/s; `airborne`; `slumped`: sitting caged; `held`: the
-   * slam's wind-up/recovery as reported by the movement state (keeps the pose
-   * in step with the server even if the play() call was missed). `seated`:
-   * standing still on a bench seat, so the character sits on it. `downed`: collapses
-   * (and gets back up, faster, when it clears).
+   * `speed`: horizontal m/s; `airborne`; `slumped`: sitting caged; `seated`: standing
+   * still on a bench seat, so the character sits on it; `downed`: collapses (and gets
+   * back up, faster, when it clears). Signs follow the orientation notes at the top.
    */
   update(dt: number, speed: number, airborne: boolean, slumped: boolean, seated = false, downed = false): void {
     this.time += dt;
@@ -204,58 +299,81 @@ export class CharacterRig {
     this.lean += ((sprint ? 0.22 : moving ? 0.07 : 0) - this.lean) * Math.min(1, dt * 6);
     const breathe = Math.sin(this.time * 2.1) * 0.012;
 
-    // Base locomotion pose.
+    // Walk / run cycle. Thighs swing forward and back; the knee of the leg swinging
+    // forward folds (the shin trails behind); arms swing opposite the legs with the
+    // elbows bent forward, more when running; the body leans into the run.
     let legL = s * swingAmt, legR = -s * swingAmt;
-    let kneeL = Math.max(0, -c) * swingAmt * 1.1, kneeR = Math.max(0, c) * swingAmt * 1.1;
+    let kneeL = -(Math.max(0, c) * 1.25 + 0.08) * swingAmt;
+    let kneeR = -(Math.max(0, -c) * 1.25 + 0.08) * swingAmt;
     let armL = -s * swingAmt * 0.8, armR = s * swingAmt * 0.8;
-    let elbowL = -0.25 - this.stride * 0.35, elbowR = -0.25 - this.stride * 0.35;
-    let chestX = this.lean, chestY = 0, headY = 0, headX = 0, bob = Math.abs(c) * 0.035 * this.stride, hipsY = 0;
+    let elbowL = 0.15 + this.stride * (sprint ? 0.9 : 0.4), elbowR = elbowL;
+    let chestX = -this.lean, chestY = 0, headY = 0, headX = this.lean * 0.5;
+    let bob = Math.abs(c) * 0.035 * this.stride, hipsY = 0;
+    // Idle: arms hang with a slight bend and sway with the breath.
+    armL += (1 - this.stride) * (0.05 + breathe);
+    armR += (1 - this.stride) * (0.05 + breathe);
     if (airborne) {
-      legL = 0.5; legR = -0.2; kneeL = 0.8; kneeR = 0.4; armL = -0.6; armR = -0.6; elbowL = elbowR = -0.6; bob = 0;
-    }
-    if (slumped) {
-      // Sitting against the bars, head down.
-      hipsY = -0.45; legL = legR = -1.4; kneeL = kneeR = 1.5; armL = armR = -0.2; elbowL = elbowR = -0.9; chestX = 0.35; headX = 0.5; bob = 0;
+      // Tucked: one knee up, the other leg trailing, arms forward for balance.
+      legL = 0.7; legR = -0.15; kneeL = -0.9; kneeR = -0.5; armL = 0.5; armR = 0.35; elbowL = elbowR = 0.6; bob = 0;
     }
 
-    // Sitting eases in and out: the feet are on the seat, so the hips drop onto it,
-    // thighs go forward and the shins hang over the front edge.
+    // Caged: sitting on the floor against the bars, legs out in front, knees a little
+    // up, forearms on the knees, slumped forward with the head down.
+    this.slump += ((slumped ? 1 : 0) - this.slump) * Math.min(1, dt * 5);
+    if (this.slump > 0.01) {
+      const k = this.slump;
+      hipsY = mix(hipsY, -0.72, k);
+      legL = mix(legL, 1.75, k); legR = mix(legR, 1.7, k);
+      kneeL = mix(kneeL, -0.55, k); kneeR = mix(kneeR, -0.45, k);
+      armL = mix(armL, 0.7, k); armR = mix(armR, 0.65, k);
+      elbowL = mix(elbowL, 0.8, k); elbowR = mix(elbowR, 0.8, k);
+      chestX = mix(chestX, -0.3, k);
+      headX = mix(headX, -0.55, k);
+      bob *= 1 - k;
+    }
+
+    // Bench: the feet are on the seat, so the hips drop onto it, thighs go forward and
+    // the shins hang down over the front edge; hands rest on the thighs.
     this.sit += ((seated && !airborne && !slumped ? 1 : 0) - this.sit) * Math.min(1, dt * 6);
     if (this.sit > 0.01) {
       const k = this.sit;
-      hipsY += (-0.74 - hipsY) * k;
-      legL += (-1.45 - legL) * k;
-      legR += (-1.45 - legR) * k;
-      kneeL += (1.45 - kneeL) * k;
-      kneeR += (1.45 - kneeR) * k;
-      armL += (-0.35 - armL) * k;
-      armR += (-0.35 - armR) * k;
+      hipsY = mix(hipsY, -0.74, k);
+      legL = mix(legL, 1.45, k); legR = mix(legR, 1.45, k);
+      kneeL = mix(kneeL, -1.45, k); kneeR = mix(kneeR, -1.45, k);
+      armL = mix(armL, 0.45, k); armR = mix(armR, 0.45, k);
+      elbowL = mix(elbowL, 0.7, k); elbowR = mix(elbowR, 0.7, k);
+      chestX = mix(chestX, -0.08, k);
+      if (this.drive) {
+        armL = mix(armL, 1.0, k); armR = mix(armR, 1.0, k);
+        elbowL = mix(elbowL, 0.35, k); elbowR = mix(elbowR, 0.35, k);
+        chestX = mix(chestX, -0.18, k);
+      }
       bob *= 1 - k;
     }
 
-    // Downed: knees buckle (first 40%), then the body tips forward onto the ground, arms out.
+    // Downed: knees buckle (first 40%), then the body tips forward onto the ground,
+    // arms thrown out past the head, face turned to the side.
     this.fall = Math.min(1, Math.max(0, this.fall + (downed ? dt / 1.1 : -dt / 0.6)));
     let tipX = 0;
     if (this.fall > 0) {
-      const kneel = Math.min(1, this.fall / 0.4);
-      const t = Math.max(0, (this.fall - 0.4) / 0.6);
-      const tip = t * t * (3 - 2 * t); // smoothstep
-      const k = kneel * kneel * (3 - 2 * kneel);
+      const k = smooth(Math.min(1, this.fall / 0.4));
+      const tip = smooth(Math.max(0, (this.fall - 0.4) / 0.6));
       // Kneeling: thighs straight down, shins back along the ground (hips 0.4 m lower);
-      // lying: legs straight out behind, the hips at the ground.
-      hipsY = hipsY * (1 - k) + (-0.4 * (1 - tip) - 0.72 * tip) * k;
-      legL = legL * (1 - k) + 0.1 * tip * k;
-      legR = legR * (1 - k) - 0.08 * tip * k;
-      kneeL = kneeL * (1 - k) + (1.55 * (1 - tip) + 0.15 * tip) * k;
-      kneeR = kneeR * (1 - k) + (1.55 * (1 - tip) + 0.25 * tip) * k;
-      armL = armL * (1 - k) + (-0.3 * (1 - tip) - 2.6 * tip) * k;
-      armR = armR * (1 - k) + (-0.3 * (1 - tip) - 2.2 * tip) * k;
-      elbowL = elbowL * (1 - k) - 0.3 * k;
-      elbowR = elbowR * (1 - k) - 0.5 * k;
-      chestX = chestX * (1 - k) + 0.25 * (1 - tip) * k;
-      headX = headX * (1 - k) + (0.45 * (1 - tip) - 0.5 * tip) * k;
+      // lying: legs straight out behind, hips at the ground.
+      hipsY = mix(hipsY, mix(-0.4, -0.74, tip), k);
+      legL = mix(legL, -0.08 * tip, k);
+      legR = mix(legR, 0.06 * tip, k);
+      kneeL = mix(kneeL, mix(-1.55, -0.2, tip), k);
+      kneeR = mix(kneeR, mix(-1.55, -0.1, tip), k);
+      armL = mix(armL, mix(0.25, 2.7, tip), k);
+      armR = mix(armR, mix(0.2, 2.3, tip), k);
+      elbowL = mix(elbowL, mix(0.4, 0.25, tip), k);
+      elbowR = mix(elbowR, mix(0.4, 0.5, tip), k);
+      chestX = mix(chestX, -0.3 * (1 - tip), k);
+      headX = mix(headX, mix(-0.5, 0.45, tip), k);
+      headY = mix(headY, 0.7 * tip, k);
       bob *= 1 - k;
-      tipX = 1.45 * tip * k;
+      tipX = -1.45 * tip * k;
       // A downed character does nothing else.
       if (this.fall > 0.2) this.action = null;
     }
@@ -266,52 +384,60 @@ export class CharacterRig {
       a.t += dt;
       const k = Math.min(1, a.t / a.dur);
       if (a.kind === "swing") {
+        // Club raised up and back over the shoulder, then brought down and across in front.
         armR = k < 0.3 ? -2.4 * (k / 0.3) : -2.4 + ((k - 0.3) / 0.7) * 3.0;
-        elbowR = -0.3;
+        elbowR = 0.35;
         chestY = k < 0.3 ? 0.3 * (k / 0.3) : 0.3 - ((k - 0.3) / 0.7) * 0.7;
+        chestX = -this.lean - (k > 0.3 ? 0.2 * Math.sin(Math.PI * (k - 0.3) / 0.7) : 0);
       } else if (a.kind === "slam") {
-        // Wind-up (both arms overhead), strike down at ~43%, hold, recover.
+        // Wind-up (both arms overhead, leaning back), strike down at ~43% (bent forward,
+        // knees giving), hold, recover.
         const up = k < 0.43 ? k / 0.43 : 0;
         const down = k >= 0.43 ? Math.min(1, (k - 0.43) / 0.08) : 0;
         const rec = k > 0.75 ? (k - 0.75) / 0.25 : 0;
         armL = armR = -2.9 * up + (-2.9 + 3.6 * down) * (up === 0 ? 1 : 0) * (1 - rec);
-        elbowL = elbowR = -0.4;
-        chestX = this.lean + (down * 0.5 - up * 0.15) * (1 - rec);
+        elbowL = elbowR = 0.4;
+        chestX = -this.lean + (up * 0.15 - down * 0.5) * (1 - rec);
         hipsY = -0.12 * down * (1 - rec);
-        kneeL = kneeR = 0.4 * down * (1 - rec);
+        kneeL = kneeR = -0.4 * down * (1 - rec);
       } else if (a.kind === "scan") {
-        armL = -1.6 * Math.sin(Math.PI * k);
-        elbowL = -0.2;
+        // Arm raised forward, head sweeping side to side.
+        armL = 1.6 * Math.sin(Math.PI * k);
+        elbowL = 0.2;
         headY = Math.sin(k * Math.PI * 2) * 0.6;
       } else if (a.kind === "flinch") {
-        chestX = this.lean - 0.35 * Math.sin(Math.PI * k);
-        headX = -0.3 * Math.sin(Math.PI * k);
+        // Knocked back: chest and head jerk backward, arms come up.
+        const f = Math.sin(Math.PI * k);
+        chestX = -this.lean + 0.35 * f;
+        headX = 0.3 * f;
+        armL += 0.6 * f; armR += 0.6 * f;
+        elbowL += 0.8 * f; elbowR += 0.8 * f;
       }
       if (k >= 1) this.action = null;
     }
 
     // Running wobble: the hips roll toward the planted foot, the shoulders counter-roll and
     // twist a little, and the head lags behind; grows with speed, strongest when sprinting.
-    const run = Math.min(1, Math.max(0, (speed - 2.5) / 3.5)) * this.stride * (1 - this.fall) * (airborne || this.sit > 0.5 ? 0 : 1);
+    const run = Math.min(1, Math.max(0, (speed - 2.5) / 3.5)) * this.stride * (1 - this.fall) * (airborne || this.sit > 0.5 || this.slump > 0.5 ? 0 : 1);
     const wob = Math.sin(this.phase);
     const hipsRoll = wob * 0.065 * run;
     const chestRoll = -wob * 0.09 * run;
     const twist = Math.cos(this.phase) * 0.1 * run;
     this.hips.position.y = 0.86 + bob + hipsY + breathe * (1 - this.fall);
     this.hips.rotation.set(tipX, 0, hipsRoll);
-    this.chest.rotation.set(chestX, chestY + twist, chestRoll);
+    this.chest.rotation.set(chestX + breathe * 0.5, chestY + twist, chestRoll);
     this.head.rotation.set(headX, headY - twist * 0.6, -chestRoll * 0.5 + Math.sin(this.phase * 2) * 0.03 * run);
     this.legL.rotation.x = legL;
     this.legR.rotation.x = legR;
     this.kneeL.rotation.x = kneeL;
     this.kneeR.rotation.x = kneeR;
-    this.armL.rotation.x = armL;
-    this.armR.rotation.x = armR;
+    this.armL.rotation.set(armL, 0, -0.06 * (1 - this.stride));
+    this.armR.rotation.set(armR, 0, 0.06 * (1 - this.stride));
     this.elbowL.rotation.x = elbowL;
     this.elbowR.rotation.x = elbowR;
   }
 
-  /** Head pitch follows the view a little. */
+  /** Head pitch follows the view a little (looking up tips the head back). */
   look(pitch: number): void {
     this.head.rotation.x += pitch * 0.5;
   }
@@ -322,6 +448,7 @@ export class CharacterRig {
 
   dispose(): void {
     this.jacket.dispose();
+    this.jacketDark.dispose();
     this.material.dispose();
     this.root.traverse((o) => { if ((o as THREE.SkinnedMesh).isSkinnedMesh) (o as THREE.SkinnedMesh).geometry.dispose(); });
     this.root.removeFromParent();

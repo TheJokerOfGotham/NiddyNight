@@ -48,6 +48,7 @@ import {
   type SurvivorStatus,
   type ScanResultMessage,
   SLAM_SKILL,
+  type TractorPose,
 } from "@niddynight/shared";
 import { AbilitySystem, type DecoyRecord } from "../systems/AbilitySystem.js";
 import { InteractionSystem } from "../systems/InteractionSystem.js";
@@ -57,7 +58,8 @@ import { RoundSystem, type RoundEffects, type RoundInput, type RoundPlayer } fro
 import { config } from "../config.js";
 import { iceServersFor, loadVoiceIceEnv } from "../voiceIce.js";
 
-import { CombatSystem } from "../systems/CombatSystem.js";
+import { CombatSystem, applyKnockback } from "../systems/CombatSystem.js";
+import { TractorSystem } from "../systems/TractorSystem.js";
 import { MatchSystem, type MatchPlayer } from "../systems/MatchSystem.js";
 import { PlayerBodies } from "../physics/PlayerBodies.js";
 import { BodyState, DeviceState, DoorState, EntityState, LightState, NiddyRoomState, ObjectiveState, PlayerState, PrisonState, PropState, TeamState } from "../schemas/RoomState.js";
@@ -96,7 +98,7 @@ const STARVATION_TICKS = 15;
 /** Swings are heard (and so broadcast) this far from the hunter even when out of sight. */
 const ATTACK_HEARING_RADIUS = 25;
 
-const BODY_FIELDS = ["x", "y", "z", "vx", "vy", "vz", "yaw", "pitch", "grounded", "sprinting", "ack", "prop", "heading", "tiltX", "tiltZ", "tiltVX", "tiltVZ", "skillCd", "skillTicks", "stun", "stamina", "winded", "pose", "poseTicks", "scanTick", "flags", "downed"] as const;
+const BODY_FIELDS = ["x", "y", "z", "vx", "vy", "vz", "yaw", "pitch", "grounded", "sprinting", "ack", "prop", "heading", "tiltX", "tiltZ", "tiltVX", "tiltVZ", "skillCd", "skillTicks", "stun", "stamina", "winded", "pose", "poseTicks", "scanTick", "flags", "downed", "rollHeld", "steer", "driving"] as const;
 
 /** Assigns only when the value changed (keeps patches small). */
 function set<T extends object, K extends keyof T>(o: T, k: K, v: T[K]): void {
@@ -134,6 +136,7 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
   private match!: MatchSystem;
   private roundSys!: RoundSystem;
   private headJump!: HeadJumpSystem;
+  private tractor!: TractorSystem;
   private abilities!: AbilitySystem;
   private interactions!: InteractionSystem;
   private nextThunderTick = 0;
@@ -184,6 +187,7 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     this.combat = new CombatSystem(this.bodies);
     this.roundSys = new RoundSystem(this.bodies, this.bodies.map.round, timing);
     this.headJump = new HeadJumpSystem(this.bodies);
+    this.tractor = new TractorSystem(this.bodies);
     for (let i = 0; i < this.bodies.map.round.objectives.length; i++) this.state.objectives.push(new ObjectiveState());
     this.abilities = new AbilitySystem(this.bodies, this.bodies.map);
     this.visibility = new VisibilitySystem(this.bodies);
@@ -347,6 +351,10 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     this.roundSys.forget(client.sessionId);
     this.roundSys.dropCaptive(client.sessionId);
     this.headJump.forget(client.sessionId);
+    if (this.tractor.driver === client.sessionId) {
+      const p = this.players.get(client.sessionId);
+      if (p) this.endRide(this.tractor.dismount(p, this.state.tick), client.sessionId, "out");
+    }
     this.abilities.removeOwner(client.sessionId);
     this.interactions.forget(client.sessionId);
     this.propActions.forget(client.sessionId);
@@ -443,7 +451,7 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
       player.pitch = q.lastInput.pitch;
       const body = this.bodies.get(id);
       const allowed = allowedButtons(player.role as Role, player.status as SurvivorStatus, this.match.phase, this.roundSys.carriedBy(id) !== null);
-      player.sprinting = prop === NO_PROP && (allowed & Button.Sprint) !== 0 && isSprinting(q.lastInput) && q.starvedTicks <= STARVATION_TICKS && (!body || canSprint(body.state, body.form.params));
+      player.sprinting = prop === NO_PROP && !player.driving && (allowed & Button.Sprint) !== 0 && isSprinting(q.lastInput) && q.starvedTicks <= STARVATION_TICKS && (!body || canSprint(body.state, body.form.params));
       player.ack = q.lastProcessedSeq;
     }
     this.flushProps();
@@ -469,6 +477,22 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
       rt.pressedInteract = false;
       const p = this.players.get(id);
       if (!p || !p.alive || !p.connected || p.status === "captured" || p.status === "downed" || p.action !== "" || this.match.phase === "ended") continue;
+      // The tractor first: E gets off it, or (in reach, ride still available) on it.
+      if (p.driving) {
+        this.roundSys.consume(id);
+        this.endRide(this.tractor.dismount(p, tick), id, "left");
+        continue;
+      }
+      const phase = this.match.phase;
+      const rideMode = this.match.inRound ? "round" : (phase === "lobby" || phase === "countdown") && !p.lineup ? "warmup" : null;
+      if (this.tractor.inReach(id) && this.tractor.refusal(id, p, rideMode) === null) {
+        this.roundSys.consume(id);
+        this.tractor.mount(id, p, tick, rideMode === "warmup");
+        const body = this.bodies.get(id);
+        if (body) this.writeMove(p, body.state);
+        this.sendEvent({ kind: "tractor_on", who: id, at: [this.tractor.pose.x, this.tractor.pose.y, this.tractor.pose.z] });
+        continue;
+      }
       const out = this.interactions.press(id, tick, p.role === "survivor" && this.match.inRound);
       if (out.ok) {
         this.roundSys.consume(id);
@@ -493,6 +517,9 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
       this.nextThunderTick = tick + this.thunderGap();
       this.sendEvent({ kind: "thunder", seed: Math.floor(Math.random() * 1e9) });
     }
+    const ride = this.tractor.update(tick, this.players);
+    if (ride) this.endRide(ride.at, ride.id, ride.reason);
+    this.flushTractor();
     this.flushRound();
     this.updateMatch();
     this.updateVoice();
@@ -517,6 +544,7 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
       set(t, "actionProgress", r.actionProgress); set(t, "protectedUntil", r.protectedUntil); set(t, "abilityReadyTick", r.abilityReadyTick);
       set(t, "decoysLeft", r.decoysLeft); set(t, "propHealth", r.propHealth);
       set(t, "carrying", r.role === "hunter" && this.roundSys.carriedBy(id) !== null);
+      set(t, "tractorUsed", r.tractorUsed); set(t, "tractorFuel", r.tractorFuel);
       r.flags = this.propActions.flagsFor(id, r.prop);
       for (const k of BODY_FIELDS) set(b, k, r[k]);
     }
@@ -626,7 +654,7 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     if (!p || !q || !rt) return { holding: false, pressedSeq: null, seq: 0 };
     const buttons = q.lastInput.buttons & allowedButtons(p.role as Role, p.status as SurvivorStatus, this.match.phase, this.roundSys.carriedBy(id) !== null);
     const stunned = (this.bodies.get(id)?.state.stun ?? 0) > 0;
-    return { holding: !stunned && (buttons & Button.Interact) !== 0, pressedSeq: rt.pressedSeq, seq: q.lastProcessedSeq };
+    return { holding: !stunned && !p.driving && (buttons & Button.Interact) !== 0, pressedSeq: rt.pressedSeq, seq: q.lastProcessedSeq };
   }
 
   /** Milestone 8: lays the props out for a seed (validated against the static world) and syncs the poses. */
@@ -814,6 +842,7 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
         this.combat.reset();
         this.roundSys.reset();
         this.headJump.reset();
+        this.resetTractor(tick);
         this.resetChaos();
         this.nextThunderTick = tick + this.thunderGap();
         this.players.forEach((p) => {
@@ -835,8 +864,13 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
       } else if (ev.kind === "released") {
         this.sendEvent({ kind: "hunter_released" });
       } else if (ev.kind === "end") {
-        // Effects in flight end with the round: decoys vanish.
+        // Effects in flight end with the round: decoys vanish, the tractor stops.
         this.abilities.reset();
+        const at = this.tractor.driver;
+        if (at !== null) {
+          const p = this.players.get(at);
+          if (p) this.endRide(this.tractor.dismount(p, tick), at, "out");
+        }
         this.flushEntities();
         this.state.winner = ev.winner;
         this.state.escapedCount = this.match.escapedCount;
@@ -847,6 +881,7 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
       } else if (ev.kind === "reset") {
         this.roundSys.reset();
         this.headJump.reset();
+        this.resetTractor(tick);
         this.resetChaos();
         this.flushRound();
         this.state.winner = "";
@@ -914,8 +949,10 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     const input = { ...frame.input, buttons: frame.input.buttons & allowedButtons(player.role as Role, player.status as SurvivorStatus, phase, this.roundSys.carriedBy(id) !== null) };
     // Stunned (head-jump): no swing, no abilities, no E. Movement is frozen by the shared step itself.
     if ((this.bodies.get(id)?.state.stun ?? 0) > 0) input.buttons &= ~(Button.Attack | Button.Ability1 | Button.Ability2 | Button.Interact);
+    // Driving: no abilities (E still gets off).
+    if (player.driving) input.buttons &= ~(Button.Ability1 | Button.Ability2);
     // Active survivors (and everyone in the lobby, as warm-up) may transform; the hunter never.
-    const mayTransform = player.alive && (this.match.inRound ? player.role === "survivor" && player.status === "active" : phase !== "ended" && player.role === "none");
+    const mayTransform = player.alive && !player.driving && (this.match.inRound ? player.role === "survivor" && player.status === "active" : phase !== "ended" && player.role === "none");
     if ((input.buttons & Button.Attack) !== 0 && (rt.prevButtons & Button.Attack) === 0) this.swing(id, input, tick);
     if ((input.buttons & Button.Ability1) !== 0 && (rt.prevButtons & Button.Ability1) === 0) this.ability1(id, rt, frame.seq, input, tick);
     if ((input.buttons & Button.Interact) !== 0 && (rt.prevButtons & Button.Interact) === 0) {
@@ -957,6 +994,16 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     const birds = this.propActions.struck(tick, result.impact, result.victim);
     if (birds) this.sendEvent({ kind: "birds", at: [birds.x, birds.y, birds.z] });
     if (!result.victim) return;
+    const rider = this.players.get(result.victim);
+    if (rider?.driving) {
+      // One hit knocks the driver off (BALANCE.tractor.knockOffDamage), thrown clear of the hunter.
+      this.endRide(this.tractor.dismount(rider, tick), result.victim, "hit");
+      const vb = this.bodies.get(result.victim);
+      if (vb && !result.downed) {
+        const m = BALANCE.melee;
+        applyKnockback(this.bodies.get(id)!, vb, m.knockbackHorizontal, m.knockbackVertical, m.knockbackTilt);
+      }
+    }
     this.hurt(id, result.victim, result.damage, actors.get(result.victim)!, tick);
     if (result.downed) {
       this.roundSys.down(result.victim, actors.get(result.victim)!, tick, this.fx);
@@ -1165,6 +1212,32 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     prop.yaw = pose.yaw;
   }
 
+  /** A tractor ride ended (`at`: where it parked): the driver's body is human again; tell everyone. */
+  private endRide(at: TractorPose | null, id: string, reason: "left" | "fuel" | "hit" | "out"): void {
+    if (!at) return;
+    const p = this.players.get(id), body = this.bodies.get(id);
+    if (p && body) this.writeMove(p, body.state);
+    this.sendEvent({ kind: "tractor_off", who: id, reason, at: [at.x, at.y, at.z] });
+    this.flushTractor();
+  }
+
+  /** New round / back to the lobby: the tractor goes home and everyone gets their ride back. */
+  private resetTractor(tick: number): void {
+    this.tractor.reset(this.players, tick);
+    this.players.forEach((p, id) => {
+      p.driving = false; p.tractorUsed = false; p.tractorFuel = 0;
+      const body = this.bodies.get(id);
+      if (body) this.writeMove(p, body.state);
+    });
+    this.flushTractor();
+  }
+
+  private flushTractor(): void {
+    const t = this.tractor.pose, st = this.state;
+    set(st, "tractorX", Math.fround(t.x)); set(st, "tractorY", Math.fround(t.y)); set(st, "tractorZ", Math.fround(t.z));
+    set(st, "tractorHeading", Math.fround(t.heading)); set(st, "tractorDriver", this.tractor.driver ?? "");
+  }
+
   private writeMove(player: PlayerRecord, m: MoveState): void {
     player.x = m.x;
     player.y = m.y;
@@ -1185,6 +1258,8 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     player.winded = m.winded;
     player.pose = m.pose;
     player.poseTicks = m.poseTicks;
+    player.rollHeld = m.rollHeld;
+    player.steer = m.steer;
   }
 
   private lowestFreeColorIndex(): number {

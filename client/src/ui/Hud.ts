@@ -67,6 +67,7 @@ export class Hud {
   private readonly ping = el("ping");
   private readonly debugOverlay = el("debug-overlay");
   private readonly crosshair = el("crosshair");
+  private readonly headJumpCue = el("headjump-cue");
   private readonly prompt = el("prompt");
   private readonly notice = el("notice");
   private readonly roleBadge = el("role-badge");
@@ -648,6 +649,12 @@ export class Hud {
     this.feedBox.prepend(d);
     while (this.feedBox.childElementCount > 5) this.feedBox.lastElementChild!.remove();
     window.setTimeout(() => d.remove(), 6000);
+  }
+
+  /** Disguised, in the air, right above the hunter's head: "land now". */
+  setHeadJumpCue(on: boolean): void {
+    if (this.headJumpCue.hidden === !on) return;
+    this.headJumpCue.hidden = !on;
   }
 
   /** Channel progress bar under the crosshair (null hides it). */

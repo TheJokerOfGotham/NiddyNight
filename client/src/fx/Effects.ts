@@ -60,6 +60,7 @@ export class Effects {
   private wind: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
   private cricketAt = 0;
   private readonly hums: Array<{ osc: OscillatorNode; gain: GainNode } | null> = [null, null];
+  private engine: { oscs: OscillatorNode[]; gain: GainNode; chug: OscillatorNode } | null = null;
   private time = 0;
   /** Background music bed (a slow, low pad) and the hunter-proximity heartbeat layer. */
   private music: { gain: GainNode; filter: BiquadFilterNode; oscs: OscillatorNode[] } | null = null;
@@ -822,6 +823,52 @@ export class Effects {
     h.gain.gain.setTargetAtTime(d > 25 ? 0 : 0.05 * (1 - d / 25), ctx.currentTime, 0.2);
   }
 
+  /**
+   * The tractor's diesel while someone drives it: a low sawtooth chug whose pitch and
+   * putter rate rise with speed, heard across much of the farm (null: engine off).
+   */
+  setEngine(at: { x: number; y: number; z: number } | null, speed: number): void {
+    const ctx = this.audio;
+    if (!ctx || !this.master || ctx.state !== "running") return;
+    let e = this.engine;
+    if (!at) {
+      if (e) e.gain.gain.setTargetAtTime(0, ctx.currentTime, 0.25);
+      return;
+    }
+    if (!e) {
+      const filter = ctx.createBiquadFilter();
+      filter.type = "lowpass";
+      filter.frequency.value = 420;
+      const putter = ctx.createGain();
+      putter.gain.value = 0.55;
+      const chug = ctx.createOscillator();
+      chug.frequency.value = 9;
+      const depth = ctx.createGain();
+      depth.gain.value = 0.45;
+      chug.connect(depth).connect(putter.gain);
+      const gain = ctx.createGain();
+      gain.gain.value = 0;
+      const oscs = (["sawtooth", "square"] as const).map((type, i) => {
+        const o = ctx.createOscillator();
+        o.type = type;
+        o.frequency.value = i === 0 ? 38 : 76;
+        o.detune.value = i * 7;
+        o.connect(filter);
+        o.start();
+        return o;
+      });
+      filter.connect(putter).connect(gain).connect(this.ambBus ?? this.master);
+      chug.start();
+      this.engine = e = { oscs, gain, chug };
+    }
+    const k = Math.min(1, speed / 8.5);
+    e.oscs[0]!.frequency.setTargetAtTime(38 + 22 * k, ctx.currentTime, 0.15);
+    e.oscs[1]!.frequency.setTargetAtTime(76 + 44 * k, ctx.currentTime, 0.15);
+    e.chug.frequency.setTargetAtTime(9 + 13 * k, ctx.currentTime, 0.15);
+    const d = Math.hypot(at.x - this.listener.x, at.y - this.listener.y, at.z - this.listener.z);
+    e.gain.gain.setTargetAtTime(d > 60 ? 0 : 0.16 * Math.pow(1 - d / 60, 1.6), ctx.currentTime, 0.15);
+  }
+
   private startMusic(): void {
     const ctx = this.audio!;
     // A dark, slowly breathing chord (A minor, low): oscillators through a lowpass whose cutoff drifts.
@@ -1109,6 +1156,8 @@ export class Effects {
       this.music?.oscs.forEach((o) => o.stop());
       this.downedLayer?.oscs.forEach((o) => o.stop());
       this.chase?.oscs.forEach((o) => o.stop());
+      this.engine?.oscs.forEach((o) => o.stop());
+      this.engine?.chug.stop();
     } catch {
       /* already stopped */
     }

@@ -195,16 +195,27 @@ section("Objectives");
     [1, 2, 3, 4].map((n) => `${n}: ${(n === 1 ? solo : solo / (n * BALANCE.objectives.pairRate)).toFixed(1)} s`).join(", "));
 }
 {
-  // Disguised survivors can work too (no need to reveal yourself).
+  // Machines are repaired by hand: only in human form.
   const w = world();
   const s = w.add("S", "survivor", pump.stand);
   const sack = FARM_MAP.props.find((p) => p.type === "sack")!.id;
   const f = formSpec(FARM_MAP.props, sack);
-  w.bodies.setForm("S", f, createMoveState(pump.stand[0], pump.stand[1] - f.centerToBase + 0.02, pump.stand[2]), 0);
+  const human = formSpec(FARM_MAP.props, -1);
+  const standAs = (form: typeof f) => w.bodies.setForm("S", form, createMoveState(pump.stand[0], pump.stand[1] - form.centerToBase + 0.02, pump.stand[2]), 0);
+  standAs(f);
   w.run(10);
   w.holding.add("S");
   w.run(60);
-  check("a survivor disguised as a prop can work on an objective", s.action === "objective" && w.round.objectives[3]!.work === 60);
+  check("a survivor disguised as a prop can't work on a machine", s.action === "" && w.round.objectives[3]!.work === 0);
+  w.holding.delete("S");
+  standAs(human);
+  w.run(10);
+  w.holding.add("S");
+  w.run(60);
+  check("back in human form, the same survivor can", s.action === "objective" && w.round.objectives[3]!.work === 60);
+  standAs(f);
+  w.run(30);
+  check("disguising mid-repair stops the work; progress is kept", s.action === "" && w.round.objectives[3]!.work === 60, `work ${w.round.objectives[3]!.work}`);
 }
 {
   // Escape unlocks at the required count.

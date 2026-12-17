@@ -670,7 +670,8 @@ export class RoundSystem {
       return best ? { kind: "capture", target: best.id } : null;
     }
     const sites = this.sites;
-    for (let i = 0; i < sites.objectives.length; i++) {
+    // Machines are repaired by hand: only in human form (a disguised survivor can still rescue and open gates).
+    for (let i = 0; i < sites.objectives.length && body.form.prop === NO_PROP; i++) {
       const o = this.objectives[i]!;
       if (o.done || this.workersOn(i, id) >= BALANCE.objectives.maxWorkers) continue;
       if (this.canReach(body, sites.objectives[i]!.stand, sites.objectives[i]!.point, BALANCE.objectives.range)) return { kind: "objective", target: i };
@@ -699,7 +700,7 @@ export class RoundSystem {
     if (ch.kind === "objective") {
       const i = ch.target as number;
       const site = this.sites.objectives[i]!;
-      return !this.objectives[i]!.done && this.canReach(body, site.stand, site.point, BALANCE.objectives.range);
+      return !this.objectives[i]!.done && body.form.prop === NO_PROP && this.canReach(body, site.stand, site.point, BALANCE.objectives.range);
     }
     if (ch.kind === "rescue") {
       const i = ch.target as number;

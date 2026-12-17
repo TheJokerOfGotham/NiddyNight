@@ -119,7 +119,7 @@ Bindings are remembered on this computer (`niddynight.keys`, `niddynight.padmap`
 | Left click | **Survivor** (and everyone in the lobby): become a copy of the prop under the crosshair (crosshair turns **yellow** over one you can copy, **red** over one someone is already copying, or over their copy); clicking another prop while transformed switches. **Hunter:** swing the club. **Spectating:** watch the next player |
 | 1–9 / click a name | **Out of the round (eliminated or escaped):** watch that teammate. The **spectate bar** (bottom right) lists the survivors still in play, numbered, with the watched one highlighted; it stays clickable with the mouse released (Esc) |
 | R | Return to normal form (the copy disappears, you stand where it was) |
-| E (hold) | **Survivor:** work a machine, open a powered escape gate at its switch, or rescue at a prison lock (works while disguised). **Hunter:** pick up a downed survivor, then lock them up at a prison lock |
+| E (hold) | **Survivor:** work a machine, open a powered escape gate at its switch, or rescue at a prison lock (gates and rescues also work while disguised; machines only in human form). **Hunter:** pick up a downed survivor, then lock them up at a prison lock |
 | E (press, during a skill check) | Stop the needle: inside the window is a success, anywhere else a miss (the machine bangs) |
 | E (press) | Open / close a door, flip a light switch; **survivor:** rig a distraction (it goes off 3 s later). A hold-E channel nearby always wins. With none of those in reach: open / close a **small cupboard** (an original or anyone's copy), or send a **birdhouse**'s birds flying |
 | Q | **Hunter:** Prop Scan. **Survivor (disguised):** drop a decoy |

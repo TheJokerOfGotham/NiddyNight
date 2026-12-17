@@ -146,7 +146,7 @@ export const TUTORIALS: Record<TutorialRole, { title: string; blurb: string; sli
         alt: "A survivor repairing a machine, with a skill-check gauge below the progress bar.",
         heading: "Repair machines",
         lines: [
-          "Follow the yellow guide to a machine and hold {interact} to repair it. Progress is kept.",
+          "Follow the yellow guide to a machine and hold {interact} to repair it, in normal form (not disguised). Progress is kept.",
           "When a skill check appears, press {interact} while the needle is in the yellow zone.",
           "A miss shows the hunter that machine for 6 s. A machine takes 90 s alone; up to 4 survivors can repair it together, faster.",
         ],

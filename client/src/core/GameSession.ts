@@ -67,8 +67,11 @@ import { clientConfig, voiceIceServers } from "./config.js";
 import { NetworkClient } from "../networking/NetworkClient.js";
 import { ServerClock } from "../networking/ServerClock.js";
 import { KeyboardInput } from "../player/KeyboardInput.js";
-import { GamepadInput, PAD, savePadSettings } from "../player/GamepadInput.js";
-import { SELECTABLE_LAYOUTS, layoutLabel, type PadLayoutKind } from "../player/padLayouts.js";
+import { PAD, type GamepadInput } from "../player/GamepadInput.js";
+import { bindings, type KeyAction } from "../input/bindings.js";
+import { inputDevice } from "../input/device.js";
+import { keyTok, mouseTok, padTok } from "../ui/glyphs.js";
+import type { MenuNav } from "../ui/MenuNav.js";
 import { Minimap, type GateLook, type MinimapView } from "../ui/Minimap.js";
 import { LocalPlayer } from "../player/LocalPlayer.js";
 import { RemotePlayer, SWING_SECONDS } from "../player/RemotePlayer.js";
@@ -248,6 +251,10 @@ export class GameSession {
     private readonly net: NetworkClient,
     private readonly hud: Hud,
     private readonly env: EnvironmentViews,
+    /** The page's controller (polled by the app every frame, shared with the title screen). */
+    private readonly pad: GamepadInput,
+    /** Menu navigation for every overlay (pause, settings, dialogs). */
+    private readonly nav: MenuNav,
   ) {
     this.propView = env.props;
     this.roundView = env.round;
@@ -292,8 +299,8 @@ export class GameSession {
     renderer.canvas.addEventListener("click", this.requestLock);
     window.addEventListener("keydown", this.onKeyDown);
     document.addEventListener("mousedown", this.onMouseDown);
-    for (const t of ["keydown", "mousedown", "mousemove"]) window.addEventListener(t, this.onKbmInput, true);
-    this.bindPadSettings();
+    // The menu's controller / keyboard "back" (B, Start) and A on Resume: carry on with the controller.
+    this.hud.onPauseNav({ back: () => this.padResume() });
 
     // Hunter's club in first person (a child of the camera, so the camera joins the scene).
     const wood = new THREE.MeshLambertMaterial({ color: 0x4a3524, flatShading: true });
@@ -335,41 +342,34 @@ export class GameSession {
   /** Lineup only: the menu opened with Esc. */
   private lineupMenuOpen = false;
   /** Controller: playing with a gamepad (no pointer lock needed); the menu then shows only when opened with Start. */
-  private readonly pad = new GamepadInput();
   private padPlay = false;
   private padMenuOpen = false;
-  /** performance.now() of the last real keyboard / mouse input (vs. `pad.lastUsed`), to pick which key names hints show. */
-  private kbmLastUsed = 0;
-  private readonly onKbmInput = (e: Event): void => {
-    if (!e.isTrusted) return; // the tutorial's synthetic arrow keys come from the controller
-    if (e instanceof MouseEvent && e.type === "mousemove" && Math.hypot(e.movementX, e.movementY) < 4) return;
-    this.kbmLastUsed = performance.now();
-  };
   /** The player is on the controller (used it more recently than mouse and keyboard). */
   private get usingPad(): boolean {
-    return this.pad.connected && this.pad.lastUsed > this.kbmLastUsed;
+    return inputDevice.usingPad;
   }
   /** "pad" while the player is on the controller, else "kbm" (How to Play key names). */
   get inputDevice(): "kbm" | "pad" {
-    return this.usingPad ? "pad" : "kbm";
+    return inputDevice.current;
   }
 
-  /** Key / button name for an action, for hints: keyboard and mouse, or the controller. */
+  /**
+   * Key / button for an action, for hints: a glyph token (drawn as a keycap or
+   * controller button by the HUD; plain text reads as the key's name). Follows
+   * the player's bindings.
+   */
   private k(action: "interact" | "ready" | "revert" | "primary" | "mic" | "spectate"): string {
     const pad = this.usingPad;
     switch (action) {
-      case "interact": return pad ? "X" : "E";
-      case "ready": return pad ? "Y" : "Enter";
-      case "revert": return pad ? "B" : "R";
-      case "primary": return pad ? "RT" : "Left click";
-      case "mic": return pad ? "D-pad ↑" : "T";
-      case "spectate": return pad ? "D-pad ← / →" : "click or 1–9";
+      case "interact": return pad ? padTok(bindings.padOf("interact")) : keyTok(bindings.keyLabel("interact"));
+      case "ready": return pad ? padTok(bindings.padOf("ready")) : keyTok(bindings.keyLabel("ready"));
+      case "revert": return pad ? padTok(bindings.padOf("revert")) : keyTok(bindings.keyLabel("revert"));
+      case "primary": return pad ? padTok(bindings.padOf("primary")) : mouseTok("Left click");
+      case "mic": return pad ? padTok(bindings.padOf("mic")) : keyTok(bindings.keyLabel("mic"));
+      case "spectate": return pad ? `${padTok(PAD.Left)} / ${padTok(PAD.Right)}` : "click or 1–9";
     }
   }
 
-  /** Controller menu navigation: index of the highlighted control in the open overlay. */
-  private navIndex = 0;
-  private navScope: HTMLElement | null = null;
   private lastPauseShown: boolean | null = null;
   private lineupAsked = false;
 
@@ -1095,7 +1095,23 @@ export class GameSession {
 
   /** Watch a given player (spectate bar, number keys), if they can be watched. */
   private spectate(id: string): void {
-    if (this.spectatePool().some((r) => r.sessionId === id)) this.spectating = id;
+    if (!this.spectatePool().some((r) => r.sessionId === id)) return;
+    this.spectating = id;
+    if (this.room) this.updateSpectateBar(this.room); // highlight the pick right away, not on the next frame
+  }
+
+  /** Spectate bar: the teammates still in play, for a survivor who is out. */
+  private updateSpectateBar(room: NetRoomState): void {
+    if (this.survivorSpectating) {
+      const team = this.spectateCandidates();
+      this.spectateTarget(); // keeps the selection valid
+      this.hud.setSpectate(team.length > 0 ? team.map((r) => ({
+        id: r.sessionId, name: this.nameOf(r.sessionId) || "Survivor", color: room.players.get(r.sessionId)?.colorIndex ?? 0,
+        status: r.status === "downed" ? "down" : r.renderProp !== NO_PROP ? "disguised" : "",
+      })) : null, this.spectating);
+    } else {
+      this.hud.setSpectate(null, "");
+    }
   }
 
   private spectateTarget(): RemotePlayer | null {
@@ -1658,17 +1674,7 @@ export class GameSession {
       const why = role === "spectator" ? "Match in progress" : status === "escaped" ? "You escaped!" : "You are out of this round";
       banner = `${why}${name ? ` · watching <strong>${name}</strong> · ${this.usingPad ? this.k("spectate") : this.survivorSpectating ? "click or 1–9" : "click"} to switch` : ""}`;
     }
-    // Spectate bar: the teammates still in play, for a survivor who is out.
-    if (this.survivorSpectating) {
-      const team = this.spectateCandidates();
-      this.spectateTarget(); // keeps the selection valid
-      this.hud.setSpectate(team.length > 0 ? team.map((r) => ({
-        id: r.sessionId, name: this.nameOf(r.sessionId) || "Survivor", color: room.players.get(r.sessionId)?.colorIndex ?? 0,
-        status: r.status === "downed" ? "down" : r.renderProp !== NO_PROP ? "disguised" : "",
-      })) : null, this.spectating);
-    } else {
-      this.hud.setSpectate(null, "");
-    }
+    this.updateSpectateBar(room);
     const badge = role === "spectator" || (inRound && !me.alive) ? "spectator" : role;
     this.hud.setMatch(badge, banner);
 
@@ -1683,7 +1689,7 @@ export class GameSession {
       const obj = `Machines ${room.objectivesDone}/${BALANCE.objectives.required}${gates}`;
       // The hunter sees "in play" (active + down together): a decoy going down must not show up as a change.
       const surv = role === "hunter" ? ` · survivors ${active + down} in play, ${caged} captured, ${escaped} escaped` : "";
-      this.hud.setRoundInfo(room.phase === "preparation" ? `Head start ${fmtTime(left)}` : fmtTime(left), room.phase === "active" && left <= 60, obj + surv);
+      this.hud.setRoundInfo(room.phase === "preparation" ? `Head start ${fmtTime(left)}` : fmtTime(left), room.phase === "active" && left <= 60, obj + surv, { done: room.objectivesDone, required: BALANCE.objectives.required });
     } else {
       this.hud.setRoundInfo(null, false, "");
     }
@@ -1774,7 +1780,7 @@ export class GameSession {
     const interact = this.inPlay && status !== "downed" && status !== "carried" && me.action === "" ? this.interactPrompt() : "";
     const driving = local.form.params.vehicle !== undefined;
     const prompt = !this.inPlay || status === "downed" || status === "carried" ? ""
-      : driving ? `${this.usingPad ? "Left stick: drive and steer" : "W drive  ·  S brake / reverse  ·  A D steer"}  ·  fuel ${Math.ceil((me.tractorFuel ?? 0) / 60)} s  ·  ${this.k("interact")} to get off${room.phase === "lobby" || room.phase === "countdown" ? "" : " (you can't get back on)"}`
+      : driving ? `${this.usingPad ? "Left stick: drive and steer" : `${keyTok(bindings.keyLabel("forward"))} drive  ·  ${keyTok(bindings.keyLabel("back"))} brake / reverse  ·  ${keyTok(bindings.keyLabel("left"))} ${keyTok(bindings.keyLabel("right"))} steer`}  ·  fuel ${Math.ceil((me.tractorFuel ?? 0) / 60)} s  ·  ${this.k("interact")} to get off${room.phase === "lobby" || room.phase === "countdown" ? "" : " (you can't get back on)"}`
       : role === "hunter" && me.carrying && me.action === "" ? `Carrying a survivor  ·  hold ${this.k("interact")} at a prison lock to lock them in`
       : interact ? interact
       : local.form.type ? `You are a ${local.form.type.name.toLowerCase()}  ·  ${this.k("revert")} to return to normal${role === "survivor" && room.phase === "active" ? `  ·  hold ${this.k("interact")} at a machine` : ""}`
@@ -1965,26 +1971,27 @@ export class GameSession {
       this.refreshPause();
       return;
     }
+    const action: KeyAction | null = bindings.actionForCode(e.code);
     if (this.lineupShown && !e.repeat && !(e.target instanceof HTMLInputElement)) {
-      // Lineup keys: 1 / 2 pick a role, Enter goes to the farm, Esc toggles the menu.
+      // Lineup keys: 1 / 2 pick a role, the Ready key (Enter) goes to the farm, Esc toggles the menu.
       if (e.code === "Escape") { this.lineupMenuOpen = !this.lineupMenuOpen; this.refreshPause(); return; }
-      if (e.code === "Enter") { e.preventDefault(); if (!this.lineupMenuOpen) this.enterFarm(); return; }
+      if (action === "ready") { e.preventDefault(); if (!this.lineupMenuOpen) this.enterFarm(); return; }
       if (e.code === "Digit1" || e.code === "Numpad1") { this.pickRole("survivor"); return; }
       if (e.code === "Digit2" || e.code === "Numpad2") { this.pickRole("hunter"); return; }
     }
-    if (e.code === "F3") {
+    if (action === "netstats") {
       e.preventDefault();
       this.hud.toggleDebug();
       this.lastDebugUpdate = 0; // refresh on the next frame
-    } else if (e.code === "Enter" && !e.repeat && !(e.target instanceof HTMLInputElement)) {
+    } else if (action === "ready" && !e.repeat && !(e.target instanceof HTMLInputElement)) {
       this.toggleReady();
-    } else if (e.code === "KeyM" && !e.repeat && !(e.target instanceof HTMLInputElement)) {
+    } else if (action === "sound" && !e.repeat && !(e.target instanceof HTMLInputElement)) {
       this.toggleMute();
-    } else if (e.code === "KeyT" && !e.repeat && !(e.target instanceof HTMLInputElement)) {
+    } else if (action === "mic" && !e.repeat && !(e.target instanceof HTMLInputElement)) {
       this.toggleMic();
-    } else if (e.code === "KeyV" && !e.repeat && !(e.target instanceof HTMLInputElement)) {
+    } else if (action === "global" && !e.repeat && !(e.target instanceof HTMLInputElement)) {
       this.toggleGlobalVoice();
-    } else if (/^Digit[1-9]$/.test(e.code) && !e.repeat && !(e.target instanceof HTMLInputElement) && this.survivorSpectating) {
+    } else if (action === null && /^Digit[1-9]$/.test(e.code) && !e.repeat && !(e.target instanceof HTMLInputElement) && this.survivorSpectating) {
       // Spectate bar: 1–9 watch that teammate.
       const r = this.spectateCandidates()[Number(e.code.slice(5)) - 1];
       if (r) this.spectate(r.sessionId);
@@ -2040,30 +2047,16 @@ export class GameSession {
   }
 
   /**
-   * Controller, every frame: menus (D-pad / stick + A / B), the lineup (← / →
-   * role, A to the farm), the tutorial, and in play the look stick and the
-   * one-shot actions (RT swing / copy, Y ready, D-pad mic / Global Voice /
-   * spectate). Held gameplay buttons go through `tick` like the keyboard's.
+   * Controller, every frame (the app polled it already): menus, dialogs and
+   * How to Play go through menu navigation; then the lineup (← / → role, A to
+   * the farm), and in play the look stick and the one-shot actions (swing /
+   * copy, ready, mic, Global Voice, spectate; buttons from the bindings).
+   * Held gameplay buttons go through `tick` like the keyboard's.
    */
   private handlePad(dt: number): void {
     const pad = this.pad;
-    pad.poll(dt);
-    this.updatePadStatus(dt);
     if (!pad.connected) return;
-    const tutorial = document.getElementById("tutorial");
-    if (tutorial && !tutorial.hidden) {
-      const d = pad.nav();
-      const key = d === "left" ? "ArrowLeft" : d === "right" || pad.pressed(PAD.A) ? "ArrowRight" : pad.pressed(PAD.B) || pad.pressed(PAD.Start) ? "Escape" : null;
-      if (key) window.dispatchEvent(new KeyboardEvent("keydown", { code: key, key, bubbles: true }));
-      return;
-    }
-    const pause = document.getElementById("pause")!;
-    if (!pause.hidden) {
-      if (pad.pressed(PAD.Start) || pad.pressed(PAD.B)) { this.padResume(); return; }
-      this.menuNav(pause);
-      return;
-    }
-    this.clearNav();
+    if (this.nav.handlePad(pad)) return; // a menu, a dialog or How to Play is open
     if (this.lineupShown) {
       if (pad.pressed(PAD.Start)) { this.lineupMenuOpen = true; this.refreshPause(); return; }
       const d = pad.nav();
@@ -2080,10 +2073,10 @@ export class GameSession {
     if (pad.pressed(PAD.Start)) { this.padOpenMenu(); return; }
     if (this.lastPauseShown) return;
     pad.applyLook(this.look, dt);
-    if (pad.pressed(PAD.RT)) this.primaryAction();
-    if (pad.pressed(PAD.Y)) this.toggleReady();
-    if (pad.pressed(PAD.Up)) this.toggleMic();
-    if (pad.pressed(PAD.Down)) this.toggleGlobalVoice();
+    if (pad.pressed(bindings.padOf("primary"))) this.primaryAction();
+    if (pad.pressed(bindings.padOf("ready"))) this.toggleReady();
+    if (pad.pressed(bindings.padOf("mic"))) this.toggleMic();
+    if (pad.pressed(bindings.padOf("global"))) this.toggleGlobalVoice();
     if (!this.inPlay) {
       const step = pad.pressed(PAD.Right) || pad.pressed(PAD.RB) ? 1 : pad.pressed(PAD.Left) || pad.pressed(PAD.LB) ? -1 : 0;
       if (step !== 0) {
@@ -2095,74 +2088,10 @@ export class GameSession {
     }
   }
 
-  private padSettingListeners: Array<[HTMLElement, string, () => void]> = [];
-  /** The Controller tab's look speed / invert / vibration settings (remembered). */
-  private padStatusT = 0;
-  private padStatusText = "";
-
-  /** The controls guide's controller line: which pad, read how, and what's held right now (a live button check). */
-  private updatePadStatus(dt: number): void {
-    this.padStatusT -= dt;
-    if (this.padStatusT > 0) return;
-    this.padStatusT = 0.1;
-    const el = document.getElementById("pad-status");
-    if (!el || !el.offsetParent) return; // only while the controls guide is open
-    const pad = this.pad;
-    let html: string;
-    if (!pad.connected) html = "No controller found: connect one and press any button.";
-    else {
-      const how = pad.layoutSource === "browser" ? "recognised by the browser"
-        : pad.layoutSource === "chosen" ? "your choice"
-          : pad.layoutSource === "unrecognised" ? "not recognised: if buttons are wrong, pick a layout above"
-            : "detected";
-      const held = pad.heldNames();
-      html = `<b>${escapeHtml(pad.name)}</b> · ${escapeHtml(layoutLabel(pad.layout))} (${how})<br>Pressed: ${held.length ? `<b>${held.join(" ")}</b>` : "press a button to check it reads right"}`;
-    }
-    if (html !== this.padStatusText) { this.padStatusText = html; el.innerHTML = html; }
-    const lay = document.getElementById("pad-layout") as HTMLSelectElement | null;
-    if (lay && document.activeElement !== lay) lay.value = pad.chosenLayout ?? "";
-  }
-
-  private bindPadSettings(): void {
-    const sens = document.getElementById("pad-sens") as HTMLInputElement | null;
-    const val = document.getElementById("pad-sens-val");
-    const inv = document.getElementById("pad-invert") as HTMLSelectElement | null;
-    const rum = document.getElementById("pad-rumble") as HTMLSelectElement | null;
-    if (!sens || !inv || !rum) return;
-    const lay = document.getElementById("pad-layout") as HTMLSelectElement | null;
-    if (lay && lay.options.length === 1) {
-      for (const k of SELECTABLE_LAYOUTS) lay.add(new Option(layoutLabel(k), k));
-    }
-    if (lay) {
-      lay.value = this.pad.chosenLayout ?? "";
-      const onLayout = () => this.pad.chooseLayout((lay.value || null) as PadLayoutKind | null);
-      lay.addEventListener("change", onLayout);
-      this.padSettingListeners.push([lay, "change", onLayout]);
-    }
-    const st = this.pad.settings;
-    sens.value = String(Math.round(st.sensitivity * 100));
-    if (val) val.textContent = `${sens.value}%`;
-    inv.value = st.invertY ? "1" : "0";
-    rum.value = st.rumble ? "1" : "0";
-    const on = (el: HTMLElement, ev: string, fn: () => void) => { el.addEventListener(ev, fn); this.padSettingListeners.push([el, ev, fn]); };
-    on(sens, "input", () => {
-      st.sensitivity = Number(sens.value) / 100;
-      if (val) val.textContent = `${sens.value}%`;
-      savePadSettings(st);
-    });
-    on(inv, "change", () => { st.invertY = inv.value === "1"; savePadSettings(st); });
-    on(rum, "change", () => {
-      st.rumble = rum.value === "1";
-      savePadSettings(st);
-      if (st.rumble) this.pad.rumble(0.5, 120); // a taste of it
-    });
-  }
-
   /** Close the menu and carry on with the controller (Start / B / Play). */
   private padResume(): void {
     if (this.lineupShown) this.lineupMenuOpen = false;
     else { this.padPlay = true; this.padMenuOpen = false; }
-    this.clearNav();
     this.refreshPause();
   }
 
@@ -2172,43 +2101,6 @@ export class GameSession {
     this.padMenuOpen = true;
     this.look.releaseLock();
     this.refreshPause();
-  }
-
-  /** D-pad / stick through the visible controls of an overlay; ← / → also move sliders and lists; A presses. */
-  private menuNav(scope: HTMLElement): void {
-    const items = Array.from(scope.querySelectorAll<HTMLElement>("button, select, input[type=range]"))
-      .filter((e) => e.offsetParent !== null && !(e as HTMLButtonElement).disabled);
-    if (items.length === 0) return;
-    if (this.navScope !== scope) { this.clearNav(); this.navScope = scope; this.navIndex = Math.max(0, items.findIndex((e) => e.id === "resume-btn")); }
-    this.navIndex = Math.min(this.navIndex, items.length - 1);
-    const d = this.pad.nav();
-    const cur = items[this.navIndex]!;
-    if ((d === "left" || d === "right") && (cur instanceof HTMLInputElement || cur instanceof HTMLSelectElement)) {
-      if (cur instanceof HTMLInputElement) {
-        const step = Number(cur.step) || 1;
-        cur.value = String(clamp(Number(cur.value) + (d === "right" ? step : -step), Number(cur.min), Number(cur.max)));
-        cur.dispatchEvent(new Event("input", { bubbles: true }));
-      } else {
-        cur.selectedIndex = clamp(cur.selectedIndex + (d === "right" ? 1 : -1), 0, cur.options.length - 1);
-        cur.dispatchEvent(new Event("change", { bubbles: true }));
-      }
-    } else if (d) {
-      this.navIndex = (this.navIndex + (d === "down" || d === "right" ? 1 : -1) + items.length) % items.length;
-      items[this.navIndex]!.scrollIntoView({ block: "nearest" });
-    }
-    for (const e of items) e.classList.toggle("pad-focus", e === items[this.navIndex]);
-    if (this.pad.pressed(PAD.A)) {
-      const target = items[this.navIndex]!;
-      if (target.id === "resume-btn") this.padResume();
-      else target.click();
-    }
-  }
-
-  private clearNav(): void {
-    if (!this.navScope) return;
-    for (const e of Array.from(this.navScope.querySelectorAll(".pad-focus"))) e.classList.remove("pad-focus");
-    this.navScope = null;
-    this.navIndex = 0;
   }
 
   /** Tests: controller state. */
@@ -2337,8 +2229,7 @@ export class GameSession {
     this.renderer.canvas.removeEventListener("click", this.requestLock);
     window.removeEventListener("keydown", this.onKeyDown);
     document.removeEventListener("mousedown", this.onMouseDown);
-    for (const t of ["keydown", "mousedown", "mousemove"]) window.removeEventListener(t, this.onKbmInput, true);
-    for (const [el, ev, fn] of this.padSettingListeners) el.removeEventListener(ev, fn);
+    this.hud.onPauseNav(null);
     this.propView.reset();
     this.viewModel.removeFromParent();
     this.abilityFx.group.removeFromParent();

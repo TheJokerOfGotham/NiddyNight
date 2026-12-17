@@ -10,12 +10,21 @@ import { Lobby } from "./ui/Lobby.js";
 import { Tutorial } from "./ui/Tutorial.js";
 import { buildEnvironment } from "./world/Environment.js";
 import { QUALITY_PRESETS, loadQuality, saveQuality, type QualityLevel } from "./core/quality.js";
+import { readAudioPrefs, writeAudioPrefs } from "./fx/Effects.js";
+import { inputDevice } from "./input/device.js";
+import { GamepadInput } from "./player/GamepadInput.js";
+import { Confirm, OnScreenKeyboard } from "./ui/Dialogs.js";
+import { initFullscreenButtons } from "./ui/fullscreen.js";
+import { MenuNav } from "./ui/MenuNav.js";
+import { SettingsView } from "./ui/SettingsView.js";
+import { applyUiPrefs } from "./ui/uiSettings.js";
 
 /**
  * App shell: lobby <-> game session state machine and the render loop.
  * The 3D scene renders behind the lobby too (slow orbiting camera).
  */
 async function main(): Promise<void> {
+  applyUiPrefs(); // interface size, skill-check size, reduced motion
   await initPhysics();
 
   const renderer = new Renderer(el("app"));
@@ -39,28 +48,47 @@ async function main(): Promise<void> {
   net.thunderSeconds = clientConfig.debug ? Number(new URLSearchParams(window.location.search).get("thunder") ?? 0) || 0 : 0;
   let session: GameSession | null = null;
 
+  // Audio from the title screen's Settings (no session yet): remembered, used by the next room.
+  const showAudioPrefs = () => {
+    const a = readAudioPrefs();
+    hud.setVolumeUI(a.master, a.muted, a.ambient, a.effects);
+  };
   const hud = new Hud({
     onResume: () => session?.requestLock(),
     onLeave: () => void net.leave(),
-    onVolume: (v) => session?.setVolume(v),
-    onMute: () => session?.toggleMute(),
+    onVolume: (v) => (session ? session.setVolume(v) : void writeAudioPrefs({ master: v })),
+    onMute: () => {
+      if (session) { session.toggleMute(); return; }
+      writeAudioPrefs({ muted: !readAudioPrefs().muted });
+      showAudioPrefs();
+    },
     onQuality: (level) => setQuality(level),
-    onAmbient: (v) => session?.setAmbientVolume(v),
-    onEffects: (v) => session?.setEffectsVolume(v),
+    onAmbient: (v) => (session ? session.setAmbientVolume(v) : void writeAudioPrefs({ ambient: v })),
+    onEffects: (v) => (session ? session.setEffectsVolume(v) : void writeAudioPrefs({ effects: v })),
     onVoiceVolume: (v) => session?.setVoiceVolume(v),
   });
   hud.setQualityUI(env.quality.level);
 
+  // One controller and one menu navigator for the whole page (title screen and rooms).
+  const pad = new GamepadInput();
+  const nav = new MenuNav(el("nav-prompts"));
+  const confirm = new Confirm(nav);
+  const osk = new OnScreenKeyboard(nav);
+  const settings = new SettingsView(pad, nav);
+  hud.attachNav(nav, confirm);
+  initFullscreenButtons();
+
   // How to Play: optional, from the title screen, the lobby panel and the pause menu.
   // In a room it opens on your role (or lobby pick); the game keeps running underneath.
   const tutorial = new Tutorial();
-  tutorial.deviceOf = () => (session?.inputDevice ?? "kbm");
+  tutorial.deviceOf = () => inputDevice.current;
+  nav.blocked = () => !el("tutorial").hidden; // How to Play has its own keys
   el("htp-title").addEventListener("click", () => tutorial.open());
   for (const id of ["htp-lobby", "htp-pause", "htp-lineup"]) el(id).addEventListener("click", () => tutorial.open(session?.tutorialRole ?? null));
 
   const enterRoom = (room: GameRoom) => {
     session?.dispose();
-    const s = new GameSession(renderer, net, hud, env);
+    const s = new GameSession(renderer, net, hud, env, pad, nav);
     session = s;
     net.listen({
       onState: (state) => s.onState(state),
@@ -106,6 +134,7 @@ async function main(): Promise<void> {
       }
     },
   }, clientConfig.serverUrl);
+  lobby.attachNav(nav, osk, () => { showAudioPrefs(); hud.openSettings(); });
   lobby.show();
 
   // Best effort: tell the server we're leaving on purpose so our avatar is
@@ -257,6 +286,10 @@ async function main(): Promise<void> {
     const frameStart = performance.now();
     const dt = Math.min((now - last) / 1000, 0.25);
     last = now;
+    // The controller: read once per frame, for menus everywhere and for play.
+    pad.poll(dt);
+    inputDevice.updatePad(pad.connected, pad.lastUsed, pad.id);
+    if (!session && pad.connected) nav.handlePad(pad); // title screen, its Settings, How to Play
     if (session) {
       session.frame(now, dt);
     } else if (freeCam) {
@@ -269,6 +302,8 @@ async function main(): Promise<void> {
       renderer.camera.position.set(-6 + Math.sin(a) * 34, 16, -10 + Math.cos(a) * 34);
       renderer.camera.lookAt(-6, 0, -10);
     }
+    nav.sync();
+    settings.update(dt);
     env.update(dt);
     // The lobby backdrop has weather too (no server tick yet: a local clock).
     if (!session) env.updateWeather(now * 0.06, dt, renderer.camera.position, !!freeCam && freeCamUnderRoof);

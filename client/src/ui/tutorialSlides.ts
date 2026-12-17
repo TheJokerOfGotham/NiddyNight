@@ -13,19 +13,48 @@
  *
  * Key names are written as tokens ({interact}, {primary}, ...) and filled in
  * when shown: keyboard / mouse names, or controller buttons for a player on a
- * controller (see KEY_NAMES).
+ * controller (see keyNames), following the player's own bindings.
  */
+
+import { PAD_BUTTON, bindings, type KeyAction, type PadAction, type PadStyle } from "../input/bindings.js";
+import { inputDevice } from "../input/device.js";
+import { keyTok, mouseTok, padTok, plainText } from "./glyphs.js";
 
 export type KeyToken = "interact" | "primary" | "revert" | "ability1" | "ability2" | "roll" | "ready" | "mic" | "global" | "spectate" | "pick" | "enter" | "menu";
 
-export const KEY_NAMES: Record<"kbm" | "pad", Record<KeyToken, string>> = {
-  kbm: { interact: "E", primary: "Left click", revert: "R", ability1: "Q", ability2: "F", roll: "C", ready: "Enter", mic: "T", global: "V", spectate: "1–9", pick: "1 / 2", enter: "Enter", menu: "Esc" },
-  pad: { interact: "X", primary: "RT", revert: "B", ability1: "LB", ability2: "RB", roll: "LT", ready: "Y", mic: "D-pad ↑", global: "D-pad ↓", spectate: "D-pad ← / →", pick: "D-pad ← / →", enter: "A", menu: "Start" },
-};
+/** Key names for a device, from the player's current bindings (defaults: E, Left click, R, Q, F, ...). */
+export function keyNames(device: "kbm" | "pad", style: PadStyle = inputDevice.padStyle): Record<KeyToken, string> {
+  return Object.fromEntries(Object.entries(richNames(device)).map(([t, v]) => [t, plainText(v, style)])) as Record<KeyToken, string>;
+}
 
-/** Replace {token}s with the key names for a device. */
+/** The same as glyph tokens (drawn as keycaps / controller buttons). */
+function richNames(device: "kbm" | "pad"): Record<KeyToken, string> {
+  const k = (a: KeyAction) => keyTok(bindings.keyLabel(a));
+  const p = (a: PadAction) => padTok(bindings.padOf(a));
+  const lr = `${padTok(PAD_BUTTON.Left)} / ${padTok(PAD_BUTTON.Right)}`;
+  if (device === "pad") {
+    return {
+      interact: p("interact"), primary: p("primary"), revert: p("revert"), ability1: p("ability1"), ability2: p("ability2"), roll: p("sprint"),
+      ready: p("ready"), mic: p("mic"), global: p("global"), spectate: lr, pick: lr, enter: padTok(PAD_BUTTON.A), menu: padTok(PAD_BUTTON.Start),
+    };
+  }
+  return {
+    interact: k("interact"), primary: mouseTok("Left click"), revert: k("revert"), ability1: k("ability1"), ability2: k("ability2"), roll: k("roll"),
+    ready: k("ready"), mic: k("mic"), global: k("global"), spectate: `${keyTok("1")}–${keyTok("9")}`, pick: `${keyTok("1")} / ${keyTok("2")}`,
+    enter: k("ready"), menu: keyTok("Esc"),
+  };
+}
+
+/** Replace {token}s with the key names for a device (plain text). */
 export function fillKeys(text: string, device: "kbm" | "pad"): string {
-  return text.replace(/\{(\w+)\}/g, (m, k: string) => (KEY_NAMES[device] as Record<string, string>)[k] ?? m);
+  const names = keyNames(device);
+  return text.replace(/\{(\w+)\}/g, (m, k: string) => (names as Record<string, string>)[k] ?? m);
+}
+
+/** Replace {token}s with glyph tokens (drawn by glyphs.ts renderRich). */
+export function fillKeysRich(text: string, device: "kbm" | "pad"): string {
+  const names = richNames(device);
+  return text.replace(/\{(\w+)\}/g, (m, k: string) => (names as Record<string, string>)[k] ?? m);
 }
 
 export type TutorialRole = "survivor" | "hunter";

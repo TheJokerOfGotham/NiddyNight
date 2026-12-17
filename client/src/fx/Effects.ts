@@ -116,28 +116,11 @@ export class Effects {
     this.ps.set(0, 0, 0);
     for (let i = 0; i < PUDDLES; i++) this.puddles.setMatrixAt(i, this.pm.compose(this.pp.set(0, -100, 0), this.pq, this.ps));
     scene.add(this.puddles);
-    try {
-      const a = window.localStorage.getItem(AUDIO_KEY);
-      if (a !== null) {
-        const v = JSON.parse(a) as { master?: number; ambient?: number; effects?: number; muted?: boolean };
-        const ok = (n: unknown, d: number) => (typeof n === "number" && Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : d);
-        this._volume = ok(v.master, this._volume);
-        this._ambient = ok(v.ambient, this._ambient);
-        this._effects = ok(v.effects, this._effects);
-        this._muted = v.muted === true;
-      } else {
-        // Milestone 6 setting: "volume:muted".
-        const v = window.localStorage.getItem(VOLUME_KEY);
-        if (v !== null) {
-          const [vol, muted] = v.split(":");
-          const n = Number(vol);
-          if (Number.isFinite(n)) this._volume = Math.min(1, Math.max(0, n));
-          this._muted = muted === "1";
-        }
-      }
-    } catch {
-      /* storage unavailable or corrupt: defaults */
-    }
+    const prefs = readAudioPrefs();
+    this._volume = prefs.master;
+    this._ambient = prefs.ambient;
+    this._effects = prefs.effects;
+    this._muted = prefs.muted;
   }
 
   /** Call from a user gesture once (browsers start audio suspended). */
@@ -1163,4 +1146,50 @@ export class Effects {
     }
     void this.audio?.close().catch(() => {});
   }
+}
+
+/** Saved audio settings (master, ambience, effects, mute), with the defaults for anything unset. */
+export interface AudioPrefs {
+  master: number;
+  ambient: number;
+  effects: number;
+  muted: boolean;
+}
+
+export function readAudioPrefs(): AudioPrefs {
+  const out: AudioPrefs = { master: 0.8, ambient: 0.8, effects: 1, muted: false };
+  try {
+    const a = window.localStorage.getItem(AUDIO_KEY);
+    if (a !== null) {
+      const v = JSON.parse(a) as { master?: number; ambient?: number; effects?: number; muted?: boolean };
+      const ok = (n: unknown, d: number) => (typeof n === "number" && Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : d);
+      out.master = ok(v.master, out.master);
+      out.ambient = ok(v.ambient, out.ambient);
+      out.effects = ok(v.effects, out.effects);
+      out.muted = v.muted === true;
+    } else {
+      // Milestone 6 setting: "volume:muted".
+      const v = window.localStorage.getItem(VOLUME_KEY);
+      if (v !== null) {
+        const [vol, muted] = v.split(":");
+        const n = Number(vol);
+        if (Number.isFinite(n)) out.master = Math.min(1, Math.max(0, n));
+        out.muted = muted === "1";
+      }
+    }
+  } catch {
+    /* storage unavailable or corrupt: defaults */
+  }
+  return out;
+}
+
+/** Change saved audio settings while no game is running (the title screen); a session's Effects reads them when it starts. */
+export function writeAudioPrefs(patch: Partial<AudioPrefs>): AudioPrefs {
+  const next = { ...readAudioPrefs(), ...patch };
+  try {
+    window.localStorage.setItem(AUDIO_KEY, JSON.stringify(next));
+  } catch {
+    /* ignore */
+  }
+  return next;
 }

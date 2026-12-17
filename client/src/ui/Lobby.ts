@@ -1,5 +1,7 @@
-import { normalizeRoomCode } from "@niddynight/shared";
+import { ROOM_CODE_LENGTH, normalizeRoomCode } from "@niddynight/shared";
+import type { OnScreenKeyboard } from "./Dialogs.js";
 import { el } from "./dom.js";
+import type { MenuNav } from "./MenuNav.js";
 
 const NAME_KEY = "niddynight.name";
 
@@ -32,6 +34,30 @@ export class Lobby {
     this.joinBtn.addEventListener("click", () => this.submitJoin());
     this.codeInput.addEventListener("keydown", (e) => {
       if (e.key === "Enter") this.submitJoin();
+    });
+  }
+
+  /**
+   * Controller / keyboard navigation of the title menu. A on a text field
+   * opens the on-screen keyboard; a full room code then moves on to Join.
+   */
+  attachNav(nav: MenuNav, osk: OnScreenKeyboard, openSettings: () => void): void {
+    el("settings-title").addEventListener("click", openSettings);
+    nav.register({
+      id: "title", root: this.root, z: 10,
+      isOpen: () => !this.root.hidden,
+      initial: () => (this.createBtn.disabled ? this.nameInput : this.createBtn),
+      activate: (target, via) => {
+        if (via !== "pad") return false;
+        if (target === this.nameInput) { osk.open(this.nameInput, "name", "Your name"); return true; }
+        if (target === this.codeInput) {
+          osk.open(this.codeInput, "code", "Room code", () => {
+            if (this.codeInput.value.length === ROOM_CODE_LENGTH) nav.focus(this.joinBtn, "pad");
+          });
+          return true;
+        }
+        return false;
+      },
     });
   }
 

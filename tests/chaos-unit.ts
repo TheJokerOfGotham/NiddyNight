@@ -151,7 +151,9 @@ section("Ground Slam");
   const hits = v.abilities.slam("H", v.tick, v.actors());
   const ids = hits.map((h) => h.id).sort().join();
   const nb = v.bodies.get("N")!.state;
-  check("the shockwave hits disguised survivors within the radius, not those outside, in human form or protected", ids === "L,N", ids);
+  check("the shockwave hits survivors within the radius, disguised or in human form, not those outside or protected", ids === "L,N,U", ids);
+  const human = v.players.get("U")!, ub = v.bodies.get("U")!.state;
+  check("a survivor in human form takes the slam's damage and is thrown outward with a hop", human.health === 100 - AB.slam.damage && ub.vz > 4 && ub.vy > 3, `health ${human.health}, v (${ub.vx.toFixed(1)}, ${ub.vy.toFixed(1)}, ${ub.vz.toFixed(1)})`);
   // A barrel is round and top-heavy: the shockwave bowls it over (most of the push goes into the fall).
   check("hit: a barrel is bowled over outward with a hop", nb.vx > 2 && nb.vy > 3 && nb.pose === POSE.falling, `v (${nb.vx.toFixed(1)}, ${nb.vy.toFixed(1)}, ${nb.vz.toFixed(1)}), pose ${nb.pose}`);
   {

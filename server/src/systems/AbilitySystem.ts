@@ -115,9 +115,9 @@ export class AbilitySystem {
 
   /**
    * The slam's shockwave, at the moment the hunter's wind-up ends. Hits every
-   * active, unprotected disguised survivor and decoy within the radius that the
-   * slam can "see" (walls and closed doors shield). Knockback and tip like a
-   * swing, but harder; a little damage that never downs.
+   * active, unprotected survivor (disguised or in human form, like a swing) and
+   * decoy within the radius that the slam can "see" (walls and closed doors
+   * shield). Knockback and tip like a swing, but harder; a little damage that never downs.
    */
   slam(hunterId: string, tick: number, actors: ReadonlyMap<string, Combatant>): SlamHit[] {
     const hb = this.bodies.get(hunterId);
@@ -128,7 +128,7 @@ export class AbilitySystem {
     for (const [id, a] of actors) {
       if (id === hunterId || a.role !== "survivor" || !a.alive || a.status !== "active" || tick < a.protectedUntil) continue;
       const b = this.bodies.get(id);
-      if (!b || b.form.prop === NO_PROP) continue;
+      if (!b) continue;
       const base = b.state.y + b.form.centerToBase;
       if (Math.abs(base - feet) > S.slam.maxHeightDiff) continue;
       if (Math.hypot(b.state.x - origin.x, b.state.z - origin.z) > S.slam.radius) continue;

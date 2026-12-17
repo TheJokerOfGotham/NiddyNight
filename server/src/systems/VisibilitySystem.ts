@@ -14,7 +14,7 @@ const KEEP_TICKS = 60;
 const PVS_EVERY = 10;
 
 /** A driven tractor is loud: its driver's body is sent this far regardless of walls (as far as a swing is heard). */
-const ENGINE_EARSHOT = 40;
+export const ENGINE_EARSHOT = 40;
 
 /** What a client is allowed to receive (keys of the gated maps). */
 export interface VisibleSet {

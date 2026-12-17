@@ -1,0 +1,57 @@
+# Reusable code
+
+Check here before writing a helper, a UI component or a piece of geometry code. UI classes, CSS
+classes and tokens are specified in [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) and are only named here.
+
+## Shared (client + server)
+
+| Need | Use | In |
+|---|---|---|
+| May this player press this now? | `allowedButtons(role, status, phase)` | `shared/src/rules.ts` |
+| Find a spot where a body fits | `findFreeSpot`, `formFitsAt`, `findCopySpot` | `shared/src/props/physics.ts` |
+| Collider, size and tuning for a form | `formFor`, `formSpec`, `HUMAN_FORM`, `HUNTER_FORM`, `TRACTOR_FORM` | `shared/src/props/physics.ts` |
+| What is under the crosshair | `crosshairHit`, `findTransformTarget`, `viewRayHit` | `shared/src/props/physics.ts` |
+| Look up a prop type | `propType`, `PROP_TYPES` | `shared/src/props/catalog.ts` |
+| Reproducible randomness | `seededRandom` | `shared/src/props/placement.ts` |
+| A collision value from trig | `quantize` | `shared/src/map/geometry.ts` |
+| Build map geometry | `wall`, `stairs`, `slab`, `gableRoof`, `box`, `cylinder`, `place` | `shared/src/map/builders.ts` |
+| Furniture and prop shapes | the kit functions | `shared/src/map/furniture.ts` |
+| Copy or create movement state | `createMoveState`, `copyMoveState` | `shared/src/types/player.ts` |
+| Clamp, wrap an angle, clean a name or code | `clamp`, `normalizeAngle`, `sanitizePlayerName`, `normalizeRoomCode` | `shared/src/protocols/messages.ts` |
+
+## Server
+
+| Need | Use | In |
+|---|---|---|
+| A body in the physics world (player or uncontrolled prop) | `PlayerBodies` (`spawn`, `spawnForm`, `placeAt`, `step`) | `server/src/physics/PlayerBodies.ts` |
+| Push a body away from a point | `applyKnockback` | `server/src/systems/CombatSystem.ts` |
+| Damage / disguise health changes | `HealthRules` | `server/src/systems/HealthSystem.ts` |
+| Write a schema field only when changed | the local `set` helper | `server/src/rooms/NiddyRoom.ts` |
+| Send a round event to everyone / to some | `NiddyRoom.sendEvent`, `NiddyRoom.sendTo` | `server/src/rooms/NiddyRoom.ts` |
+| Send an event located at a prop that may be a copy or decoy | `NiddyRoom.sendPropEvent` | `server/src/rooms/NiddyRoom.ts` |
+
+## Client
+
+| Need | Use | In |
+|---|---|---|
+| Show a message, feed line or prompt | `Hud.flashNotice`, `Hud.feed`, `Hud.setPrompt` | `client/src/ui/Hud.ts` |
+| Ask yes / no | `Confirm.ask` | `client/src/ui/Dialogs.ts` |
+| A new overlay with controls | register a `NavLayer` with `MenuNav` | `client/src/ui/MenuNav.ts` |
+| Key or button hint text | `actionTok`, `renderRich` with `bindings` | `client/src/ui/glyphs.ts`, `client/src/input/bindings.ts` |
+| Keyboard vs controller right now | `inputDevice` | `client/src/input/device.ts` |
+| Get a DOM element by id | `el` | `client/src/ui/dom.ts` |
+| Play a sound or particle burst | `Effects` | `client/src/fx/Effects.ts` |
+| Animate a character | `CharacterRig` | `client/src/player/CharacterRig.ts` |
+| Convert filtered state to client shapes | `seenPlayer`, `makeMe`, `entityAsPlayer` | `client/src/networking/views.ts` |
+| Current server tick | `ServerClock` | `client/src/networking/ServerClock.ts` |
+| Quality-dependent rendering | `QUALITY_PRESETS` | `client/src/core/quality.ts` |
+| Load an optional model with a fallback | `AssetLoader` | `client/src/assets/AssetLoader.ts` |
+
+## Tests
+
+| Need | Use | In |
+|---|---|---|
+| A headless player that predicts and reconciles like the browser | the bot in `netBot.ts` | `tests/support/netBot.ts` |
+| Walking routes over the farm | the route data | `tests/routes.ts` |
+| A small level for physics tests | the fixture level | `tests/fixtures/testLevel.ts` |
+| Chromium launch flags (GPU / SwiftShader) | the shared args | `tests/browserArgs.ts` |

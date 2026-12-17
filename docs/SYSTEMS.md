@@ -1,0 +1,126 @@
+# Systems
+
+For each subsystem: entry points, the constraints that are easy to miss, and the tests to run.
+Read the one section you need. Behaviour is described at length in the linked README sections.
+
+## Movement and prediction
+
+- **Code:** `shared/src/physics/movement.ts` (`stepMovement`), `server/src/physics/PlayerBodies.ts`,
+  `server/src/systems/InputQueue.ts`, `client/src/player/LocalPlayer.ts`, `client/src/player/RemotePlayer.ts`
+- **In → out:** input frame + `MoveState` + form → next `MoveState`.
+- **Constraints:** deterministic on both sides; new state must be added to the full loop
+  ([DATA_FLOW](DATA_FLOW.md#adding-predicted-movement-state)); the server simulates at most one
+  input per tick on average (anti-speedhack budget in `InputQueue`); player colliders are sensors.
+- **Extend:** a new way of moving is a form (`formFor` in `shared/src/props/physics.ts`) with its own `MoveParams`.
+- **Tests:** `test:physics`, `test:prop-physics`, `test:clock`; with a server, `test:net`.
+- **More:** [README › Multiplayer synchronisation](../README.md#multiplayer-synchronisation)
+
+## Match lifecycle and roles
+
+- **Code:** `server/src/systems/MatchSystem.ts`, `NiddyRoom.updateMatch`; client `client/src/ui/LineupView.ts`, `client/src/ui/Lobby.ts`
+- **State:** phase (`lobby → countdown → preparation → active → ended → lobby`), role picks, winner.
+- **Constraints:** exactly one hunter pick; roles are locked during a match; `MatchSystem` returns
+  events and the room performs the side effects. **Anything with per-round state must be reset on
+  both `start` and `reset`, and cleaned up in `NiddyRoom.onLeave`.**
+- **Tests:** `test:match`, `test:social`; `test:net-match`, `test:net-lobby`
+- **More:** [README › Rounds and roles](../README.md#rounds-and-roles)
+
+## Round: objectives, capture, escape
+
+- **Code:** `server/src/systems/RoundSystem.ts`; sites in `shared/src/map/farm/objectives.ts`; client `client/src/world/RoundView.ts`
+- **State:** machine and gate progress, channels, skill checks, carrying, prisons.
+- **Edge cases:** interrupted machine/gate work is kept, pick-up/imprison/rescue restart; skill
+  checks are judged by input sequence number, not arrival time; a second capture eliminates;
+  disconnects while working, carrying or captured.
+- **Constraints:** E is shared by several systems; priority is decided in `NiddyRoom.simulate`.
+- **Tests:** `test:round`; `test:net-round`
+- **More:** [README › Objectives](../README.md#objectives), [Downed, capture and rescue](../README.md#downed-capture-and-rescue), [Escape](../README.md#escape)
+
+## Props and disguises
+
+- **Code:** `server/src/systems/PropSystem.ts`, `server/src/systems/PropActions.ts`, `shared/src/props/`;
+  client `client/src/world/PropView.ts`, `client/src/world/PropFx.ts`
+- **State:** `PropSystem` is the only writer of who copies what.
+- **Constraints:** originals never move; one copier per original; the transform is
+  server-confirmed, not predicted; copies and decoys must look and serialise identically; all
+  props render in one `BatchedMesh` with no special material for player-controlled ones.
+- **Tests:** `test:props`, `test:prop-physics`, `test:prop-variety`; `test:net-props`, `test:net-prop-variety`
+- **More:** [README › Props](../README.md#props-catalogue-and-instances), [Transformation lifecycle](../README.md#transformation-lifecycle-copies)
+
+## Combat, health and head-jump
+
+- **Code:** `server/src/systems/CombatSystem.ts`, `server/src/systems/HealthSystem.ts`, `server/src/systems/HeadJumpSystem.ts`; orchestration in `NiddyRoom.swing` / `hurt`
+- **State:** swing cooldown, human and disguise health pools, stun (in the hunter's `MoveState.stun`).
+- **Constraints:** a swing's broadcast is identical for a wall, a prop, a decoy or a survivor;
+  health never refills by transforming; head-jump is a crossing test because colliders are
+  sensors; hits are not lag-compensated.
+- **Tests:** `test:match`, `test:headjump`, `test:prop-physics`; `test:net-match`
+- **More:** [README › Hunter and combat](../README.md#hunter-and-combat), [Head-jump](../README.md#head-jump)
+
+## Abilities
+
+- **Code:** `server/src/systems/AbilitySystem.ts`; burst and slam wind-up live in the shared movement step; client `client/src/fx/AbilityFx.ts`
+- **Constraints:** scan results are `{count, quadrants}` and nothing more; decoys are bodies in
+  `PlayerBodies` with no input and are removed on round end and owner leave.
+- **Tests:** `test:chaos`; `test:net-chaos`
+- **More:** [README › Abilities](../README.md#abilities-milestone-6)
+
+## Press-E interactions
+
+- **Code:** `server/src/systems/InteractionSystem.ts` (doors, light switches, distraction devices),
+  `server/src/systems/PropActions.ts` (cupboards, birdhouses); client `client/src/world/DoorView.ts`, `client/src/world/LightView.ts`, `client/src/world/DeviceView.ts`
+- **Constraints:** range, floor and line of sight judged on the server; a door won't move through
+  a player; door colliders exist in both the server and the prediction world.
+- **Tests:** `test:chaos`, `test:prop-variety`; `test:net-chaos`
+- **More:** [README › Environment](../README.md#environment-doors-lights-distractions)
+
+## Tractor
+
+- **Code:** `server/src/systems/TractorSystem.ts`, `shared/src/physics/tractor.ts`, `stepVehicle` in
+  `shared/src/physics/movement.ts`, client `client/src/world/TractorView.ts`
+- **State:** one tractor per room: parked pose, driver, fuel; `tractorUsed` per survivor per round.
+- **Constraints:** while driven, the driver's body *is* the tractor (`TRACTOR_FORM`, `driving`
+  flag); while parked it is a solid `TractorCollider` on both sides. Every way a ride can end has
+  to park it and place the driver. Warm-up rides are unlimited. The public `tractor*` pose is only
+  written while parked: never put the live position of a driven tractor in room state.
+- **Tests:** `test:tractor`; `test:net-tractor` (needs a `TEST_HOOKS=1` server)
+- **More:** [README › Tractor](../README.md#tractor)
+
+## Voice and hunter proximity
+
+- **Code:** `server/src/systems/VoiceSystem.ts`, `server/src/voiceIce.ts`, `shared/src/social.ts`, `client/src/networking/VoiceChat.ts`
+- **Data:** audio is peer to peer; the server only decides permitted pairs and relays signalling.
+  Proximity is a coarse level sent only to the affected survivor.
+- **Constraints:** never relay between a pair that isn't allowed; TURN secrets stay on the server.
+- **Tests:** `test:social`; `test:net-lobby`, `test:browser-voice`
+- **More:** [README › Voice chat](../README.md#voice-chat), [Hunter proximity](../README.md#hunter-proximity-survivors-only)
+
+## Visibility (anti-cheat)
+
+- **Code:** `server/src/systems/VisibilitySystem.ts`, `.view()` fields in `server/src/schemas/RoomState.ts`
+- **Constraints:** default to not sending. A new per-player field goes in `bodies` or `teams`
+  unless every client, including the hunter, may know it. An event with a position that may
+  belong to a copy or decoy goes through `NiddyRoom.sendPropEvent`, not `sendEvent`.
+- **Tests:** `test:net-security`
+- **More:** [network security audit](milestone-7-network-security.md)
+
+## Map and prop placement
+
+- **Code:** `shared/src/map/`, `shared/src/props/placement.ts`
+- **Constraints:** data only, no renderer types; layouts are deterministic from a seed and must
+  keep routes, sites, doors and spawns clear.
+- **Tests:** `test:map`, `test:placement`; `test:browser-props` for collision parity
+- **More:** [README › The farm](../README.md#the-farm)
+
+## Rendering and audio
+
+- **Code:** `client/src/core/Renderer.ts`, `client/src/world/`, `client/src/render/`, `client/src/fx/`
+- **Constraints:** everything is procedural ([ASSETS](ASSETS.md)); quality-dependent work reads
+  `QUALITY_PRESETS`; avoid per-frame allocations and new draw calls.
+- **Tests:** `test:browser-visual`; `test:perf-m7` for performance-sensitive work
+- **More:** [README › Rendering and performance](../README.md#rendering-and-performance), [Atmosphere and audio](../README.md#atmosphere-and-audio)
+
+## UI
+
+- Fully specified in [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md); [rules/ui.md](../.claude/rules/ui.md) loads for UI files.
+- **Tests:** `test:browser-ui`, `test:gamepad`

@@ -1,5 +1,8 @@
 # Network security audit (Milestone 7, Phase 1)
 
+First written for Milestone 7; last checked against the code on 2026-12-17 (through the drivable
+tractor). Update it in the same change as anything that alters what a client receives.
+
 What each client is sent, and why. This is enforced on the server: every client has its own
 Colyseus `StateView`, and anything outside it is **never encoded** for that client. It is not
 hidden by the UI. Verified by `npm run test:net-security`, which records the state every
@@ -9,14 +12,16 @@ client decodes after every patch, and by role-aware checks in the other network 
 
 | Part | Who receives it | Contents |
 |---|---|---|
-| Room fields | everyone | tick, phase, phase timer, round number, result, winner, escaped / captured / objective counts, round seconds, gate open, cage / gate "guarded" |
-| `objectives[]` | everyone | progress, done, busy (deliberately public: working a station is a risk) |
+| Room fields | everyone | tick, phase, phase timer, round number, result, winner, escaped / captured / objective counts, round seconds, gates powered, any gate open, prop layout seed, Global Voice on/off |
+| Tractor fields | everyone | the driver's session id, and position and heading **while parked only**. While driven the pose stays where the driver got on; the live position is the driver's body, which is filtered |
+| `objectives[]`, `gates[]` | everyone | progress, done, busy (deliberately public: working a station is a risk) |
+| `prisons[]` | everyone | how many captives each holds |
 | `doors[]`, `lights[]`, `devices[]` | everyone | open; on and flicker-until; last fired tick (arming is never synced) |
-| `props[]` (originals) | everyone | resting pose (x, y, z, yaw). **No owner.** |
-| `players` (public) | everyone | name, colour, connected, role, alive, ready, spawn counter, `publicStatus` (none / in_play / captured / escaped / eliminated / spectator; never "downed"), hunts this session |
-| `bodies` (gated, key = session id) | see the rules below | position, velocity, look, facing, tilt, movement skill state, prop id, input ack, scan tick |
-| `teams` (gated, key = session id) | see the rules below | health, exact status, captures, action and progress, protection, ability cooldown, decoys left |
-| `entities` (gated, random keys) | see the rules below | type, position, facing, tilt. Copies of disguised survivors and decoys **in one identical format**. Random keys, re-rolled on every transform, never session ids. |
+| `props[]` (originals) | everyone | resting pose (x, y, z, yaw) and prop flags (cupboard doors open). **No owner.** |
+| `players` (public) | everyone | name, colour, connected, role, alive, ready, spawn counter, `publicStatus` (none / in_play / captured / escaped / eliminated / spectator; never "downed"), hunts this session, lobby role pick, microphone state, in-lineup flag |
+| `bodies` (gated, key = session id) | see the rules below | position, velocity, look, facing, tilt, movement state (skill, stun, stamina, pose, roll, steering), downed, driving, prop id, prop flags, sprinting, input ack, scan tick |
+| `teams` (gated, key = session id) | see the rules below | health, disguise health, exact status, captures, action and progress, protection, ability cooldown, decoys left, carrying, tractor ride used, tractor fuel |
+| `entities` (gated, random keys) | see the rules below | type, position, facing, tilt, prop flags. Copies of disguised survivors and decoys **in one identical format**. Random keys, re-rolled on every transform, never session ids. |
 
 ### Visibility rules (`server/src/systems/VisibilitySystem.ts`)
 
@@ -27,7 +32,7 @@ entry. There is nothing to hide: roles are being assigned or the round is over.
 
 | Viewer | Bodies | Teams | Entities |
 |---|---|---|---|
-| **Hunter** | own; survivors **only in human form and only when potentially visible** | own only | copies and decoys **only when potentially visible** |
+| **Hunter** | own; survivors **only in human form and only when potentially visible** (a tractor driver also within 25 m: the engine is heard) | own only | copies and decoys **only when potentially visible** |
 | **Survivor** (active, downed or caged) | own, every teammate; the hunter only when potentially visible from them | own, every teammate | decoys only (teammates are drawn from their bodies) |
 | **Survivor out of play** (escaped / eliminated) | as above; the hunter when potentially visible from any living teammate | own, every teammate | decoys |
 | **Spectator** (joined mid-round) | own, the hunter, and what the hunter would be sent | own only | what the hunter would be sent |
@@ -48,12 +53,21 @@ Copies and decoys follow exactly the same rule, so their arrival and departure l
 |---|---|---|---|
 | `input` | client → server | | input frames: seq, buttons, view yaw/pitch, optional transform target |
 | `ready` | client → server | | lobby ready flag |
+| `pick_role` | client → server | | lobby role choice |
+| `lineup` | client → server | | back to the lineup / onto the farm |
+| `voice_mic` | client → server | | own microphone state (becomes public) |
+| `voice_mode` | client → server | | Global Voice on/off, with a per-player cooldown |
+| `voice_signal` | client → server | | WebRTC offer / answer / ICE / bye for one peer |
 | `test_teleport` | client → server | | only on a `TEST_HOOKS=1` server; otherwise the client is disconnected |
 | `notice` | server → client | the requester | why their request was refused (code, input seq) |
 | `attack` | server → client | the hunter; clients that receive the hunter's body; anyone within 25 m (audible). Everyone outside a round. | `{by, impact}`: identical for a wall, an ordinary prop, a decoy or a survivor |
 | `hurt` | server → client | the struck survivor | damage, new health, the hunter's position (the blow's direction) |
 | `scan` | server → client | the hunter | `{count, quadrants}`: no ids, positions or distances |
-| `camp` | server → client | the hunter | their own two anti-camping meters |
+| `skill_check` | server → client | the survivor doing the check | machine index and the needle's timing window |
+| `voice_peers` | server → client | each client, its own list | session ids it may have a voice connection with |
+| `voice_signal` | server → client | the addressed peer, only if the pair is allowed (`bye` always) | the relayed signal, sender stamped by the server. ICE candidates can contain IP addresses |
+| `voice_config` | server → client | each client, on join and reconnect | STUN / TURN servers, with that player's TURN credentials if configured |
+| `dread` | server → client | that survivor only | coarse hunter-proximity level from straight-line distance |
 | `event` | server → client | per kind, see below | |
 
 | Event | Recipients |
@@ -61,7 +75,14 @@ Copies and decoys follow exactly the same rule, so their arrival and departure l
 | `captured`, `rescued`, `eliminated`, `escaped` (with `who`) | everyone (public outcomes; the cage and the gate are visible) |
 | `objective_done`, `escape_open`, `hunter_released`, `thunder` | everyone |
 | `downed`, `got_up` | survivors only (never the hunter or a spectator) |
-| `cage_guarded`, `cage_unguarded`, `gate_guarded`, `gate_unguarded` | survivors only |
+| `picked_up`, `wriggled_free`, `jump_rescue` (with `who`) | everyone |
+| `gates_powered` | everyone |
+| `machine_fail` | everyone: which machine banged, never who |
+| `skill_ok`, `skill_miss` | the survivor who did the check |
+| `stunned`, `head_bonk` | everyone, **with the hunter's head position** (for positional sound), never who jumped |
+| `birds`, `cupboard` | with the prop's position. From an original: everyone. From a copy or a decoy during a round: survivors, and clients already being sent that entity |
+| `tractor_on`, `tractor_off` | everyone, with `who` and the tractor's position |
+| `voice_mode` | everyone, with `who` |
 | `scanned` | each survivor individually, with `detected` about themselves only |
 | `decoy_found` | the hunter and the decoy's owner |
 | `decoy_gone`, `rigged` | the owner / the rigger |
@@ -76,12 +97,13 @@ Copies and decoys follow exactly the same rule, so their arrival and departure l
   team-only.
 - **A disguised survivor's position and prop id** are never sent to the hunter or to a
   spectator; only anonymous entities are, and only when potentially visible.
-- **The hunter's position** is not sent to survivors who couldn't see the hunter.
+- **The hunter's body** is not sent to survivors who couldn't see the hunter. (A head-jump event
+  does carry the hunter's position at that moment.)
 - **Distraction arming** stays server-side; only the moment a device fires is public.
 
 ## What tests verify
 
-- **`net-security`** (26 checks):
+- **`net-security`**:
   - the full decoded history of a six-player round, then a late spectator;
   - zero hunter patches with a survivor's team entry or a disguised body;
   - no "downed" in public state; no owner on props;
@@ -91,7 +113,10 @@ Copies and decoys follow exactly the same rule, so their arrival and departure l
   - private messages and team-only events;
   - spectator rules and world sync;
   - reconnection while disguised, during objective work, after door and light changes, and
-    while captured.
+    while captured;
+  - a driven tractor's position (withheld from a far hunter, sent to one close by);
+  - cupboard and birdhouse events from a copy (withheld from an out-of-sight hunter), and from
+    an original (public).
 - **`net-match`, `net-round`, `net-chaos`:** role-aware assertions (survivors see health and
   "downed"; the hunter never does; swing broadcasts only reach those who can see or hear).
 - **`browser-chaos`:**

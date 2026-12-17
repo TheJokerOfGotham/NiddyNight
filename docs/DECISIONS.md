@@ -1,0 +1,22 @@
+# Decisions
+
+Significant technical choices whose reasoning is recorded in the repository (code comments,
+README or milestone documents). Add an entry when you make a choice the next person might
+otherwise undo. Don't add reasons nobody wrote down.
+
+| Decision | Recorded reason | Consequence | Source |
+|---|---|---|---|
+| Server-authoritative simulation with client prediction and shared movement code | Responsive input without trusting clients | All movement logic lives in `shared/` and must be deterministic | [README › Architecture](../README.md#architecture) |
+| Per-client `StateView` filtering | Hiding information in the UI doesn't stop a modified client | Every new synced field needs a "who may know this" decision | [security audit](milestone-7-network-security.md) |
+| Copies and decoys share one anonymous entity type with random keys | The data must not say which is a player or whose it is | No owner field, no stable id; a copy is re-keyed on each transform | `server/src/schemas/RoomState.ts` |
+| Disguises are copies; originals never move | The original stays as a solid decoy | One copier per original; `PropSystem` owns the invariant | `server/src/systems/PropSystem.ts` |
+| Player colliders are sensors | Blocking would make prediction depend on other players' past positions | Players pass through each other; head-jump is a crossing test | [README › Known limitations](../README.md#known-limitations) |
+| Transforms are server-confirmed, not predicted | Ownership can be contested | A transform takes about a round trip | `client/src/player/LocalPlayer.ts` |
+| Trig-derived collision inputs are quantised | `Math.sin`/`Math.cos` differ between Node and Chromium | New collision geometry from trig uses `quantize()` | [README › Multiplayer synchronisation](../README.md#multiplayer-synchronisation) |
+| Map, props, textures and audio are code | No licensing questions, no asset downloads | New art is procedural unless it meets the rules in ASSETS | [ASSETS](ASSETS.md) |
+| Anti-camping removed in Milestone 8 | Four prisons, two gates and the head-jump replace it | Don't rebuild it from the Milestone 6 plan | [README › No anti-camping](../README.md#no-anti-camping-removed-in-milestone-8) |
+| Skill checks judged by input sequence number | Frame-exact, and nothing the client reports is trusted | Needle position is defined per input frame | `server/src/systems/RoundSystem.ts` |
+| Voice is a peer-to-peer mesh; the server only relays signalling | Audio never needs to pass through the game server | Permission is enforced on signalling; TURN is needed on strict networks | `server/src/systems/VoiceSystem.ts` |
+| No edge antialiasing on Medium/High | 4× MSAA cost 13–25 ms per frame on the reference integrated GPU | Re-measure before turning it on | [README › Known limitations](../README.md#known-limitations) |
+| The tractor driver's body becomes the tractor | So the shared movement drives it and the driver's prediction matches | Tractor is a form (`TRACTOR_FORM`), parked it is a collider | `server/src/systems/TractorSystem.ts` |
+| "Moonlit lantern" is the permanent UI standard | Set by the UI revamp | UI work follows the design system | [DESIGN_SYSTEM](DESIGN_SYSTEM.md) |

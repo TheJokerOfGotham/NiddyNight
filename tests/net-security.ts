@@ -20,12 +20,16 @@
  *  - a late-joining spectator gets the hunter's view: the hunter, no team
  *    details, no disguised bodies, the current doors / lights / objectives;
  *  - reconnection mid-round restores the right view: while disguised, during
- *    objective work, after doors and lights changed, while captured.
+ *    objective work, after doors and lights changed, while captured;
+ *  - a driven tractor's position reaches the hunter only with the driver's body
+ *    (in sight or in earshot), never through the public room state;
+ *  - cupboard and birdhouse events from a copy reach the hunter only if the
+ *    hunter is being sent that copy.
  */
 import { Client, type Room } from "@colyseus/sdk";
 import { spawn, type ChildProcess } from "node:child_process";
 import {
-  BALANCE, Button, ClientMessage, FARM_MAP, FAST_TEST_TIMING, NO_PROP, ROOM_NAME, doorCenter, initPhysics, type NetRoomState, type Vec3,
+  BALANCE, Button, ClientMessage, FARM_MAP, FAST_TEST_TIMING, HUMAN_FORM, NO_PROP, ROOM_NAME, TRACTOR, doorCenter, findFreeSpot, initPhysics, type NetRoomState, type Vec3,
 } from "@niddynight/shared";
 import { NetBot, sleep } from "./support/netBot.js";
 
@@ -116,6 +120,100 @@ async function reconnect(b: NetBot, watcher: NetBot): Promise<boolean> {
   const back = await waitFor(() => watcher.seen(b.id)?.connected === true && b.room.connection.isOpen, 8000);
   await sleep(400);
   return back;
+}
+
+/** Things added after Milestone 7 that carry positions: the drivable tractor, cupboards and birdhouses. */
+async function laterFeatures(URL: string): Promise<void> {
+  const host = (await new Client(URL).create(ROOM_NAME, { name: "Hunter", preferHunter: true, fastRound: true, roundSeconds: 400 })) as R;
+  const bots = [new NetBot("Hunter", host)];
+  for (const name of ["Driver", "Mate"]) bots.push(new NetBot(name, (await new Client(URL).joinById(host.roomId, { name })) as R));
+  await Promise.all(bots.map((b) => b.init()));
+  const [H, D, M] = bots as [NetBot, NetBot, NetBot];
+  H.pickRole("hunter");
+  D.pickRole("survivor");
+  M.pickRole("survivor");
+  await sleep(300);
+  bots.forEach((b) => b.setReady(true));
+  await waitFor(() => bots.every((b) => b.room.state.phase === "active"), 20000);
+  const wait = async (ms: number) => {
+    const bg = idle(bots);
+    await sleep(ms);
+    await bg.stop();
+  };
+  const cellar = FARM_MAP.round.objectives[3]!.stand;
+  const hide = () => tp(H, cellar, -1.0, 0.5);
+
+  section("The tractor");
+  await hide();
+  await tp(M, [-6, 0, -12]);
+  const home = TRACTOR.home;
+  let spot: Vec3 | null = null;
+  for (let a = 0; a < Math.PI * 2 && !spot; a += 0.15) {
+    const c = findFreeSpot(D.phys, HUMAN_FORM, { x: home.x + Math.cos(a) * 2.4, y: home.y - HUMAN_FORM.centerToBase + 0.2, z: home.z + Math.sin(a) * 2.4 }, 0);
+    if (c && Math.hypot(c.x - home.x, c.z - home.z) <= BALANCE.tractor.mountRange - 0.15) spot = [c.x, c.y + HUMAN_FORM.centerToBase, c.z];
+  }
+  await tp(D, spot!);
+  await wait(1500);
+  const seen: Array<{ x: number; z: number; body: boolean }> = [];
+  let watching = false;
+  H.room.onStateChange((st: NetRoomState) => {
+    if (watching && st.tractorDriver === D.id) seen.push({ x: st.tractorX ?? 0, z: st.tractorZ ?? 0, body: !!st.bodies?.get(D.id) });
+  });
+  watching = true;
+  await press(D, Button.Interact);
+  const mounted = await waitFor(() => D.room.state.tractorDriver === D.id, 2500);
+  for (let i = 0; i < 75; i++) await D.tick(Button.Forward, home.heading);
+  await D.settle(10);
+  await wait(500);
+  watching = false;
+  const moved = Math.hypot(D.server.x - home.x, D.server.z - home.z);
+  check("(setup) a survivor drives the tractor away from where it was parked", mounted && moved > 3, `${moved.toFixed(1)} m`);
+  check("hunter out of sight and earshot: not sent the driver's body", seen.length > 0 && seen.every((r) => !r.body), `${seen.length} patches`);
+  const drift = Math.max(0, ...seen.map((r) => Math.hypot(r.x - home.x, r.z - home.z)));
+  check("...and the public tractor position doesn't follow the driver", seen.length > 0 && drift < 0.05, `drifted ${drift.toFixed(2)} m from where it was parked`);
+  check("the driver's teammate is sent the driver's body", !!M.room.state.bodies?.get(D.id));
+  await tp(H, [D.server.x, 0, D.server.z + 5]);
+  check("hunter close by: sent the driver's body (to draw and hear the tractor)", await waitFor(() => !!H.room.state.bodies?.get(D.id), 3000));
+  await press(D, Button.Interact);
+  const parked = await waitFor(() => !H.room.state.tractorDriver && Math.hypot((H.room.state.tractorX ?? 0) - home.x, (H.room.state.tractorZ ?? 0) - home.z) > 2, 2500);
+  check("once it is parked again, its new position is public", parked);
+
+  for (const kind of ["cupboard", "birdhouse"] as const) {
+    const event = kind === "cupboard" ? "cupboard" : "birds";
+    const count = (b: NetBot) => b.events.filter((e) => e.kind === event).length;
+    section(`A ${kind} copy`);
+    await hide();
+    const near: [number, number] = kind === "cupboard" ? [-10.4, 4.6] : [-24.5, 19.5];
+    const ok = await disguise(D, kind, near);
+    await tp(D, [-1, 0, -12]);
+    await D.settle(20);
+    await tp(M, [D.server.x + 1.1, 0, D.server.z]);
+    await wait(2500);
+    const h0 = count(H), m0 = count(M);
+    await press(M, Button.Interact, Math.PI / 2);
+    check(`(setup) E by the ${kind} copy reaches the teammate`, ok && await waitFor(() => count(M) > m0, 2500));
+    await wait(500);
+    check(`hunter out of sight: not told where the ${kind} copy is`, count(H) === h0, JSON.stringify(H.events.filter((e) => e.kind === event)));
+    if (kind === "cupboard") {
+      await tp(H, [D.server.x, 0, D.server.z + 4]);
+      await wait(1500);
+      const h1 = count(H);
+      await press(M, Button.Interact, Math.PI / 2);
+      check("hunter close enough to be sent the copy: gets the creak", await waitFor(() => count(H) > h1, 2500));
+    }
+    await D.revert();
+    await D.settle(10);
+  }
+
+  section("An original birdhouse stays public");
+  await hide();
+  const bird = FARM_MAP.props.find((p) => p.type === "birdhouse")!;
+  const pose = M.room.state.props.at(bird.id)!;
+  await tp(M, [pose.x + 1.0, pose.y, pose.z]);
+  const before = H.events.filter((e) => e.kind === "birds").length;
+  await press(M, Button.Interact, Math.PI / 2);
+  check("birds from an original reach the hunter wherever they are", await waitFor(() => H.events.filter((e) => e.kind === "birds").length > before, 2500));
+  for (const b of bots) if (b.room.connection.isOpen) await b.room.leave(true);
 }
 
 const servers: ChildProcess[] = [];
@@ -288,6 +386,7 @@ try {
   check("the spectator and the hunter never receive team-only events (e.g. 'X is down')", S1.events.some((e) => e.kind === "downed" && e.who === S4.id) &&
     !spectator.events.slice(evBefore).some((e) => teamOnly.has(e.kind)) && !H.events.some((e) => teamOnly.has(e.kind)));
   for (const b of [H, S1, S2, S3, S4, spectator]) if (b.room.connection.isOpen) await b.room.leave(true);
+  await laterFeatures(URL);
 } finally {
   for (const s of servers) s.kill("SIGTERM");
 }

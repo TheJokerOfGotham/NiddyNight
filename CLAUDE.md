@@ -15,6 +15,26 @@ npm run test:browser-ui   # UI end to end: needs client + server running, server
 
 Other suites (network, browser, performance) are listed in `package.json` and described in the README.
 
+## Finding your way
+
+Load context progressively; don't read all of `docs/` or explore the whole repository.
+
+1. This file, plus the rules in `.claude/rules/` that load for the files you touch (`ui`, `shared`, `server`, `tests`).
+2. [docs/INDEX.md](docs/INDEX.md): look up your task to get the one or two documents and the source files to read.
+3. Read the actual implementation and its consumers before changing anything.
+
+Source code is the truth for current behaviour and tests for expected behaviour. Docs are for navigation and intent; when they disagree with the code, check, then fix the doc or report it. `docs/*-plan.md` files are historical plans, not descriptions of the current game.
+
+## Architectural invariants
+
+Detail and reasons: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#invariants).
+
+- The server is authoritative; clients send input and intent, and every client message is validated.
+- Client and server run the same `stepMovement()` from `shared/`. A new `MoveState` field must go through the whole loop ([docs/DATA_FLOW.md](docs/DATA_FLOW.md#adding-predicted-movement-state)).
+- Information a role must not know is never sent to it. Disguised players and decoys stay indistinguishable.
+- Trig-derived collision values go through `quantize()`.
+- Secrets stay out of the repository, docs and `VITE_*` variables. `TEST_HOOKS` is never enabled in production.
+
 ## UI/UX: mandatory
 
 The current UI, "Moonlit lantern", is the permanent visual and implementation standard for this project.
@@ -66,3 +86,23 @@ The current UI, "Moonlit lantern", is the permanent visual and implementation st
 5. State what was verified and what was not. Do not report a UI change as working if it was never run.
 
 If a change adds or alters a token, shared component or UI convention, update `docs/DESIGN_SYSTEM.md` in the same change.
+
+## Working with other people and agents
+
+- Check `git status` first. Never discard or overwrite changes you didn't make; no destructive Git operations without being asked.
+- Concurrent tasks get their own branch and worktree. Don't assume someone else's branch is merged.
+- `master` deploys. Work on a branch and land it through a pull request. Procedures: [docs/DEVELOPMENT_WORKFLOW.md](docs/DEVELOPMENT_WORKFLOW.md).
+
+## Before and after a substantial change
+
+- Before: find the existing implementation and reusable code ([docs/COMPONENTS.md](docs/COMPONENTS.md)), its consumers, the invariants it touches and the tests that cover it.
+- After: `npm run typecheck`, the suites for the area ([docs/TESTING.md](docs/TESTING.md)), and a read of your own diff for unrelated changes.
+
+## Documentation maintenance: mandatory
+
+A change that alters something the docs state is not finished until the docs say the new thing, in the same task.
+
+- Use [docs/INDEX.md › Keeping this up to date](docs/INDEX.md#keeping-this-up-to-date) to find what to review. Make targeted edits; link instead of duplicating.
+- Don't delete, merge, rename, move or wholesale rewrite existing documents or rules without being asked. Propose it instead.
+- After editing docs or moving files, run `node scripts/check-docs.mjs`.
+- End the task with a short **Documentation** note: what you updated, what you reviewed and left unchanged, anything still pending. If nothing needed updating, say why.

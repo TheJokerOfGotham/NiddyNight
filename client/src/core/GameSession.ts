@@ -1222,7 +1222,7 @@ export class GameSession {
     const blobs = this.env.blobs;
     blobs.begin();
     // The tractor moves, so it never casts into the (static) shadow map: always a blob.
-    blobs.add(this.tractorPose.x, this.tractorPose.y, this.tractorPose.z, 1.55);
+    if (this.env.tractor.root.visible) blobs.add(this.tractorPose.x, this.tractorPose.y, this.tractorPose.z, 1.55);
     if (q.dynamicShadows !== "all") {
       for (let id = 0; id < this.propState.length; id++) {
         const p = this.propState[id];
@@ -1341,18 +1341,23 @@ export class GameSession {
     const driver = room.tractorDriver ?? "";
     const local = this.local;
     let color: number | null = null;
+    // Driven, the room doesn't say where it is: without the driver's body we don't know, so it isn't drawn.
+    let shown = !driver;
     const toBase = TRACTOR_FORM.centerToBase;
     const remote = driver ? this.remotes.get(driver) : undefined;
     if (driver && driver === this.selfId && local?.form.params.vehicle) {
       t.x = this.renderPos.x; t.y = this.renderPos.y + toBase; t.z = this.renderPos.z;
       t.heading = local.renderHeading(alpha);
       color = this.me?.colorIndex ?? 0;
+      shown = true;
     } else if (remote && remote.driving && remote.inPlay) {
       t.x = remote.renderPos.x; t.y = remote.renderPos.y + toBase; t.z = remote.renderPos.z;
       t.heading = remote.renderHeading;
       color = room.players.get(driver)?.colorIndex ?? 0;
+      shown = true;
     } else {
-      // Parked (or driven out of our sight): ease toward the room's pose so it never pops.
+      // Parked, or driven with the driver's first snapshots still on their way (the room's pose is where they got on).
+      if (driver) shown = this.env.tractor.root.visible && !!room.bodies?.get(driver);
       const k = driver ? Math.min(1, dt * 8) : 1;
       const tx = room.tractorX ?? TRACTOR.home.x, ty = room.tractorY ?? TRACTOR.home.y, tz = room.tractorZ ?? TRACTOR.home.z;
       t.x += (tx - t.x) * k; t.y += (ty - t.y) * k; t.z += (tz - t.z) * k;
@@ -1364,8 +1369,9 @@ export class GameSession {
     const moved = Math.hypot(t.x - this.tractorLast.x, t.z - this.tractorLast.z);
     this.tractorLast.x = t.x; this.tractorLast.z = t.z;
     if (dt > 0) this.tractorLast.speed += (Math.min(12, moved / dt) - this.tractorLast.speed) * Math.min(1, dt * 5);
+    this.env.tractor.root.visible = shown;
     this.env.tractor.update(t, color, this.tractorLast.speed, dt);
-    this.effects.setEngine(driver ? { x: t.x, y: t.y + 1, z: t.z } : null, this.tractorLast.speed);
+    this.effects.setEngine(driver && shown ? { x: t.x, y: t.y + 1, z: t.z } : null, this.tractorLast.speed);
   }
 
   /** Distance walked since the last footstep, per player (local = selfId), and last form per remote (transform pops). */

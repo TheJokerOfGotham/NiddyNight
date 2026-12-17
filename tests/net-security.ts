@@ -27,6 +27,7 @@
  *    hunter is being sent that copy.
  */
 import { Client, type Room } from "@colyseus/sdk";
+import { ENGINE_EARSHOT } from "../server/src/systems/VisibilitySystem.js";
 import { spawn, type ChildProcess } from "node:child_process";
 import {
   BALANCE, Button, ClientMessage, FARM_MAP, FAST_TEST_TIMING, HUMAN_FORM, NO_PROP, ROOM_NAME, TRACTOR, doorCenter, findFreeSpot, initPhysics, type NetRoomState, type Vec3,
@@ -144,7 +145,9 @@ async function laterFeatures(URL: string): Promise<void> {
   const hide = () => tp(H, cellar, -1.0, 0.5);
 
   section("The tractor");
-  await hide();
+  // The engine is heard up to ENGINE_EARSHOT through walls: the hunter waits at the far irrigation pump.
+  const far = FARM_MAP.round.objectives[4]!.stand;
+  await tp(H, far, -1.0, 0.5);
   await tp(M, [-6, 0, -12]);
   const home = TRACTOR.home;
   let spot: Vec3 | null = null;
@@ -168,6 +171,8 @@ async function laterFeatures(URL: string): Promise<void> {
   watching = false;
   const moved = Math.hypot(D.server.x - home.x, D.server.z - home.z);
   check("(setup) a survivor drives the tractor away from where it was parked", mounted && moved > 3, `${moved.toFixed(1)} m`);
+  const gap = Math.min(Math.hypot(H.server.x - home.x, H.server.z - home.z), Math.hypot(H.server.x - D.server.x, H.server.z - D.server.z));
+  check(`(setup) the hunter stays beyond the engine's earshot (${ENGINE_EARSHOT} m)`, gap > ENGINE_EARSHOT + 5, `${gap.toFixed(1)} m`);
   check("hunter out of sight and earshot: not sent the driver's body", seen.length > 0 && seen.every((r) => !r.body), `${seen.length} patches`);
   const drift = Math.max(0, ...seen.map((r) => Math.hypot(r.x - home.x, r.z - home.z)));
   check("...and the public tractor position doesn't follow the driver", seen.length > 0 && drift < 0.05, `drifted ${drift.toFixed(2)} m from where it was parked`);

@@ -18,7 +18,7 @@ import { Button } from "@niddynight/shared";
 export type KeyAction =
   | "forward" | "back" | "left" | "right" | "jump" | "sprint" | "roll"
   | "interact" | "revert" | "ability1" | "ability2"
-  | "ready" | "mic" | "global" | "sound" | "netstats";
+  | "ready" | "mic" | "global" | "sound" | "netstats" | "colliders";
 
 export type PadAction = "jump" | "revert" | "interact" | "ability1" | "ability2" | "sprint" | "primary" | "ready" | "mic" | "global";
 
@@ -51,6 +51,7 @@ export const KEY_ACTIONS: readonly KeyActionInfo[] = [
   { id: "global", label: "Global voice", desc: "In a match: everyone hears everyone", group: "social" },
   { id: "sound", label: "Sound on / off", desc: "All game sound", group: "system" },
   { id: "netstats", label: "Network stats", desc: "Ping, frame rate, prediction", group: "system" },
+  { id: "colliders", label: "Collision outlines", desc: "Testing build: red outlines of every collision shape", group: "system" },
 ];
 
 export const DEFAULT_KEYS: Readonly<Record<KeyAction, readonly [string | null, string | null]>> = {
@@ -70,6 +71,7 @@ export const DEFAULT_KEYS: Readonly<Record<KeyAction, readonly [string | null, s
   global: ["KeyV", null],
   sound: ["KeyM", null],
   netstats: ["F3", null],
+  colliders: ["F4", null],
 };
 
 /** Standard gamepad button indices (Xbox names). */

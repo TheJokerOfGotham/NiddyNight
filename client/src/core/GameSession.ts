@@ -9,6 +9,7 @@ import {
   clamp,
   normalizeAngle,
   FARM_MAP,
+  formFor,
   FIXED_DT,
   FIXED_DT_MS,
   NO_PROP,
@@ -79,7 +80,11 @@ import type { CrosshairState, Hud, LobbyRow } from "../ui/Hud.js";
 import { LineupView, type LineupRow } from "../ui/LineupView.js";
 import type { PropView } from "../world/PropView.js";
 import { PropFx } from "../world/PropFx.js";
+import { CollisionDebug, type DebugBody } from "../world/CollisionDebug.js";
 import type { Renderer } from "./Renderer.js";
+
+/** Testing branch: saved on/off state of the red collision outlines. */
+const COLLIDERS_KEY = "niddynight.debug.colliders";
 
 /** Don't simulate more than this much catch-up after a stall (e.g. background tab). */
 const MAX_FRAME_DT = 0.25;
@@ -216,6 +221,9 @@ export class GameSession {
   private cameraFrozen = false;
 
   private readonly propView: PropView;
+  /** Testing branch: red collision outlines (on by default; the Collision outlines key toggles and remembers it). */
+  private readonly collisionDebug: CollisionDebug;
+  private readonly debugBodies: DebugBody[] = [];
   private readonly roundView: RoundView;
   private readonly abilityFx = new AbilityFx();
   /** Decoys, interpolated like remote players (no label, no body: drawn as prop copies). */
@@ -261,12 +269,17 @@ export class GameSession {
     for (const p of FARM_MAP.props) if (!this.firstPropOfType.has(p.type)) this.firstPropOfType.set(p.type, p.id);
     this.look = new FirstPersonLook(renderer.canvas);
     this.look.onLockChanged((locked) => {
-      if (locked) { this.padPlay = false; this.padMenuOpen = false; } // back on mouse and keyboard
+      if (locked) { this.padPlay = false; this.padMenuOpen = false; this.focusAway = false; } // back on mouse and keyboard
+      else {
+        this.lockLostAt = performance.now();
+        if (document.hidden || !document.hasFocus()) this.focusAway = true;
+      }
       this.refreshPause();
     });
     this.keyboard.enabled = true;
     this.effects = new Effects(renderer.scene);
     this.propFx = new PropFx(this.propView, this.effects);
+    this.collisionDebug = new CollisionDebug(renderer.scene, localStorage.getItem(COLLIDERS_KEY) !== "0");
     renderer.scene.add(this.abilityFx.group);
     this.hud.setVolumeUI(this.effects.volume, this.effects.muted, this.effects.ambientVolume, this.effects.effectsVolume);
     this.hud.onReady(() => this.toggleReady());
@@ -297,6 +310,8 @@ export class GameSession {
       running: (d) => this.effects.tractorChug(d.point[0] + 0.3, d.point[1] + 1.4, d.point[2] - 0.4),
     };
     renderer.canvas.addEventListener("click", this.requestLock);
+    window.addEventListener("blur", this.onFocusLost);
+    document.addEventListener("visibilitychange", this.onFocusLost);
     window.addEventListener("keydown", this.onKeyDown);
     document.addEventListener("mousedown", this.onMouseDown);
     // The menu's controller / keyboard "back" (B, Start) and A on Resume: carry on with the controller.
@@ -371,6 +386,21 @@ export class GameSession {
   }
 
   private lastPauseShown: boolean | null = null;
+  /**
+   * Testing branch: the mouse was freed by switching tab or window, not by Esc. The pause menu stays
+   * closed so the game keeps going in view; click the game to look around again, or Esc for the menu.
+   */
+  private focusAway = false;
+  private lockLostAt = -Infinity;
+
+  /** Blur and tab switch: the lock may be released just before or just after this fires. */
+  private readonly onFocusLost = (): void => {
+    if (!document.hidden && document.hasFocus()) return;
+    if (this.look.locked || performance.now() - this.lockLostAt < 500) {
+      this.focusAway = true;
+      this.refreshPause();
+    }
+  };
   private lineupAsked = false;
 
   get lineupActive(): boolean {
@@ -449,7 +479,7 @@ export class GameSession {
   /** Lineup: the menu only when opened with Esc. Farm and match: the menu whenever the mouse is free. */
   private refreshPause(): void {
     this.hud.setLineupButton(this.lobbyPhase && !this.lineupShown && !clientConfig.skipLineup);
-    const show = this.lineupShown ? this.lineupMenuOpen : this.look.locked ? false : this.padPlay ? this.padMenuOpen : true;
+    const show = this.lineupShown ? this.lineupMenuOpen : this.look.locked || this.focusAway ? false : this.padPlay ? this.padMenuOpen : true;
     // Only on a change, so anything else hiding or showing the menu isn't overridden every frame.
     if (show !== this.lastPauseShown) {
       this.lastPauseShown = show;
@@ -904,6 +934,7 @@ export class GameSession {
     this.updateCamera(frameDt);
     this.updateProps(alpha, frameDt);
     this.updateTractor(alpha, frameDt);
+    if (!document.hidden) this.updateCollisionDebug();
     this.updateRoundWorld(now, frameDt);
     this.updateChaosWorld(now, frameDt);
     this.updateWeather(now, frameDt);
@@ -1688,14 +1719,17 @@ export class GameSession {
 
     // Timer strip: remaining round time, plus objectives and survivors.
     if (inRound) {
-      const left = room.phase === "preparation" ? secondsTo(room.phaseEndsTick) : secondsTo(room.phaseEndsTick);
+      const left = secondsTo(room.phaseEndsTick);
+      // Testing branch: untimed round (phaseEndsTick is the release tick, already past): show time elapsed.
+      const untimed = room.phase === "active" && room.phaseEndsTick <= tickNow;
+      const clock = untimed ? fmtTime(Math.floor((tickNow - room.phaseEndsTick) / 60)) : fmtTime(left);
       const open: string[] = [];
       room.gates.forEach((g, i) => { if (g.done) open.push(FARM_MAP.round.escapes[i]?.name ?? "gate"); });
       const gates = open.length > 0 ? ` · ${open.join(" + ")} OPEN` : room.gatesPowered ? " · gates powered" : "";
       const obj = `Machines ${room.objectivesDone}/${BALANCE.objectives.required}${gates}`;
       // The hunter sees "in play" (active + down together): a decoy going down must not show up as a change.
       const surv = role === "hunter" ? ` · survivors ${active + down} in play, ${caged} captured, ${escaped} escaped` : "";
-      this.hud.setRoundInfo(room.phase === "preparation" ? `Head start ${fmtTime(left)}` : fmtTime(left), room.phase === "active" && left <= 60, obj + surv, { done: room.objectivesDone, required: BALANCE.objectives.required });
+      this.hud.setRoundInfo(room.phase === "preparation" ? `Head start ${clock}` : clock, room.phase === "active" && !untimed && left <= 60, obj + surv, { done: room.objectivesDone, required: BALANCE.objectives.required });
     } else {
       this.hud.setRoundInfo(null, false, "");
     }
@@ -1971,6 +2005,12 @@ export class GameSession {
   }
 
   private readonly onKeyDown = (e: KeyboardEvent): void => {
+    // Back from another tab or window without the mouse captured: Esc opens the menu as usual.
+    if (e.code === "Escape" && !e.repeat && this.focusAway && !this.look.locked) {
+      this.focusAway = false;
+      this.refreshPause();
+      return;
+    }
     // Playing on a controller without pointer lock: Esc opens / closes the menu.
     if (e.code === "Escape" && !e.repeat && !this.lineupShown && this.padPlay && !this.look.locked) {
       this.padMenuOpen = !this.padMenuOpen;
@@ -1985,7 +2025,12 @@ export class GameSession {
       if (e.code === "Digit1" || e.code === "Numpad1") { this.pickRole("survivor"); return; }
       if (e.code === "Digit2" || e.code === "Numpad2") { this.pickRole("hunter"); return; }
     }
-    if (action === "netstats") {
+    if (action === "colliders" && !e.repeat) {
+      e.preventDefault();
+      this.collisionDebug.enabled = !this.collisionDebug.enabled;
+      localStorage.setItem(COLLIDERS_KEY, this.collisionDebug.enabled ? "1" : "0");
+      this.hud.flashNotice(`Collision outlines ${this.collisionDebug.enabled ? "on" : "off"}`);
+    } else if (action === "netstats") {
       e.preventDefault();
       this.hud.toggleDebug();
       this.lastDebugUpdate = 0; // refresh on the next frame
@@ -2229,10 +2274,25 @@ export class GameSession {
     this.look.pitch = pitch;
   }
 
+  /** Red outlines: the local physics world, plus remote players and prop copies (not in that world). */
+  private updateCollisionDebug(): void {
+    if (!this.collisionDebug.enabled || !this.local) return;
+    const bodies = this.debugBodies;
+    bodies.length = 0;
+    for (const r of [...this.remotes.values(), ...this.entityTracks.values()]) {
+      if (!r.inPlay) continue;
+      bodies.push({ form: formFor(FARM_MAP.props, r.renderProp, r.role, r.driving), x: r.renderPos.x, y: r.renderPos.y, z: r.renderPos.z });
+    }
+    this.collisionDebug.update(this.local.phys, bodies, this.local.form.cameraDistance === 0 ? this.local.collider : null);
+  }
+
   dispose(): void {
     this.disposed = true;
+    this.collisionDebug.dispose();
     window.clearInterval(this.pingTimer);
     this.renderer.canvas.removeEventListener("click", this.requestLock);
+    window.removeEventListener("blur", this.onFocusLost);
+    document.removeEventListener("visibilitychange", this.onFocusLost);
     window.removeEventListener("keydown", this.onKeyDown);
     document.removeEventListener("mousedown", this.onMouseDown);
     this.hud.onPauseNav(null);

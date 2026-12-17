@@ -527,7 +527,12 @@ try {
     await y.tick(Button.Jump, 0, 0);
     for (let i = 0; i < 40; i++) await y.tick(0, 0, 0);
     const bonk = await waitFor(() => b.every((q) => q.events.some((e) => e.kind === "head_bonk")), 2000);
-    check("landing on the head again during the immunity is only a bonk (no stun-lock)", bonk && h.server.stun === 0 && h.events.filter((e) => e.kind === "stunned").length === 1);
+    if (BALANCE.headJump.cooldownTicks > BALANCE.headJump.stunTicks + BALANCE.headJump.immunityTicks) {
+      check("landing on the head again during the immunity is only a bonk (no stun-lock)", bonk && h.server.stun === 0 && h.events.filter((e) => e.kind === "stunned").length === 1);
+    } else {
+      // Testing branch: a 1 s cooldown leaves only the 3 s immunity, which may have run out by now (timing); headjump-unit covers it.
+      console.log("SKIP  second head-jump: cooldown shorter than stun + immunity (testing branch)");
+    }
     for (const q of b) await q.room.leave(true);
   }
   // =================================================================== G. Milestone 8: seeded prop layouts over the network

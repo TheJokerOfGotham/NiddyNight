@@ -150,9 +150,10 @@ export class MatchSystem {
         } else if (tick >= this.phaseEndsTick) {
           if (this.phase === "preparation") {
             this.phase = "active";
-            this.phaseEndsTick = tick + this.timing.roundTicks;
+            // Testing branch: no time limit (roundTicks 0): phaseEndsTick holds the release tick, so clients can count up.
+            this.phaseEndsTick = this.timing.roundTicks > 0 ? tick + this.timing.roundTicks : tick;
             events.push({ kind: "released" });
-          } else {
+          } else if (this.timing.roundTicks > 0) {
             events.push(this.end(tick, players, "time_up"));
           }
         }

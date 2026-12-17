@@ -16,9 +16,13 @@
  * controller (see keyNames), following the player's own bindings.
  */
 
+import { BALANCE } from "@niddynight/shared";
 import { PAD_BUTTON, bindings, type KeyAction, type PadAction, type PadStyle } from "../input/bindings.js";
 import { inputDevice } from "../input/device.js";
 import { keyTok, mouseTok, padTok, plainText } from "./glyphs.js";
+
+/** Testing branch: timings in the text come from BALANCE (the testing deploy shortens some). */
+const secs = (ticks: number) => Math.round(ticks / 60);
 
 export type KeyToken = "interact" | "primary" | "revert" | "ability1" | "ability2" | "roll" | "ready" | "mic" | "global" | "spectate" | "pick" | "enter" | "menu";
 
@@ -104,7 +108,7 @@ export const TUTORIALS: Record<TutorialRole, { title: string; blurb: string; sli
         alt: "A survivor in the barn during the head start, with the countdown and machine counter at the top.",
         heading: "Hide, repair, escape",
         lines: [
-          "You get a 20-second head start while the hunter is blindfolded.",
+          `You get a ${secs(BALANCE.match.preparationTicks)}-second head start while the hunter is blindfolded.`,
           "Repair 5 of the 7 machines to power the escape gates, then open one.",
           "If even one survivor escapes, the survivors win.",
         ],
@@ -250,7 +254,7 @@ export const TUTORIALS: Record<TutorialRole, { title: string; blurb: string; sli
         alt: "The hunter's blacked-out view during the survivors' head start.",
         heading: "Hunt them down",
         lines: [
-          "You're blindfolded during the survivors' 20-second head start.",
+          `You're blindfolded during the survivors' ${secs(BALANCE.match.preparationTicks)}-second head start.`,
           "Find survivors disguised as props and capture them before they open a gate.",
           "If nobody escapes before the 9-minute clock runs out, you win.",
         ],
@@ -291,7 +295,7 @@ export const TUTORIALS: Record<TutorialRole, { title: string; blurb: string; sli
         heading: "Prop Scan (Q)",
         lines: [
           "{ability1} sends out a pulse that counts disguised survivors within 10 m, even through walls.",
-          "It shows how many, never where. 25 s cooldown.",
+          `It shows how many, never where. ${secs(BALANCE.abilities.scan.cooldownTicks)} s cooldown.`,
           "Anyone near you sees the pulse, so survivors know you scanned.",
         ],
         marks: [
@@ -307,7 +311,7 @@ export const TUTORIALS: Record<TutorialRole, { title: string; blurb: string; sli
         lines: [
           "{ability2} winds up, then blasts props within 4.5 m away from you.",
           "Slammed survivors take a little damage and get thrown. A slam never downs anyone.",
-          "You can't move or swing while slamming. 18 s cooldown.",
+          `You can't move or swing while slamming. ${secs(BALANCE.abilities.slam.cooldownTicks)} s cooldown.`,
         ],
         marks: [
           { kind: "box", x: 452, y: 130, w: 128, h: 120, label: "Flung survivor", side: "right" },
@@ -322,7 +326,7 @@ export const TUTORIALS: Record<TutorialRole, { title: string; blurb: string; sli
         lines: [
           "When a survivor goes down, stand next to them and hold {interact} for 2 s to pick them up.",
           "Carry them to any prison with room and hold {interact} at its lock for 1 s. A second capture eliminates them.",
-          "Be quick: a downed survivor gets up after 30 s, and a carried one breaks free after 25 s.",
+          `Be quick: a downed survivor gets up after ${secs(BALANCE.downed.recoverTicks)} s, and a carried one breaks free after ${secs(BALANCE.carry.maxTicks)} s.`,
         ],
         marks: [
           { kind: "box", x: 368, y: 308, w: 224, h: 20, label: "Picking up", side: "below" },

@@ -162,7 +162,9 @@ for (const [label, prop] of [["small", SMALL], ["medium", MEDIUM], ["large", LAR
   }
   check(`the stun lasts exactly ${HJ.stunTicks / 60} s (${HJ.stunTicks} ticks)`, frames === HJ.stunTicks, `${frames} ticks`);
   check("while stunned the hunter can't walk, jump or slam", moved < 0.02 && rose < 0.02 && slam === 0, `moved ${moved.toFixed(3)} m, rose ${rose.toFixed(3)} m`);
-  w.run(30);
+  // A slam held through the stun fires when it ends if its cooldown ran out meanwhile (short testing-branch
+  // cooldown): let its wind-up and recovery pass too.
+  w.run(30 + BALANCE.abilities.slam.windupTicks + BALANCE.abilities.slam.recoveryTicks);
   check("after the stun the hunter moves again", Math.hypot(hunterAt(w).x - h0.x, hunterAt(w).z - h0.z) > 0.5);
   check("the copy of the state used by prediction carries the stun", copyMoveState({ ...createMoveState(), stun: 37 }, createMoveState()).stun === 37);
 }
@@ -232,12 +234,17 @@ section("No stun-lock: immunity, cooldowns, simultaneous jumpers");
   w.jump(who);
   w.run(90);
   const cd = w.outcomes.at(-1)!;
-  check(`the same survivor can't stun again within ${HJ.cooldownTicks / 60} s`, cd.kind === "bonk" && cd.reason === "cooldown", cd.kind === "bonk" ? cd.reason : cd.kind);
-  w.place("E", [YARD[0] - 0.2, 0, YARD[2]]);
-  w.run(5);
-  w.jump("E");
-  w.run(90);
-  check("after the immunity another survivor can stun again", w.outcomes.at(-1)!.kind === "stun" && hunterAt(w).stun > 0);
+  if (HJ.cooldownTicks > HJ.stunTicks + HJ.immunityTicks) {
+    check(`the same survivor can't stun again within ${HJ.cooldownTicks / 60} s`, cd.kind === "bonk" && cd.reason === "cooldown", cd.kind === "bonk" ? cd.reason : cd.kind);
+    w.place("E", [YARD[0] - 0.2, 0, YARD[2]]);
+    w.run(5);
+    w.jump("E");
+    w.run(90);
+    check("after the immunity another survivor can stun again", w.outcomes.at(-1)!.kind === "stun" && hunterAt(w).stun > 0);
+  } else {
+    // Testing branch: the cooldown (1 s) is shorter than stun + immunity, so only the immunity limits stuns.
+    check(`cooldown ${HJ.cooldownTicks / 60} s < stun + immunity: the same survivor stuns again after the immunity`, cd.kind === "stun" && hunterAt(w).stun > 0, cd.kind === "bonk" ? cd.reason : cd.kind);
+  }
 }
 
 section("Who can trigger it");

@@ -62,7 +62,8 @@ export class LocalPlayer {
   readonly doors: DoorColliders;
   /** The parked tractor (a solid box), or nothing while someone drives it. */
   readonly tractor: TractorCollider;
-  private readonly collider: RAPIER.Collider;
+  /** Public for the testing branch's collision outlines (CollisionDebug). */
+  readonly collider: RAPIER.Collider;
   /** Predicted state after the latest tick. */
   readonly state: MoveState;
   /** State before the latest tick, for render interpolation between ticks. */

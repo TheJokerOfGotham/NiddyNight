@@ -32,7 +32,7 @@ entry. There is nothing to hide: roles are being assigned or the round is over.
 
 | Viewer | Bodies | Teams | Entities |
 |---|---|---|---|
-| **Hunter** | own; survivors **only in human form and only when potentially visible** (a tractor driver also within 25 m: the engine is heard) | own only | copies and decoys **only when potentially visible** |
+| **Hunter** | own; survivors **only in human form and only when potentially visible** (a tractor driver also within 40 m, `ENGINE_EARSHOT`: the engine is heard) | own only | copies and decoys **only when potentially visible** |
 | **Survivor** (active, downed or caged) | own, every teammate; the hunter only when potentially visible from them | own, every teammate | decoys only (teammates are drawn from their bodies) |
 | **Survivor out of play** (escaped / eliminated) | as above; the hunter when potentially visible from any living teammate | own, every teammate | decoys |
 | **Spectator** (joined mid-round) | own, the hunter, and what the hunter would be sent | own only | what the hunter would be sent |

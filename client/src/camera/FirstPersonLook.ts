@@ -1,5 +1,6 @@
 import { MOVEMENT, clamp, normalizeAngle } from "@niddynight/shared";
 import { clientConfig } from "../core/config.js";
+import { uiPrefs } from "../ui/uiSettings.js";
 
 /**
  * Mouse look via the Pointer Lock API. Yaw/pitch are updated directly from
@@ -55,8 +56,10 @@ export class FirstPersonLook {
 
   private onMouseMove = (e: MouseEvent): void => {
     if (!this.locked) return;
-    const s = clientConfig.mouseSensitivity;
+    // Look speed and invert from Settings › Controls (defaults: 1×, not inverted).
+    const s = clientConfig.mouseSensitivity * uiPrefs.mouseSens;
+    const dy = uiPrefs.mouseInvert ? -e.movementY : e.movementY;
     this.yaw = normalizeAngle(this.yaw - e.movementX * s);
-    this.pitch = clamp(this.pitch - e.movementY * s, -MOVEMENT.pitchLimit, MOVEMENT.pitchLimit);
+    this.pitch = clamp(this.pitch - dy * s, -MOVEMENT.pitchLimit, MOVEMENT.pitchLimit);
   };
 }

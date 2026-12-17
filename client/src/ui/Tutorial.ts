@@ -1,5 +1,7 @@
 import { el } from "./dom.js";
-import { TUTORIALS, TUTORIAL_IMAGE_SIZE, fillKeys, type TutorialMark, type TutorialRole } from "./tutorialSlides.js";
+import { PAD_BUTTON } from "../input/bindings.js";
+import { keyTok, padTok, renderRich } from "./glyphs.js";
+import { TUTORIALS, TUTORIAL_IMAGE_SIZE, fillKeys, fillKeysRich, type TutorialMark, type TutorialRole } from "./tutorialSlides.js";
 
 /**
  * How to Play: an optional slideshow (one per role) over everything else.
@@ -139,12 +141,12 @@ export class Tutorial {
     this.heading.textContent = slide.heading;
     this.lines.replaceChildren(...slide.lines.map((t) => {
       const li = document.createElement("li");
-      li.textContent = fillKeys(t, this.deviceOf());
+      renderRich(li, fillKeysRich(t, this.deviceOf()));
       return li;
     }));
     this.step.textContent = `${TUTORIALS[this.role].title} · ${n + 1} of ${slides.length}`;
     const keys = this.root.querySelector(".tut-keys");
-    if (keys) keys.textContent = this.deviceOf() === "pad" ? "D-pad ← → to move · A next · B to exit" : "← → or A D to move · Enter next · Esc to exit";
+    if (keys instanceof HTMLElement) renderRich(keys, this.deviceOf() === "pad" ? `${padTok(PAD_BUTTON.Left)}${padTok(PAD_BUTTON.Right)} Move · ${padTok(PAD_BUTTON.A)} Next · ${padTok(PAD_BUTTON.B)} Exit` : `${keyTok("←")}${keyTok("→")} Move · ${keyTok("Enter")} Next · ${keyTok("Esc")} Exit`);
     this.dots.querySelectorAll(".tut-dot").forEach((d, k) => {
       d.classList.toggle("active", k === n);
       d.classList.toggle("seen", k < n);

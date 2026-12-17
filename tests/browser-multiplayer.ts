@@ -257,6 +257,8 @@ async function main() {
   // In the lobby the mouse is free and the menu is closed: Esc opens it.
   await leaver.page.keyboard.press("Escape");
   await leaver.page.click("#leave-btn");
+  // Leaving asks first ("Stay" is the default); confirm.
+  await leaver.page.click("#confirm-ok");
   await leaver.page.waitForSelector("#lobby:not([hidden])", { timeout: 5000 });
   const leftFast = await waitFor(async () => (await host.page.textContent("#player-count")) === "4", 2000);
   check("Leave button returns to lobby and removes player immediately", leftFast);

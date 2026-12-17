@@ -1,4 +1,5 @@
 import { Button, MOVEMENT, clamp, normalizeAngle } from "@niddynight/shared";
+import { bindings } from "../input/bindings.js";
 import { STANDARD_NAMES, controllerName, resolveLayout, translatePad, type LayoutSource, type PadLayoutKind } from "./padLayouts.js";
 
 /**
@@ -6,6 +7,9 @@ import { STANDARD_NAMES, controllerName, resolveLayout, translatePad, type Layou
  * names, PlayStation in brackets). Polled once per animation frame; gameplay
  * reads the same Button bitmask the keyboard produces, so nothing changes on
  * the server.
+ *
+ * Defaults below; the player can remap gameplay buttons in Settings ›
+ * Controller (input/bindings.ts). Start and the menu buttons are fixed.
  *
  *   Left stick  move            Right stick  look
  *   A (✕)       jump            B (○)        return to normal form
@@ -27,17 +31,6 @@ export const PAD = {
   A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, LT: 6, RT: 7, View: 8, Start: 9, L3: 10, R3: 11,
   Up: 12, Down: 13, Left: 14, Right: 15,
 } as const;
-
-/** Held pad buttons -> gameplay buttons (sticks are added separately). */
-const PAD_TO_BUTTON: Array<[number, number]> = [
-  [PAD.A, Button.Jump],
-  [PAD.B, Button.Revert],
-  [PAD.X, Button.Interact],
-  [PAD.LB, Button.Ability1],
-  [PAD.RB, Button.Ability2],
-  // Props can't sprint and humans can't roll, so one trigger does both.
-  [PAD.LT, Button.Sprint | Button.Roll],
-];
 
 const MOVE_DEADZONE = 0.35;
 const LOOK_DEADZONE = 0.12;
@@ -172,6 +165,12 @@ export class GamepadInput {
     return !!this.down[i];
   }
 
+  /** The first button that went down this frame (-1: none); for rebinding. */
+  anyPressed(): number {
+    for (let i = 0; i < this.down.length; i++) if (this.down[i] && !this.prev[i]) return i;
+    return -1;
+  }
+
   /** Gameplay buttons for one simulation tick (held now, or pressed since the last sample). */
   sample(): number {
     const b = this.latched | this.heldButtons();
@@ -185,8 +184,8 @@ export class GamepadInput {
   }
 
   private heldButtons(): number {
-    let b = 0;
-    for (const [i, bit] of PAD_TO_BUTTON) if (this.down[i]) b |= bit;
+    // Held pad buttons -> gameplay buttons, as bound (props can't sprint and humans can't roll, so one button does both).
+    let b = bindings.padButtons((i) => !!this.down[i]);
     const [x, y] = [this.axes[0]!, this.axes[1]!];
     if (Math.hypot(x, y) > MOVE_DEADZONE) {
       // 8 directions (movement is digital, like WASD).

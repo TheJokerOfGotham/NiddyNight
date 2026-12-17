@@ -98,6 +98,12 @@ LAN can open `http://<your-LAN-IP>:5173` and connect automatically.
 
 ## Controls
 
+These are the default keys. Every keyboard action can be **rebound** in **Settings → Controls**
+(a primary and an alternate key each) and every controller action in **Settings → Controller**;
+picking a key that is already in use swaps the two, and **Reset to defaults** restores this table.
+Bindings are remembered on this computer (`niddynight.keys`, `niddynight.padmap`;
+`client/src/input/bindings.ts`). Hints, prompts and the tutorial always show your own keys.
+
 | Input | Action |
 |---|---|
 | Click / **Play** | Capture mouse (Pointer Lock) |
@@ -119,7 +125,7 @@ LAN can open `http://<your-LAN-IP>:5173` and connect automatically.
 | Q | **Hunter:** Prop Scan. **Survivor (disguised):** drop a decoy |
 | F | **Hunter:** Ground Slam. **Survivor (disguised):** burst |
 | M | Mute / unmute (volume sliders in the Esc menu's Audio tab; graphics quality in its Graphics tab) |
-| Esc | Release the mouse / open the menu (Leave room is here; on the farm warm-up also **Back to lineup**). In the lineup the cursor is free and Esc opens / closes the menu |
+| Esc | Release the mouse / open the menu (Leave room is here and asks to confirm; on the farm warm-up also **Back to lineup**). In the lineup the cursor is free and Esc opens / closes the menu |
 | F3 | Network stats overlay (fps, ping, pending inputs, prediction corrections) |
 
 ### Controller
@@ -148,20 +154,35 @@ pad is still read wrong, pick its layout under **Controller layout** in the cont
 | LB (L1) · RB (R1) | Hunter: Prop Scan · Ground Slam · Survivor (disguised): decoy · burst |
 | D-pad ↑ · ↓ | Mute your mic · Global Voice on/off |
 | D-pad ← · → | Lineup: Survivor · Hunter · spectating: switch who you watch (also LB / RB) |
-| Start | Menu: D-pad / left stick move between controls (← / → also move sliders and lists), A chooses, B or Start goes back |
+| Start | Menu: D-pad / left stick move between controls (← / → also move sliders and lists), A chooses, B goes back, LB / RB switch tabs |
 
-In the lineup **A** goes to the farm. The How to Play slides take ← / → and B. The title screen
-(name and room code) still needs a keyboard.
+In the lineup **A** goes to the farm. The How to Play slides take ← / → and B. The whole game,
+title screen included, works on a controller alone: **A on the name or room-code field opens an
+on-screen keyboard** (A types, X deletes, Y adds a space, Start or Done finishes; a complete room
+code moves on to Join).
 
-**Controls guide (Esc menu → Controls).** One page with a **Keyboard & mouse / Controller**
-switch (it opens on the device you're using), grouped into Move, Act, Abilities and Lobby,
-voice and menu, with key caps. The Controller view also holds the controller settings: **look
-speed** (25–200%), **invert look up / down** and **vibration**, remembered on this computer, plus
-the **controller layout** (Auto or a fixed layout) with a live button check.
+**Menus work the same on every input** (`client/src/ui/MenuNav.ts`): a lantern-lit highlight
+moves with the D-pad / left stick or the arrow keys (Tab too), A or Enter selects, B or Esc goes
+back, LB / RB or PgUp / PgDn switch tabs, and the mouse hovers and clicks as usual. A bar at the
+bottom of the screen shows those buttons for the device you're on.
 
-- **Hints follow the device:** prompts, banners, the lineup and lobby hints and the skill check
-  name controller buttons ("Hold X", "Press Y when ready") while you're on the controller, and keys
-  again as soon as you use the keyboard or mouse.
+**Settings** (the Esc / Start menu, and **Settings** on the title screen;
+`client/src/ui/SettingsView.ts`) has five tabs. It opens on Controls or Controller, whichever
+you're using:
+
+- **Controls:** keyboard bindings (primary and alternate key per action; Esc cancels, Delete
+  clears a slot), mouse **look speed** (25–300%) and **invert up / down**, and the fixed keys.
+- **Controller:** button bindings (Start, View and Home stay reserved for the menu), **look
+  speed** (25–200%), **invert look up / down**, **vibration**, and the **controller layout**
+  (Auto or a fixed layout) with a live button check.
+- **Audio** (master, ambience, effects, voice chat) and **Graphics** (quality) as before.
+- **Interface:** **interface size** (80–140%, scales every menu and the HUD), **skill check
+  size** (80–180%, on its own) and **reduce motion** (follow the system, on or off).
+
+- **Hints follow the device:** prompts, banners, the lineup and lobby hints, the ability slots and
+  the skill check draw your bound keys as keycaps and controller buttons as button icons (Xbox
+  colours, or PlayStation symbols on a DualShock / DualSense) while you're on the controller, and
+  keys again as soon as you use the keyboard or mouse.
 - **Vibration** (where the browser supports it): a hit (stronger when the disguise breaks), being
   downed, being picked up, a head-jump stun (hunter), a skill check appearing and a missed one.
 
@@ -919,6 +940,14 @@ when "guarded") is gone. Survivors answer a camping hunter differently now:
   Ready button and its requirements), a "Reconnecting…" overlay with retry, a network-quality dot
   with ping, an Esc menu with Controls / Audio / Graphics tabs, and a results screen with every
   player's outcome.
+- **UI revamp ("Moonlit lantern"):** indigo night-glass panels with lantern-amber accents, Cinzel
+  for titles and Inter for text (bundled, `client/public/fonts/`). Everything is sized in rem
+  from the window height, so the UI scales with the screen for full-screen play (and with the
+  Interface size setting). The HUD keeps fixed corners: room and players top left, ping and feed
+  top right, role / timer with machine pips / banners / guidance stacked top centre, voice and
+  health bottom left, minimap and prompt bottom centre, abilities bottom right. The title screen
+  and menu have a **Full screen** button; leaving a room asks first (Stay is the default);
+  results show the outcome as stat cards.
 
 ### How to Play tutorial
 
@@ -935,9 +964,10 @@ lobby pick.
 - Previous / Next / Skip / Finish, clickable progress dots, ✕ or Esc to exit; ← → (or A D),
   Enter / Space for Next, Home / End. On a controller: D-pad ← →, A for Next, B to exit. Images
   load lazily, the neighbouring slides are preloaded.
-- Key names in the slides are tokens (`{interact}`, `{primary}`, ...; `KEY_NAMES` in
-  `tutorialSlides.ts`) filled in for the device in use: "hold E" on keyboard and mouse, "hold X"
-  on a controller, and the same for the label chips and the footer hint.
+- Key names in the slides are tokens (`{interact}`, `{primary}`, ...; `keyNames()` in
+  `tutorialSlides.ts`) filled in from your bindings for the device in use: "hold E" on keyboard
+  and mouse, "hold X" on a controller (drawn as keycaps / button icons), and the same for the
+  label chips and the footer hint.
 - Finishing a role is saved in `localStorage` (`niddynight.tutorial`): a ✓ on its tab, the
   "New" badge on the buttons goes away (Skip also clears it), and Finish offers the other role.
   Both can be replayed any time.

@@ -5,9 +5,13 @@ import type { PropRecord } from "./PropSystem.js";
 
 type V3 = { x: number; y: number; z: number };
 
+/** Where birds burst out, and the copy or decoy they came from (null: an original). */
+type Burst = V3 & { body: string | null };
+
+/** `body`: the copy or decoy acted on, null for an original (decides who may be told). */
 export type PropPressOutcome =
-  | { kind: "cupboard"; open: boolean; at: V3 }
-  | { kind: "birds"; at: V3 };
+  | { kind: "cupboard"; open: boolean; at: V3; body: string | null }
+  | { kind: "birds"; at: V3; body: string | null };
 
 const P = BALANCE.propActions;
 
@@ -106,20 +110,20 @@ export class PropActions {
       } else {
         this.bodyFlags.set(t.body!, flags);
       }
-      return { kind: "cupboard", open: (flags & PROP_FLAG.doorsOpen) !== 0, at: t.at };
+      return { kind: "cupboard", open: (flags & PROP_FLAG.doorsOpen) !== 0, at: t.at, body: t.body };
     }
     this.ready.set(t.key, tick + P.birdsCooldownTicks);
-    return { kind: "birds", at: t.at };
+    return { kind: "birds", at: t.at, body: t.body };
   }
 
   /**
    * A hunter's swing landed: on a birdhouse copy (`victim` body), or at a point
    * on / right by an original birdhouse. Returns where birds burst out, if they do.
    */
-  struck(tick: number, point: V3 | null, victim: string | null): V3 | null {
+  struck(tick: number, point: V3 | null, victim: string | null): Burst | null {
     if (victim) {
       const b = this.bodies.get(victim);
-      if (b?.form.type?.behaviour.birds) return this.flush(`b${victim}`, tick, { x: b.state.x, y: b.state.y + b.form.centerToBase + 1.4, z: b.state.z });
+      if (b?.form.type?.behaviour.birds) return this.flush(`b${victim}`, tick, { x: b.state.x, y: b.state.y + b.form.centerToBase + 1.4, z: b.state.z, body: victim });
       return null;
     }
     if (!point) return null;
@@ -128,29 +132,29 @@ export class PropActions {
       if (!type.behaviour.birds) continue;
       const r = this.records[i]!.pose;
       if (Math.hypot(point.x - r.x, point.z - r.z) <= type.collision.radius + 0.35 && point.y >= r.y - 0.2 && point.y <= r.y + type.collision.height + 0.3) {
-        return this.flush(`p${i}`, tick, { x: r.x, y: r.y + 1.4, z: r.z });
+        return this.flush(`p${i}`, tick, { x: r.x, y: r.y + 1.4, z: r.z, body: null });
       }
     }
     return null;
   }
 
   /** Birdhouse copies / decoys that just started falling over (knocked or tipped): birds burst out. */
-  update(tick: number): V3[] {
-    const out: V3[] = [];
+  update(tick: number): Burst[] {
+    const out: Burst[] = [];
     for (const [id, b] of this.bodies.entries()) {
       const pose = b.state.pose;
       const before = this.lastPose.get(id);
       this.lastPose.set(id, pose);
       if (!b.form.type?.behaviour.birds) continue;
       if (before === POSE.upright && pose === POSE.falling) {
-        const at = this.flush(`b${id}`, tick, { x: b.state.x, y: b.state.y + b.form.centerToBase + 1.2, z: b.state.z });
+        const at = this.flush(`b${id}`, tick, { x: b.state.x, y: b.state.y + b.form.centerToBase + 1.2, z: b.state.z, body: id });
         if (at) out.push(at);
       }
     }
     return out;
   }
 
-  private flush(key: string, tick: number, at: V3): V3 | null {
+  private flush(key: string, tick: number, at: Burst): Burst | null {
     if (tick < (this.ready.get(key) ?? 0)) return null;
     this.ready.set(key, tick + P.birdsCooldownTicks);
     return at;

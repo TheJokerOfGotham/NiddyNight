@@ -503,12 +503,12 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
         if (act) {
           this.roundSys.consume(id);
           const at: [number, number, number] = [act.at.x, act.at.y, act.at.z];
-          this.sendEvent(act.kind === "cupboard" ? { kind: "cupboard", at, open: act.open } : { kind: "birds", at });
+          this.sendPropEvent(act.kind === "cupboard" ? { kind: "cupboard", at, open: act.open } : { kind: "birds", at }, act.body);
         }
       }
     }
     // Birdhouse copies / decoys knocked over: the birds burst out.
-    for (const at of this.propActions.update(tick)) this.sendEvent({ kind: "birds", at: [at.x, at.y, at.z] });
+    for (const b of this.propActions.update(tick)) this.sendPropEvent({ kind: "birds", at: [b.x, b.y, b.z] }, b.body);
     this.flushProps();
     this.interactions.update(tick);
     this.flushInteractions();
@@ -825,6 +825,20 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     };
   }
 
+  /**
+   * An event at a prop. An original's position is public, so everyone gets it. A copy's
+   * or a decoy's (`body`) gives away where it is, so during a round it goes only to
+   * survivors and to clients that are already being sent that entity.
+   */
+  private sendPropEvent(e: RoundEventMessage, body: string | null): void {
+    if (body === null || !this.match.inRound) return this.sendEvent(e);
+    const key = this.copyKeys.get(body)?.key ?? this.decoyKeys.get(body);
+    for (const [id, rt] of this.runtime) {
+      if (this.players.get(id)?.role !== "survivor" && !(key && this.visibility.visible(id)?.entities.has(key))) continue;
+      rt.client.send(ServerMessage.Event, e);
+    }
+  }
+
   private sendEvent(e: RoundEventMessage, survivorsOnly = false): void {
     for (const [id, rt] of this.runtime) {
       // Team-only events go to survivors alone: never the hunter, never a mid-round spectator.
@@ -992,7 +1006,7 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
       if (rid === id || near || this.visibility.seesBody(rid, id) || !this.match.inRound) rt.client.send(ServerMessage.Attack, msg);
     }
     const birds = this.propActions.struck(tick, result.impact, result.victim);
-    if (birds) this.sendEvent({ kind: "birds", at: [birds.x, birds.y, birds.z] });
+    if (birds) this.sendPropEvent({ kind: "birds", at: [birds.x, birds.y, birds.z] }, birds.body);
     if (!result.victim) return;
     const rider = this.players.get(result.victim);
     if (rider?.driving) {
@@ -1232,10 +1246,18 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     this.flushTractor();
   }
 
+  /**
+   * The room state is public, so the pose is only written while the tractor is parked.
+   * Driven, it is where the driver is: clients draw it from the driver's body, which
+   * the visibility system sends only to those allowed to know.
+   */
   private flushTractor(): void {
-    const t = this.tractor.pose, st = this.state;
-    set(st, "tractorX", Math.fround(t.x)); set(st, "tractorY", Math.fround(t.y)); set(st, "tractorZ", Math.fround(t.z));
-    set(st, "tractorHeading", Math.fround(t.heading)); set(st, "tractorDriver", this.tractor.driver ?? "");
+    const t = this.tractor.pose, st = this.state, driver = this.tractor.driver;
+    if (driver === null) {
+      set(st, "tractorX", Math.fround(t.x)); set(st, "tractorY", Math.fround(t.y)); set(st, "tractorZ", Math.fround(t.z));
+      set(st, "tractorHeading", Math.fround(t.heading));
+    }
+    set(st, "tractorDriver", driver ?? "");
   }
 
   private writeMove(player: PlayerRecord, m: MoveState): void {

@@ -8,7 +8,7 @@
  * knocks them off for 45 damage; the round's end puts it back home.
  */
 import { Client, type Room } from "@colyseus/sdk";
-import { BALANCE, Button, ClientMessage, HUMAN_FORM, ROOM_NAME, TRACTOR, findFreeSpot, initPhysics, type NetRoomState, type Vec3 } from "@niddynight/shared";
+import { BALANCE, Button, ClientMessage, HUMAN_FORM, ROOM_NAME, TRACTOR, TRACTOR_FORM, findFreeSpot, initPhysics, type NetRoomState, type Vec3 } from "@niddynight/shared";
 import { NetBot, sleep } from "./support/netBot.js";
 
 const URL = process.env.SERVER_URL ?? "ws://localhost:2567";
@@ -102,8 +102,9 @@ for (let i = 0; i < 150; i++) {
   top = Math.max(top, Math.hypot(A.state.vx, A.state.vz));
 }
 await A.settle(10);
-const moved = Math.hypot(pose().x - start.x, pose().z - start.z);
-check("it drives (the room's tractor pose follows her)", moved > 4, `${moved.toFixed(1)} m, top ${top.toFixed(1)} m/s`);
+const moved = Math.hypot(A.server.x - start.x, A.server.z - start.z);
+check("the public tractor pose stays where she got on while she drives", Math.hypot(pose().x - start.x, pose().z - start.z) < 0.05);
+check("it drives (her body is the tractor)", moved > 4, `${moved.toFixed(1)} m, top ${top.toFixed(1)} m/s`);
 check("her prediction matches the server while driving", A.maxCorrection < 0.05, `${A.corrections} corrections, max ${(A.maxCorrection * 1000).toFixed(1)} mm`);
 
 // --- Get off: can't get back on.
@@ -125,7 +126,7 @@ check("the round goes live", await waitFor(() => bots.every((b) => b.room.state.
 const hp0 = B.server.health;
 let hit = false;
 for (let i = 0; i < 6 && !hit; i++) {
-  const t = pose();
+  const t = { x: B.server.x, y: B.server.y + TRACTOR_FORM.centerToBase, z: B.server.z };
   const c = findFreeSpot(H.phys, HUMAN_FORM, { x: t.x + Math.cos(i) * 2.5, y: t.y - HUMAN_FORM.centerToBase + 0.3, z: t.z + Math.sin(i) * 2.5 }, 0);
   if (!c) continue;
   await tp(H, [c.x, c.y + HUMAN_FORM.centerToBase, c.z]);

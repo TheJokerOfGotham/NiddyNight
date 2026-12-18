@@ -20,7 +20,7 @@ Everyone warms up in the lobby; when at least two players are ready, a round sta
   needle crosses the window), to **power the two escape gates** (north and east), then open one
   at its switch (30 s of work, progress kept) and escape through it.
 - **The hunter** searches in first person and clubs suspicious objects. Three hits **down** a
-  survivor (a disguise drops: they collapse in human form); holding **E** next to it **picks them up**, and the
+  survivor (a disguise drops: they collapse in human form); pressing **E** next to it **picks them up**, and the
   hunter **carries** them to any of **four prisons** and locks them in at its lock. A teammate can
   **rescue** them at that prison's lock. Landing on the hunter's head as a prop (**head-jump**)
   stuns the hunter for 6 s and drops the survivor being carried (it never opens a prison). A
@@ -119,7 +119,8 @@ Bindings are remembered on this computer (`niddynight.keys`, `niddynight.padmap`
 | Left click | **Survivor** (and everyone in the lobby): become a copy of the prop under the crosshair (crosshair turns **yellow** over one you can copy, **red** over one someone is already copying, or over their copy); clicking another prop while transformed switches. **Hunter:** swing the club. **Spectating:** watch the next player |
 | 1–9 / click a name | **Out of the round (eliminated or escaped):** watch that teammate. The **spectate bar** (bottom right) lists the survivors still in play, numbered, with the watched one highlighted; it stays clickable with the mouse released (Esc) |
 | R | Return to normal form (the copy disappears, you stand where it was) |
-| E (hold) | **Survivor:** work a machine, open a powered escape gate at its switch, or rescue at a prison lock (gates and rescues also work while disguised; machines only in human form). **Hunter:** pick up a downed survivor, then lock them up at a prison lock |
+| E (hold) | **Survivor:** work a machine, open a powered escape gate at its switch, or rescue at a prison lock (gates and rescues also work while disguised; machines only in human form). **Hunter:** lock up the carried survivor at a prison lock |
+| E (press, hunter) | Pick up a downed survivor within reach (one press) |
 | E (press, during a skill check) | Stop the needle: inside the window is a success, anywhere else a miss (the machine bangs) |
 | E (press) | Open / close a door, flip a light switch; **survivor:** rig a distraction (it goes off 3 s later). A hold-E channel nearby always wins. With none of those in reach: open / close a **small cupboard** (an original or anyone's copy), or send a **birdhouse**'s birds flying |
 | Q | **Hunter:** Prop Scan. **Survivor (disguised):** drop a decoy |
@@ -634,13 +635,14 @@ which encloses the parts at rest.
   turn, legs pushing). The downed player's own view sinks to just above the ground, their
   hands crawl at the sides of the screen (`CrawlHands`), and the health bar fills with
   translucent red as the time to get back up runs out ("Down · up in N s"; the start and end
-  ticks go to them and their team only, never the hunter). Crawling out of the hunter's reach
-  cancels a pick-up. The downed player's screen closes in with a
+  ticks go to them and their team only, never the hunter). Crawling keeps them out of the
+  hunter's reach. The downed player's screen closes in with a
   pulsing red vignette under a racing heartbeat and a dissonant drone until they're up, caged or
   out. Teammates get a "X is down!" feed message; the hunter gets nothing extra. A downed survivor nobody
   captures gets up after 30 s with 25 health.
-- **Pick-up:** the hunter holds E within 2.2 m of a downed survivor (line of sight required) for
-  2 s. Moving away or the target changing cancels it. The survivor (still in their prop form) now
+- **Pick-up:** the hunter presses E within 2.2 m of a downed survivor (line of sight required):
+  one press picks them up at once (`BALANCE.capture.channelTicks` is a one-tick channel), and that
+  press does nothing else (no door or switch). The survivor (still in their prop form) now
   rides on the hunter's shoulder (status `carried`): no input, no prediction, held every tick at
   `carryPose()` (shared `rules.ts`). The hunter moves at full speed and can still swing and use
   abilities. A hunter carries one survivor at a time.
@@ -1183,7 +1185,7 @@ needs real rendering or input.
 | `npm run test:explore` | server | integration | 6 networked bots exploring different areas at the same time (props are solid obstacles); floor checkpoints verified against the server |
 | `npm run test:browser` | server + client | end to end | Lobby, keyboard movement, remote rendering and smoothness, sprint, jump seen by others, capacity message, tab close, Leave button |
 | `npm run test:browser-props` | server (TEST_HOOKS=1) + client | end to end | Crosshair white/yellow/red, click to transform, the copy appearing beside its original (also on other screens), the original pixel-identical to before once the copy walks away, third-person camera and smooth transitions, capsule and label hidden, exactly one copy with the original's geometry, remote copy motion, **tipping scenarios for a small, medium and large prop** (bounded, smooth frame to frame, upright after landing, the same angle for the player and an observer, screenshots), R removes the copy, browser/server collision fingerprint |
-| `npm run test:browser-match` | server (TEST_HOOKS=1) + client | end to end | **A full six-player round in the browser:** hunter and survivor pages + 4 bots, short timings. Lobby HUD, the survivor joining into the lineup, the real Survivor role card and "Enter the farm" button, the Enter key, countdown, head start (hide banner, hunter blindfolded and held), timer strip and hunter counts, guidance arrow, holding the real E key at the fuse box (work bar, busy lamp seen by the hunter), the gate opening, disguise, the M4 combat checks (ordinary vs disguised drum, effects, damage, knockback, hunter HUD reveals nothing), downed (human form, crawls slowly, the health bar's red get-up fill, red vignette and intense music), capture with the hunter holding E, the cage, a bot's rescue (50 health), escape, results on both screens, back to the lobby; screenshots in `test-artifacts/m5/` |
+| `npm run test:browser-match` | server (TEST_HOOKS=1) + client | end to end | **A full six-player round in the browser:** hunter and survivor pages + 4 bots, short timings. Lobby HUD, the survivor joining into the lineup, the real Survivor role card and "Enter the farm" button, the Enter key, countdown, head start (hide banner, hunter blindfolded and held), timer strip and hunter counts, guidance arrow, holding the real E key at the fuse box (work bar, busy lamp seen by the hunter), the gate opening, disguise, the M4 combat checks (ordinary vs disguised drum, effects, damage, knockback, hunter HUD reveals nothing), downed (human form, crawls slowly, the health bar's red get-up fill, red vignette and intense music), a one-press pick-up by the hunter, the lock-up, the cage, a bot's rescue (50 health), escape, results on both screens, back to the lobby; screenshots in `test-artifacts/m5/` |
 | `npm run test:browser-chaos` | server (TEST_HOOKS=1) + client | end to end | Milestone 6 in a six-player browser round (hunter and survivor pages + 4 bots, real Q / F / E / M keys): ability HUD, decoy drawn as an identical copy on both screens, burst, scan radar and pulse and warning, radar gone after 3 s, slam danger ring and hit, door prompt and swing, breaker measured in pixels (darker, not black), bell, thunder heard by both, capture, then the hunter waiting at the prison with no meter or alert (Milestone 8), volume slider and mute remembered, no page errors; screenshots in `test-artifacts/m6/` |
 | `npm run test:net-lobby` | nothing (starts its own server) | integration | Lobby roles, voice permissions and proximity with real clients: ready refused without a pick, picks synced to everyone, taken notice, switching, simultaneous Hunter requests, the hunter leaving frees the slot, invalid picks, no start without a Hunter, switching cancels the countdown, roles locked in a match; voice lists in the lobby and in a match, signals relayed (sender stamped) or refused per pair, bye always relayed, mic states, drop / reconnect, Global Voice on and off with cooldown, largest SDP through the transport, malformed signals dropped; dread levels against the authoritative distance, only to that survivor, never to the hunter, rate-limited, re-sent on reconnect, back to zero |
 | `npm run test:browser-voice` | server (TEST_HOOKS=1) + client | end to end | **Real WebRTC between three Chromium pages** (fake microphone, host-only ICE) + 2 bots: lobby full mesh with audio measured, a late joiner, a player who refused the microphone (listens only), mic badges, mute / unmute on the same connection, muting one player locally, bandwidth per peer, the hunter cut off at the match start while the survivors' call carries on, Global Voice on and off, the vignette and heartbeat growing as the hunter approaches (smoothly, music dipping), only that survivor affected, easing back to normal, voice rebuilt after a network drop, frame rate, cleanup when a player leaves; screenshots in `test-artifacts/voice/` |
@@ -1422,7 +1424,7 @@ Rounds, objectives, capture and escape (Milestone 5):
   timeout and the 4-station choice are the only pressure valves. Needs playtesting.
 - **Escape is passive:** standing in the zone for 3 s; no E press needed. Interact isn't
   required because the gate is the end goal and E is busy elsewhere.
-- **Downed survivors can't crawl**, and a downed survivor can't be moved, only picked up by the hunter.
+- **A downed survivor only crawls**, slowly; they can't be pushed or dragged, only picked up by the hunter.
 - **One rescue frees one survivor** (the longest-caged). Rescuing several takes several channels.
 - **Capture and rescue are not lag-compensated** either: they're judged from current server
   positions, which is fine at these ranges and durations.

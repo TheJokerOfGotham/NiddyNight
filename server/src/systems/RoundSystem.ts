@@ -222,6 +222,11 @@ export class RoundSystem {
     this.needsRelease.clear();
   }
 
+  /** The hunter picked someone up on this tick (their E press is used up: no door or switch too). */
+  pickedUpAt(hunter: string, tick: number): boolean {
+    return this.carrying.get(hunter)?.since === tick;
+  }
+
   /** The tick a survivor went down (0 if not down). Sent to them and their team only. */
   downedTickOf(id: string): number {
     return this.downedAt.get(id) ?? 0;

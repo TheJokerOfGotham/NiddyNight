@@ -242,10 +242,8 @@ section("Downed and capture");
   w.round.down("V", v, w.tick, w.fx);
   check("zero health: downed, and teammates are told", v.status === "downed" && v.health === 0 && w.events.some((e) => e.kind === "downed" && e.who === "V"));
   w.holding.add("H");
-  w.run(T.captureTicks - 1);
-  const mid = h.action === "capture" && v.status === "downed";
-  w.run(1);
-  check(`the hunter picks a downed survivor up with a ${T.captureTicks / 60} s channel: carried, not yet captured`, mid && v.status === "carried" && v.captures === 0 && w.round.carriedBy("H") === "V" && w.calls.includes("pickup:V") && !w.calls.includes("capture:V") && w.events.some((e) => e.kind === "picked_up" && e.who === "V"));
+  w.run(T.captureTicks);
+  check("a single E press picks a downed survivor up at once: carried, not yet captured", T.captureTicks <= 1 && v.status === "carried" && v.captures === 0 && w.round.carriedBy("H") === "V" && w.calls.includes("pickup:V") && !w.calls.includes("capture:V") && w.events.some((e) => e.kind === "picked_up" && e.who === "V"));
   w.run(600);
   check("still carried 10 s later (keeping E held does nothing more)", v.status === "carried" && h.action === "");
   const d2 = w.add("D2", "survivor", [-1.4, 0, -7.4]);
@@ -342,17 +340,18 @@ section("Downed and capture");
   const h = w.add("H", "hunter", [-1, 0, -6.6]);
   const s = w.add("S", "survivor", [-1.5, 0, -7.2]);
   w.round.down("V", v, w.tick, w.fx);
+  w.place("H", [-1, 0, -3.5]); // out of reach
   w.holding.add("H");
-  w.run(T.captureTicks - 20);
-  w.place("H", [-1.5, 0, -6.2]); // the hunter moves
-  w.run(1);
-  const interrupted = h.action === "" && v.status === "downed";
+  w.run(3);
+  const missed = h.action === "" && v.status === "downed";
   w.holding.delete("H");
   w.run(1);
+  w.place("H", [-1, 0, -6.6]); // in reach
   w.holding.add("H");
-  w.run(T.captureTicks - 10);
-  check("moving interrupts the capture, which then starts over", interrupted && v.status === "downed" && h.action === "capture");
-  w.run(20);
+  w.run(1);
+  check("pressing E out of reach does nothing; in reach, the next press picks them up", missed && v.status === "carried");
+  w.holding.delete("H");
+  w.run(1);
   check("survivors can't capture, and a downed survivor can't act", s.action === "" && v.action === "");
 }
 {

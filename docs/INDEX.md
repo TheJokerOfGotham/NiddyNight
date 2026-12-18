@@ -54,6 +54,7 @@ The type says how far to trust a document. Source code beats all of them.
 | [DECISIONS.md](DECISIONS.md) | Decision record | Significant choices and their recorded reasons |
 | [TROUBLESHOOTING.md](TROUBLESHOOTING.md) | Current implementation | Known failure modes |
 | [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) | Design guideline (binding) | The "Moonlit lantern" UI standard |
+| [TESTING_BRANCH.md](TESTING_BRANCH.md) | Current implementation | Playtest tools (from the former `testing` branch): collision outlines and id labels, the Short timers and Round time limit room switches, background tabs |
 | [ASSETS.md](ASSETS.md) | Guideline + inventory | Asset origins, licences, rules for adding assets |
 | [milestone-7-network-security.md](milestone-7-network-security.md) | Specification / audit, maintained | What each client is sent, and open anti-cheat issues |
 | [milestone-6-plan.md](milestone-6-plan.md) | Historical plan | Abilities, doors, lights, distractions. Its anti-camping section was later removed |

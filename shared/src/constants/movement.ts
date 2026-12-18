@@ -2,7 +2,7 @@
  * Character movement tuning. Shared so client prediction and server simulation
  * produce identical results for identical inputs.
  */
-import { BALANCE } from "./balance.js";
+import { BALANCE, TESTING_SHORT_TIMERS } from "./balance.js";
 
 export const MOVEMENT = {
   walkSpeed: BALANCE.survivor.walkSpeed, // m/s
@@ -107,6 +107,9 @@ export const SLAM_SKILL: SkillParams = {
   cooldownTicks: BALANCE.abilities.slam.cooldownTicks,
 };
 
+/** Testing branch: the slam with the "Short timers" room switch on (same wind-up and recovery). */
+export const SLAM_SKILL_QUICK: SkillParams = { ...SLAM_SKILL, cooldownTicks: TESTING_SHORT_TIMERS.slamCooldownTicks };
+
 /**
  * Pitch/roll dynamics of a transformed prop: a damped spring per world axis
  * (tilt about X and Z). Simulated in the shared movement step, so it is
@@ -199,6 +202,9 @@ export const HUNTER_MOVE: MoveParams = {
   skill: SLAM_SKILL,
   stamina: false,
 };
+
+/** Testing branch: the hunter with the "Short timers" room switch on. */
+export const HUNTER_MOVE_QUICK: MoveParams = { ...HUNTER_MOVE, skill: SLAM_SKILL_QUICK };
 
 /** The tractor (see BALANCE.tractor): no jumping, sprinting, tipping or skills. */
 export const TRACTOR_MOVE: MoveParams = {

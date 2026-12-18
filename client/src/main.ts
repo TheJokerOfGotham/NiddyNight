@@ -282,7 +282,16 @@ async function main(): Promise<void> {
   }
 
   let last = performance.now();
+  // Testing branch: a hidden tab gets no requestAnimationFrame, so its player would freeze. A worker
+  // timer (not throttled like a page's own timers) keeps simulating and sending input while hidden;
+  // only drawing is skipped. Lets two tabs play against each other.
+  const background = new Worker(URL.createObjectURL(new Blob(["setInterval(() => postMessage(0), 1000 / 60);"], { type: "text/javascript" })));
+  background.onmessage = () => { if (document.hidden) step(performance.now(), false); };
   const loop = (now: number) => {
+    if (!document.hidden) step(now, true);
+    requestAnimationFrame(loop);
+  };
+  const step = (now: number, draw: boolean) => {
     const frameStart = performance.now();
     const dt = Math.min((now - last) / 1000, 0.25);
     last = now;
@@ -308,10 +317,10 @@ async function main(): Promise<void> {
     // The lobby backdrop has weather too (no server tick yet: a local clock).
     if (!session) env.updateWeather(now * 0.06, dt, renderer.camera.position, !!freeCam && freeCamUnderRoof);
     cpuRing[cpuN++ % cpuRing.length] = performance.now() - frameStart;
+    if (!draw) return;
     // The character lineup is its own small scene, drawn instead of the farm.
     if (session?.lineupActive) session.lineupView.render(renderer.renderer);
     else renderer.render();
-    requestAnimationFrame(loop);
   };
   requestAnimationFrame(loop);
 }

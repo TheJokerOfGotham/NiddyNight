@@ -40,6 +40,9 @@ export class HeadJumpSystem {
   /** Per hunter: tick until which a new stun is refused (stun + immunity). */
   private readonly immuneUntil = new Map<string, number>();
 
+  /** Per survivor, between successful head-jumps. Testing branch: the room's Short timers switch sets it. */
+  cooldownTicks: number = BALANCE.headJump.cooldownTicks;
+
   constructor(private readonly bodies: PlayerBodies) {}
 
   /** A hunter's stun ticks left (0 = free). */
@@ -123,7 +126,7 @@ export class HeadJumpSystem {
           out.push({ kind: "bonk", jumper: id, hunter: hid, reason });
         } else {
           this.stun(hid, tick);
-          j.readyAt = tick + H.cooldownTicks;
+          j.readyAt = tick + this.cooldownTicks;
           out.push({ kind: "stun", jumper: id, hunter: hid });
         }
         break;

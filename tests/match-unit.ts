@@ -8,7 +8,7 @@
  * walls, human-form survivors take full damage too, health floor, knockback.
  */
 import {
-  POSE, BALANCE, FARM_MAP, FIXED_DT, HOUSE, initPhysics, propType, createMoveState, formSpec,
+  POSE, BALANCE, DEFAULT_TIMING, FARM_MAP, FIXED_DT, HOUSE, initPhysics, propType, createMoveState, formSpec,
   type MoveInput, type Role, type RolePick,
 } from "@niddynight/shared";
 import { PlayerBodies } from "../server/src/physics/PlayerBodies.js";
@@ -114,9 +114,11 @@ section("Role selection");
 }
 section("Round phases, timer and results");
 {
-  const T = BALANCE.match;
-  const setup = () => {
-    const m = new MatchSystem(rng);
+  // Testing branch: rooms are untimed unless the "Round time limit" switch is on (NiddyRoom sets roundTicks 0); both paths are checked explicitly.
+  const T = { ...BALANCE.match, roundTicks: 9 * 60 * 60 };
+  const timed = { ...DEFAULT_TIMING, roundTicks: T.roundTicks };
+  const setup = (timing = timed) => {
+    const m = new MatchSystem(rng, timing);
     const ps = players(4);
     m.tick(0, ps);
     m.tick(T.countdownTicks, ps);
@@ -137,6 +139,14 @@ section("Round phases, timer and results");
     const endTick = m.phaseEndsTick;
     m.tick(endTick, ps);
     check("after the results everyone is back in the lobby, reset", m.phase === "lobby" && [...ps.values()].every((p) => p.role === "none" && p.status === "none" && p.alive && !p.ready && p.captures === 0));
+  }
+  {
+    const { m, ps, start } = setup({ ...DEFAULT_TIMING, roundTicks: 0 });
+    const release = start + T.preparationTicks;
+    m.tick(release, ps);
+    check("untimed round (time limit switch off): the release tick is sent for the count-up clock", m.phase === "active" && m.phaseEndsTick === release);
+    m.tick(release + 60 * 60 * 60, ps);
+    check("untimed round: still live an hour later", m.phase === "active");
   }
   {
     const { m, ps, start, survivors } = setup();

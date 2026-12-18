@@ -352,6 +352,25 @@ export const BALANCE = {
   },
 } as const;
 
+/**
+ * Testing branch only: the "Short timers" room switch (lobby). When it is on, these
+ * replace the BALANCE values above for the next round; off (the default) plays with
+ * the normal values. The server applies them; the hunter's slam cooldown is also
+ * predicted on the client (HUNTER_FORM_QUICK).
+ */
+export const TESTING_SHORT_TIMERS = {
+  /** Hunter blindfold / survivors' head start (normal: 20 s). */
+  preparationTicks: 5 * 60,
+  /** Prop Scan (normal: 25 s). */
+  scanCooldownTicks: 5 * 60,
+  /** Ground Slam (normal: 18 s). */
+  slamCooldownTicks: 5 * 60,
+  /** Per survivor, between successful head-jumps (normal: 30 s). */
+  headJumpCooldownTicks: 60,
+  /** A downed survivor gets up again (normal: 30 s). */
+  downedRecoverTicks: 10 * 60,
+} as const;
+
 /** Round and interaction durations in ticks. The server may scale them for tests (TEST_HOOKS). */
 export interface RoundTiming {
   preparationTicks: number;

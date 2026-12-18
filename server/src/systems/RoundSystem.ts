@@ -163,7 +163,8 @@ export class RoundSystem {
   constructor(
     private readonly bodies: PlayerBodies,
     private readonly sites: RoundSites,
-    readonly timing: RoundTiming = DEFAULT_TIMING,
+    /** Testing branch: not readonly; the room's switches replace it between rounds. */
+    public timing: RoundTiming = DEFAULT_TIMING,
   ) {
     this.objectives = sites.objectives.map(() => ({ work: 0, done: false, workers: 0 }));
     this.gates = sites.escapes.map(() => ({ work: 0, done: false, workers: 0 }));

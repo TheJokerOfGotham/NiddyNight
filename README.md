@@ -127,6 +127,7 @@ Bindings are remembered on this computer (`niddynight.keys`, `niddynight.padmap`
 | M | Mute / unmute (volume sliders in the Esc menu's Audio tab; graphics quality in its Graphics tab) |
 | Esc | Release the mouse / open the menu (Leave room is here and asks to confirm; on the farm warm-up also **Back to lineup**). In the lineup the cursor is free and Esc opens / closes the menu |
 | F3 | Network stats overlay (fps, ping, pending inputs, prediction corrections) |
+| F4 | Playtest view: red collision outlines and object id labels (off by default, remembered; see [docs/TESTING_BRANCH.md](docs/TESTING_BRANCH.md)) |
 
 ### Controller
 

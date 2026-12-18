@@ -17,6 +17,9 @@ import {
   HUMAN_FORM,
   carryPose,
   HUNTER_FORM,
+  HUNTER_FORM_QUICK,
+  TESTING_SHORT_TIMERS,
+  type RoundTiming,
   NO_PROP,
   ServerMessage,
   MAX_PLAYERS,
@@ -134,6 +137,8 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
   private combat!: CombatSystem;
   private propActions!: PropActions;
   private match!: MatchSystem;
+  /** Testing branch: the room's timing before its switches (DEFAULT_TIMING, or the test hooks' fast timing). */
+  private baseTiming: RoundTiming = DEFAULT_TIMING;
   private roundSys!: RoundSystem;
   private headJump!: HeadJumpSystem;
   private tractor!: TractorSystem;
@@ -167,6 +172,7 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     if (timing === FAST_TEST_TIMING && typeof secs === "number" && Number.isFinite(secs) && secs >= 5 && secs <= 600) {
       timing = { ...timing, roundTicks: Math.round(secs * 60) };
     }
+    this.baseTiming = timing;
     this.match = new MatchSystem(Math.random, timing);
     const ls = options?.layoutSeed;
     if (config.testHooks && typeof ls === "number" && Number.isInteger(ls) && ls >= 0 && ls <= 0xffffffff) this.fixedLayoutSeed = ls;
@@ -194,6 +200,7 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     this.interactions = new InteractionSystem(this.bodies, this.bodies.map.interactives);
     for (let i = 0; i < this.bodies.map.round.prisons.length; i++) this.state.prisons.push(new PrisonState());
     for (let i = 0; i < this.bodies.map.round.escapes.length; i++) this.state.gates.push(new ObjectiveState());
+    this.applyRoomSettings();
     const ix = this.bodies.map.interactives;
     for (let i = 0; i < ix.doors.length; i++) this.state.doors.push(new DoorState());
     for (let i = 0; i < ix.lightGroups.length; i++) this.state.lights.push(new LightState());
@@ -247,6 +254,9 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
       if (p && isMicState(raw)) p.mic = raw;
     });
     this.onMessage(ClientMessage.VoiceSignal, (client: Client, raw: unknown) => this.relayVoice(client.sessionId, raw));
+    // Testing branch: room switches, changeable only between rounds (lobby / countdown), for everyone.
+    this.onMessage(ClientMessage.ShortTimers, (client: Client, raw: unknown) => this.setRoomSwitch(client.sessionId, "short_timers", raw));
+    this.onMessage(ClientMessage.TimeLimit, (client: Client, raw: unknown) => this.setRoomSwitch(client.sessionId, "time_limit", raw));
     this.onMessage(ClientMessage.VoiceMode, (client: Client, raw: unknown) => {
       const p = this.players.get(client.sessionId);
       if (!p || typeof raw !== "boolean" || raw === this.state.voiceGlobal) return;
@@ -912,6 +922,39 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     this.state.result = this.match.result;
   }
 
+  /** Testing branch: a lobby switch from a player (Short timers / round time limit). */
+  private setRoomSwitch(id: string, setting: "short_timers" | "time_limit", raw: unknown): void {
+    const p = this.players.get(id);
+    const field = setting === "short_timers" ? "shortTimers" : "timeLimit";
+    if (!p || typeof raw !== "boolean" || raw === this.state[field]) return;
+    if (this.match.phase !== "lobby" && this.match.phase !== "countdown") { this.notice(id, "setting_locked"); return; }
+    const tick = this.state.tick;
+    if (tick - p.settingTick < VOICE.modeCooldownTicks) { this.notice(id, "setting_cooldown"); return; }
+    p.settingTick = tick;
+    this.state[field] = raw;
+    this.applyRoomSettings();
+    this.sendEvent({ kind: "room_setting", who: id, setting, on: raw });
+  }
+
+  /**
+   * Testing branch: the timing and cooldowns the next round uses, from the room switches.
+   * Only called between rounds (the switches are refused mid-round), so a round never changes under way.
+   * Short timers never lengthen a test room's fast timing; the time limit switch only applies to normal rooms.
+   */
+  private applyRoomSettings(): void {
+    const base = this.baseTiming, T = TESTING_SHORT_TIMERS, short = this.state.shortTimers;
+    const timing: RoundTiming = { ...base };
+    if (short) {
+      timing.preparationTicks = Math.min(base.preparationTicks, T.preparationTicks);
+      timing.downedRecoverTicks = Math.min(base.downedRecoverTicks, T.downedRecoverTicks);
+    }
+    if (base === DEFAULT_TIMING && !this.state.timeLimit) timing.roundTicks = 0;
+    this.match.timing = timing;
+    this.roundSys.timing = timing;
+    this.abilities.scanCooldownTicks = short ? T.scanCooldownTicks : BALANCE.abilities.scan.cooldownTicks;
+    this.headJump.cooldownTicks = short ? T.headJumpCooldownTicks : BALANCE.headJump.cooldownTicks;
+  }
+
   /** Decoys, doors, lights and devices back to a fresh round. */
   private resetChaos(): void {
     this.abilities.reset();
@@ -936,7 +979,8 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     // (a rescue restarts it itself); at a match start health is full anyway.
     HealthRules.undisguise(player);
     player.disguiseLockedUntil = 0;
-    this.bodies.setForm(id, role === "hunter" ? HUNTER_FORM : HUMAN_FORM, body.state, this.state.tick - 10_000);
+    const hunterForm = this.state.shortTimers ? HUNTER_FORM_QUICK : HUNTER_FORM;
+    this.bodies.setForm(id, role === "hunter" ? hunterForm : HUMAN_FORM, body.state, this.state.tick - 10_000);
     body.state.skillCd = 0;
     body.state.skillTicks = 0;
     body.state.stun = 0;

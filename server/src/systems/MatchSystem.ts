@@ -63,7 +63,8 @@ export class MatchSystem {
 
   constructor(
     _rng: () => number = Math.random, // unused since roles are picked by players; kept so callers needn't change
-    readonly timing: RoundTiming = DEFAULT_TIMING,
+    /** Testing branch: not readonly; the room's switches replace it between rounds. */
+    public timing: RoundTiming = DEFAULT_TIMING,
   ) {}
 
   /** Objectives, capture, rescue and escape are live. */
@@ -150,9 +151,10 @@ export class MatchSystem {
         } else if (tick >= this.phaseEndsTick) {
           if (this.phase === "preparation") {
             this.phase = "active";
-            this.phaseEndsTick = tick + this.timing.roundTicks;
+            // Testing branch: no time limit (roundTicks 0): phaseEndsTick holds the release tick, so clients can count up.
+            this.phaseEndsTick = this.timing.roundTicks > 0 ? tick + this.timing.roundTicks : tick;
             events.push({ kind: "released" });
-          } else {
+          } else if (this.timing.roundTicks > 0) {
             events.push(this.end(tick, players, "time_up"));
           }
         }

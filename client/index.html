@@ -91,6 +91,7 @@
         </header>
         <ul id="lp-roster"></ul>
         <p id="lp-status" class="lp-status"></p>
+        <p id="lp-switches" class="lp-switches"></p>
         <div id="lp-countdown" hidden></div>
         <div class="lp-actions">
           <button id="lp-ready" class="primary" type="button"><span class="btn-glyph" aria-hidden="true"></span><span class="btn-label">Ready</span></button>
@@ -176,6 +177,7 @@
           </button>
         </div>
         <p id="ln-status" class="lp-status"></p>
+        <p id="ln-switches" class="lp-switches"></p>
         <div class="ln-actions">
           <button id="ln-enter" class="primary" type="button" disabled><span class="btn-glyph" aria-hidden="true"></span><span class="btn-label">Pick a role first</span></button>
           <button id="ln-mic" class="small mic-btn" type="button" title="Mute / unmute your microphone">Mic</button>
@@ -201,6 +203,9 @@
           <nav class="menu-list pause-menu" aria-label="Menu">
             <button id="resume-btn" class="menu-item primary" type="button"><span class="mi-label">Resume</span></button>
             <button id="lineup-btn" class="menu-item" type="button" hidden><span class="mi-label">Back to lineup</span><span class="mi-sub">Change your role</span></button>
+            <!-- Testing branch: room switches, between rounds only (the whole room, from the next round) -->
+            <button id="short-timers-btn" class="menu-item" type="button" hidden><span class="mi-label">Short timers: off</span><span class="mi-sub">Testing · whole room · next round</span></button>
+            <button id="time-limit-btn" class="menu-item" type="button" hidden><span class="mi-label">Round time limit: off</span><span class="mi-sub">Testing · whole room · next round</span></button>
             <button id="htp-pause" class="menu-item htp-btn" type="button"><span class="mi-label">How to Play</span></button>
             <button id="fullscreen-pause" class="menu-item fs-btn" type="button"><span class="mi-label">Full screen</span></button>
             <button id="leave-btn" class="menu-item danger" type="button"><span class="mi-label">Leave room</span></button>

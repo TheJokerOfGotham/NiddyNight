@@ -49,6 +49,7 @@ Keys are part of players' saved settings; renaming one silently resets it for ev
 | `niddynight.keys`, `niddynight.padmap` | `client/src/input/bindings.ts` |
 | `niddynight.pad`, `niddynight.padLayouts` | `client/src/player/GamepadInput.ts` |
 | `niddynight.quality` | `client/src/core/quality.ts` |
+| `niddynight.debug.colliders` (F4 playtest view) | `client/src/core/GameSession.ts` |
 | `niddynight.audio`, `niddynight.volume` (older, read for migration) | `client/src/fx/Effects.ts` |
 | `niddynight.tutorial` | `client/src/ui/Tutorial.ts` |
 

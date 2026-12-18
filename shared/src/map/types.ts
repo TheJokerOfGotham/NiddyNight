@@ -176,6 +176,8 @@ export interface Interactives {
   doors: DoorDef[];
   /** Switchable light groups, by name (index = synced state index). */
   lightGroups: string[];
+  /** Groups whose lamps flicker often (a faulty fitting), not just now and then. Visual only. */
+  flickery?: string[];
   switches: LightSwitchDef[];
   devices: DeviceDef[];
 }

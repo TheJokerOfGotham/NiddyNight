@@ -1,7 +1,7 @@
 import type { PropInstance } from "../../props/types.js";
 import { rect } from "../geometry.js";
 import type { PropSlot, Rect } from "../types.js";
-import { BARN, CELLAR, HOUSE, STABLE } from "./layout.js";
+import { BARN, CELLAR, DAIRY, HOUSE, STABLE } from "./layout.js";
 
 /**
  * Where every transformable prop stands by default (its authored pose), and
@@ -22,6 +22,7 @@ import { BARN, CELLAR, HOUSE, STABLE } from "./layout.js";
  *   `zone`        or anywhere in this rectangle at the same height
  */
 const F = HOUSE.floorY, AT = HOUSE.atticFloor, LOFT = BARN.loftY, CF = CELLAR.floorY, SL = STABLE.loftY;
+const DL = DAIRY.loftY, DP = DAIRY.platformY;
 
 interface Opts { top?: boolean; corn?: boolean; indoor?: boolean; alt?: Array<[number, number, number?]>; zone?: Rect; jitter?: number; spin?: number }
 type Entry = [type: string, x: number, y: number, z: number, yaw?: number, opts?: Opts];
@@ -206,6 +207,71 @@ const placements: Entry[] = [
   ["birdhouse", -24.5, 0, 19.5, 0.4, { jitter: 0.3 }],
   ["birdhouse", 12.0, 0, -52.0, 1.0, { jitter: 0.3 }],
   ["birdhouse", 79.5, 0, 14.0, 2.0, { jitter: 0.3 }],
+
+  // ============================== Dairy barn ==============================
+  // Every type here has a twin nearby, so a copy always has something to blend in with.
+  // --- Main barn: stalls under the loft ---
+  ["feed_trough", 58.3, 0, -79.1, 0, IN],
+  ["milking_stool", 62.2, 0, -78.6, 0.4, IN],
+  ["bucket", 63.2, 0, -79.3, 0, IN],
+  ["big_churn", 69.8, 0, -79.2, 0, IN],
+  ["milk_can", 70.7, 0, -78.6, 0.5, IN],
+  ["hay_bale", 73.5, 0, -79.1, 0, IN],
+  // --- Main barn: south stalls and the aisle ---
+  ["feed_trough", 61.0, 0, -68.2, 0, IN],
+  ["milk_crate", 57.6, 0, -68.3, 0.2, IN],
+  ["milk_crate", 58.3, 0, -68.9, -0.3, IN],
+  ["rubber_boot", 71.0, 0, -68.3, 0.6, IN],
+  ["bucket", 73.6, 0, -68.6, 0, IN],
+  ["barrel", 57.0, 0, -70.6, 0, IN],
+  ["ladder", 57.1, 0, -76.2, Math.PI / 2, IN],
+  ["bench", 66.0, 0, -74.2, 0, { ...IN, jitter: 0.15, spin: 0.2 }],
+  ["wheelbarrow", 69.6, 0, -71.2, 2.6, IN],
+  ["sack", 72.6, 0, -73.6, 0.3, IN],
+  // --- Hayloft ---
+  ["hay_bale", 61.2, DL, -78.9, 0, IN],
+  ["hay_bale", 63.3, DL, -77.4, 1.2, IN],
+  ["milk_can", 72.6, DL, -79.2, 0, IN],
+  ["wooden_box", 70.6, DL, -79.3, 0.2, IN],
+  ["oil_lantern", 65.2, DL, -79.4, 0.3, IN],
+  // --- Milking room ---
+  ["milking_stool", 47.3, 0, -77.0, 0, IN],
+  ["milking_stool", 52.3, 0, -76.9, 0.8, IN],
+  ["bucket", 49.7, 0, -77.2, 0.3, IN],
+  ["milk_can", 54.6, 0, -77.3, 0, IN],
+  ["milk_can", 55.3, 0, -76.8, 1.0, IN],
+  ["wash_basin", 47.9, 0, -69.0, 0, IN],
+  ["hose_coil", 49.4, 0, -69.0, 0.4, IN],
+  ["milk_crate", 55.2, 0, -75.4, 0.1, IN],
+  ["big_churn", 48.6, 0, -70.6, 0, IN],
+  // --- Feed room ---
+  ["sack", 77.2, 0, -78.3, 0.2, IN],
+  ["sack", 78.1, 0, -78.4, -0.4, IN],
+  ["barrel", 83.2, 0, -69.0, 0, IN],
+  ["barrel", 82.3, 0, -69.2, 0.5, IN],
+  ["toolbox", 77.0, 0, -71.4, 0.3, IN],
+  ["cupboard", 79.75, 0, -76.4, Math.PI, { ...IN, jitter: 0.1, spin: 0.1 }],
+  ["pallet", 78.8, 0, -72.0, 0.1, IN],
+  ["sack", 77.4, DP, -78.45, 0, IN],
+  ["milk_crate", 79.4, DP, -78.5, 0.2, IN],
+  ["oil_lantern", 81.6, DP, -78.5, 0, IN],
+  // --- Yard, pen and lean-to ---
+  ["wheelbarrow", 69.0, 0, -59.6, 1.9],
+  ["drum", 61.0, 0, -58.6, 0],
+  ["tire", 69.8, 0, -65.6, 0],
+  ["milk_can", 64.4, 0, -65.6, 0.3],
+  ["hay_bale", 73.6, 0, -62.6, 0.9],
+  ["feed_trough", 80.4, 0, -62.2, Math.PI / 2, { jitter: 0.3, spin: 0.4 }],
+  ["bucket", 83.4, 0, -63.8, 0],
+  ["rubber_boot", 78.6, 0, -60.8, 2.0],
+  ["round_bale", 85.0, 0, -65.0, 0],
+  ["pallet", 55.4, 0, -65.2, 0.3, IN],
+  ["gas_can", 50.8, 0, -66.9, 0.2, IN],
+  ["hose_coil", 46.6, 0, -64.6, 0, IN],
+  // --- Behind the barn ---
+  ["barrel", 70.5, 0, -81.7, 0],
+  ["crate", 59.0, 0, -81.8, 0.3],
+  ["wash_basin", 74.0, 0, -82.0, 0],
 ];
 
 export const FARM_PROPS: PropInstance[] = placements.map(([type, x, y, z, yaw = 0], id) => ({ id, type, pos: [x, y, z], yaw }));

@@ -519,3 +519,54 @@ export const roundBale = (): MapShape[] => [
   cylinder(0, 0.65, 0, 0.605, 0.025, C.twine, { segments: 12 }),
   cylinder(0, 0.905, 0, 0.45, 0.01, 0xb08a3a, { segments: 12 }),
 ];
+
+/*
+ * Dairy barn props. Same conventions: base at y = 0, front -Z, flat vertex
+ * colours; nothing below the base.
+ */
+
+/** Low three-legged milking stool. */
+export const milkingStool = (): MapShape[] => [
+  ...[0, 1, 2].map((i) => {
+    const a = (i / 3) * Math.PI * 2 + 0.5;
+    return box(Math.sin(a) * 0.1, 0.13, Math.cos(a) * 0.1, 0.035, 0.26, 0.035, C.plankDark);
+  }),
+  cylinder(0, 0.28, 0, 0.15, 0.04, C.plank, { segments: 9 }),
+];
+
+/** Galvanised milk crate with a few bottles in it. */
+export const milkCrate = (): MapShape[] => [
+  box(0, 0.02, 0, 0.42, 0.04, 0.42, C.metal),
+  box(0, 0.15, -0.2, 0.42, 0.26, 0.02, C.metal), box(0, 0.15, 0.2, 0.42, 0.26, 0.02, C.metal),
+  box(-0.2, 0.15, 0, 0.02, 0.26, 0.38, C.metal), box(0.2, 0.15, 0, 0.02, 0.26, 0.38, C.metal),
+  ...[[-0.1, -0.1], [0.1, -0.1], [-0.1, 0.1]].map(([x, z]) => cylinder(x!, 0.15, z!, 0.045, 0.26, 0xe8e4da, { segments: 6 })),
+];
+
+/** Coiled rubber hose lying flat; the dark disc reads as the middle of the coil. */
+export const hoseCoil = (): MapShape[] => [
+  cylinder(0, 0.07, 0, 0.32, 0.14, 0x2f4a33, { segments: 12 }),
+  cylinder(0, 0.141, 0, 0.16, 0.002, C.dark, { segments: 10 }),
+  box(0.25, 0.04, -0.3, 0.06, 0.06, 0.18, 0x2f4a33),
+  box(0.25, 0.05, -0.36, 0.07, 0.07, 0.05, 0xb08a3a), // brass nozzle
+];
+
+/** Shallow galvanised wash basin with a rim and some dirty water. */
+export const washBasin = (): MapShape[] => [
+  cylinder(0, 0.11, 0, 0.32, 0.22, 0x8e9496, { segments: 12, radiusTop: 0.38 }),
+  cylinder(0, 0.22, 0, 0.4, 0.025, C.hoop, { segments: 12 }),
+  cylinder(0, 0.18, 0, 0.35, 0.005, 0x4c5a5e, { segments: 12 }),
+];
+
+/** Wooden shipping pallet: top deck boards over three runners. */
+export const woodenPallet = (): MapShape[] => [
+  ...[-0.45, -0.15, 0.15, 0.45].map((x) => box(x, 0.135, 0, 0.22, 0.03, 1.0, C.plank)),
+  ...[-0.4, 0, 0.4].map((z) => box(0, 0.06, z, 1.2, 0.12, 0.1, C.plankDark)),
+];
+
+/** A suspiciously oversized rubber boot (toe toward -Z). */
+export const rubberBoot = (): MapShape[] => [
+  box(0, 0.04, -0.08, 0.3, 0.08, 0.6, C.dark), // sole
+  box(0, 0.16, -0.16, 0.28, 0.18, 0.42, 0x2e3a2c), // foot
+  box(0, 0.48, 0.06, 0.28, 0.66, 0.32, 0x2e3a2c), // shaft
+  box(0, 0.8, 0.06, 0.3, 0.04, 0.34, 0x3d4a3a), // top band
+];

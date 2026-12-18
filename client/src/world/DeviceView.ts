@@ -19,16 +19,17 @@ const STACK: Array<{ rest: [number, number, number, number]; down: [number, numb
 ];
 
 /**
- * Distraction devices: the farm bell (swings while ringing), the barn tractor
- * (exhaust puffs while it runs) and the crate stack (topples, comes back
- * later). Driven by each device's synced `firedTick`, so a late joiner sees
+ * Distraction devices: bells (swing while ringing), the barn tractor
+ * (exhaust puffs while it runs) and crate stacks (topple, come back
+ * later). A map can have several bells and crate stacks. Driven by each device's synced `firedTick`, so a late joiner sees
  * the stack already down. Only players within the device's hearing radius get
  * the sound and the "fired" hook.
  */
 export class DeviceView {
   readonly group = new THREE.Group();
-  private readonly bell: THREE.Mesh | null = null;
-  private readonly bellPivot = new THREE.Group();
+  /** Per device index: the bell's pivot, or the first instance of its crate stack. */
+  private readonly bellPivots = new Map<number, THREE.Group>();
+  private readonly stackBase = new Map<number, number>();
   private readonly crates: THREE.InstancedMesh;
   private readonly seen: number[];
   private readonly m = new THREE.Matrix4();
@@ -44,19 +45,28 @@ export class DeviceView {
 
   constructor(private readonly defs: readonly DeviceDef[]) {
     this.seen = defs.map(() => 0);
-    const bell = defs.find((d) => d.kind === "bell");
-    if (bell) {
-      const mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.26, 0.36, 10).translate(0, -0.24, 0), new THREE.MeshLambertMaterial({ color: 0x5a4424, flatShading: true }));
-      this.bellPivot.position.set(bell.point[0] + 0.15, 2.48, bell.point[2]);
-      this.bellPivot.add(mesh);
-      this.group.add(this.bellPivot);
-      this.bell = mesh;
-    }
-    this.crates = new THREE.InstancedMesh(new THREE.BoxGeometry(CRATE, CRATE, CRATE).translate(0, CRATE / 2, 0), new THREE.MeshLambertMaterial({ color: 0x8b6a45, flatShading: true }), STACK.length);
+    const bellGeo = new THREE.CylinderGeometry(0.09, 0.26, 0.36, 10).translate(0, -0.24, 0);
+    const bellMat = new THREE.MeshLambertMaterial({ color: 0x5a4424, flatShading: true });
+    let stacks = 0;
+    defs.forEach((d, i) => {
+      if (d.kind === "bell") {
+        const pivot = new THREE.Group();
+        // Hung from the arm of its post, 1.28 m above the rope point.
+        pivot.position.set(d.point[0] + 0.15, d.point[1] + 1.28, d.point[2]);
+        pivot.add(new THREE.Mesh(bellGeo, bellMat));
+        this.group.add(pivot);
+        this.bellPivots.set(i, pivot);
+      } else if (d.kind === "crates") {
+        this.stackBase.set(i, stacks * STACK.length);
+        stacks++;
+      }
+    });
+    this.crates = new THREE.InstancedMesh(new THREE.BoxGeometry(CRATE, CRATE, CRATE).translate(0, CRATE / 2, 0), new THREE.MeshLambertMaterial({ color: 0x8b6a45, flatShading: true }), Math.max(1, stacks * STACK.length));
     this.crates.name = "crate-stack";
     this.crates.frustumCulled = false;
+    this.crates.count = stacks * STACK.length;
     this.group.add(this.crates);
-    this.placeCrates(0);
+    for (const i of this.stackBase.keys()) this.placeCrates(i, 0);
   }
 
   /** A new session: don't replay what already happened. */
@@ -76,12 +86,13 @@ export class DeviceView {
         if (fired > 0 && !this.first && since < d.effectTicks && inEarshot) this.hooks?.fired(d, i);
       }
       const active = fired > 0 && since >= 0 && since < d.effectTicks;
-      if (d.kind === "bell" && this.bell) {
-        this.bellPivot.rotation.z = active ? Math.sin(since * 0.35) * 0.55 * (1 - since / d.effectTicks) : 0;
+      const pivot = this.bellPivots.get(i);
+      if (pivot) {
+        pivot.rotation.z = active ? Math.sin(since * 0.35) * 0.55 * (1 - since / d.effectTicks) : 0;
       } else if (d.kind === "crates") {
         // Topples in 0.5 s; comes back over 0.6 s when the effect ends.
         const k = !active ? 0 : since < 30 ? since / 30 : since > d.effectTicks - 36 ? (d.effectTicks - since) / 36 : 1;
-        this.placeCrates(k);
+        this.placeCrates(i, k);
       } else if (d.kind === "tractor" && active && tick - this.puffAt > 18) {
         this.puffAt = tick;
         if (Math.hypot(listener.x - d.point[0], listener.z - d.point[2]) <= d.hearRadius) this.hooks?.running(d, i);
@@ -90,18 +101,21 @@ export class DeviceView {
     this.first = false;
   }
 
-  private placeCrates(k: number): void {
-    const def = this.defs.find((d) => d.kind === "crates");
-    if (!def) return;
+  /** Lays out device `index`'s crates `k` of the way through toppling (0 standing, 1 down). */
+  private placeCrates(index: number, k: number): void {
+    const def = this.defs[index];
+    const base = this.stackBase.get(index);
+    if (!def || base === undefined) return;
     const e = k * k * (3 - 2 * k);
     STACK.forEach((c, i) => {
       const [rx, ry, rz, ryaw] = c.rest;
       const [dx, dy, dz, dyaw, droll] = c.down;
       // Crates arc as they fall: lift in the middle of the motion.
       const arc = Math.sin(e * Math.PI) * 0.25 * (ry > 0 ? 1 : 0);
-      this.p.set(def.point[0] + rx + (dx - rx) * e, 0.12 + ry + (dy - ry) * e + arc, def.point[2] + rz + (dz - rz) * e);
+      // The pallet top is 0.48 m below the device point.
+      this.p.set(def.point[0] + rx + (dx - rx) * e, def.point[1] - 0.48 + ry + (dy - ry) * e + arc, def.point[2] + rz + (dz - rz) * e);
       this.q.setFromEuler(this.e.set(droll * e * 0.6, ryaw + (dyaw - ryaw) * e, droll * e));
-      this.crates.setMatrixAt(i, this.m.compose(this.p, this.q, this.one));
+      this.crates.setMatrixAt(base + i, this.m.compose(this.p, this.q, this.one));
     });
     this.crates.instanceMatrix.needsUpdate = true;
   }

@@ -7,8 +7,8 @@ with its credits or licence.
 
 | Asset | Where it comes from | Format / location | Licence |
 |---|---|---|---|
-| Farm map: buildings, terrain, furniture, fences, round sites, doors, switches (incl. the Milestone 8 orchard, stable, machine shed, coop, water tower, north corn) | Code: `shared/src/map/**` (boxes, prisms, N-gon prisms as data) | Built into meshes at start-up | Project |
-| Props (37 types, 143 placements; 15 types added in Milestone 8, plus the seeded layout) | Code: `shared/src/props/catalog.ts`, kits in `shared/src/map/furniture.ts` | Built at start-up; one batch | Project |
+| Farm map: buildings, terrain, furniture, fences, round sites, doors, switches (incl. the Milestone 8 orchard, stable, machine shed, coop, water tower, north corn, and the dairy barn) | Code: `shared/src/map/**` (boxes, prisms, N-gon prisms as data) | Built into meshes at start-up | Project |
+| Props (44 types, 198 placements; 15 types added in Milestone 8, 7 for the dairy barn, plus the seeded layout) | Code: `shared/src/props/catalog.ts`, kits in `shared/src/map/furniture.ts` | Built at start-up; one batch | Project |
 | Surface detail (wood, siding, shingles, metal, stone, soil, grass, straw, fabric…) | Code: `client/src/render/detailTextures.ts`. Tileable grayscale patterns from seeded noise | Generated at start-up into one texture array; 64 / 128 / 256 px per layer by quality | Project |
 | Vegetation (corn, grass, trees, bushes, weeds) | Code: `client/src/world/decor.ts` | Instanced at start-up | Project |
 | Sky, moon, stars, fog | Code: `client/src/world/Environment.ts`, `client/src/render/heightFog.ts` | Shaders and generated geometry | Project |

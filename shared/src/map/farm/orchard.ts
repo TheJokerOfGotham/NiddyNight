@@ -7,8 +7,8 @@ import { ORCHARD } from "./layout.js";
 /**
  * Orchard, x -4..42, z -84..-48 (Milestone 8, north of the silo yard).
  *
- * Rows of old apple trees (trunks collide, canopies are visual only, so they
- * hide a prop from above but never block a path), an open-sided press shed
+ * Rows of old apple trees (trunks and canopies collide; the canopies start
+ * above a player's head, so they never block a path), an open-sided press shed
  * (the cider press machine stands under it), a pickers' hut with a doorway,
  * apple-crate stacks and a ladder rack. The north escape gate opens out of
  * the orchard; the orchard pen (a prison) stands by the hut.
@@ -40,14 +40,16 @@ export const PICKERS_HUT = rect(30, 36, -82, -77);
 export function buildOrchard(): { shapes: MapShape[]; lights: MapLight[] } {
   const out: MapShape[] = [];
 
-  // Apple trees: a slightly leaning trunk, a fork, and two stacked canopy cones (visual only).
+  // Apple trees: a slightly leaning trunk, a fork, and two stacked canopy cones. The canopies collide
+  // (no hiding on a trunk inside the leaves); they start at 1.9 m or more, over a 1.8 m player's head,
+  // and only 0.1 m above the trunk top, too little for any prop.
   ORCHARD_TREES.forEach(([x, z], i) => {
-    const h = 1.7 + ((i * 37) % 5) * 0.08;
+    const h = 1.8 + ((i * 37) % 5) * 0.08;
     out.push(cylinder(x, h / 2, z, 0.17, h, C.plankDark, { segments: 6 }));
     out.push(cylinder(x + 0.25, h + 0.3, z - 0.1, 0.08, 0.8, C.plankDark, { segments: 5, rot: [0, 0, -0.5], collide: false }));
     const leaf = i % 3 === 0 ? 0x2f3d24 : i % 3 === 1 ? 0x34452a : 0x2b3a22;
-    out.push(cylinder(x, h + 0.9, z, 1.6, 1.6, leaf, { segments: 7, radiusTop: 0.9, collide: false }));
-    out.push(cylinder(x, h + 2.1, z, 1.0, 1.1, leaf, { segments: 7, radiusTop: 0, collide: false }));
+    out.push(cylinder(x, h + 0.9, z, 1.6, 1.6, leaf, { segments: 7, radiusTop: 0.9 }));
+    out.push(cylinder(x, h + 2.1, z, 1.0, 1.1, leaf, { segments: 7, radiusTop: 0 }));
     // Windfall apples under some trees (tiny, visual).
     if (i % 4 === 0) out.push(box(x + 0.6, 0.05, z + 0.4, 0.1, 0.1, 0.1, 0x7a2a1e, { collide: false }));
   });

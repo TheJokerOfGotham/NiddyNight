@@ -142,7 +142,7 @@ export class NetBot {
   /** Same as GameSession.onState's prop pass: mirror resting colliders, then refresh queries. */
   private syncProps(): void {
     this.room.state.props.forEach((p, id) => {
-      const key = `${p.x},${p.y},${p.z}`;
+      const key = `${p.x},${p.y},${p.z},${p.yaw}`; // yaw too: box colliders turn with it (as GameSession does)
       if (this.propCache[id] === key) return;
       this.propCache[id] = key;
       this.props.setRest(id, p);

@@ -3,6 +3,7 @@ import {
   cylinderPoints,
   eulerToQuat,
   prismPoints,
+  rampPoints,
   type BoxShape,
   type DecorDefinition,
   type MapDefinition,
@@ -161,8 +162,26 @@ function addShape(b: Builder, shape: MapShape, index: number, decor: DecorDefini
     return;
   }
 
-  const pts = shape.kind === "cylinder" ? cylinderPoints(shape) : prismPoints(shape);
+  const pts = shape.kind === "cylinder" ? cylinderPoints(shape) : shape.kind === "ramp" ? rampPoints(shape) : prismPoints(shape);
   const v = (i: number) => P(pts[i * 3]!, pts[i * 3 + 1]!, pts[i * 3 + 2]!);
+  if (shape.kind === "ramp") {
+    // Vertices 0..3 are the -Z side (base, base, top high, top low), 4..7 the +Z side.
+    const mid = new THREE.Vector3();
+    for (let i = 0; i < 8; i++) mid.add(v(i));
+    mid.multiplyScalar(1 / 8);
+    const quad = (a: number, bb: number, cc: number, d: number, s: number) => {
+      const col = shade(base, hash(index, s));
+      b.tri(v(a), v(bb), v(cc), col, mid);
+      b.tri(v(a), v(cc), v(d), col, mid);
+    };
+    quad(0, 1, 5, 4, 1); // bottom
+    quad(3, 2, 6, 7, 2); // top slope
+    quad(0, 1, 2, 3, 3); // -Z side
+    quad(4, 5, 6, 7, 4); // +Z side
+    quad(1, 2, 6, 5, 5); // high end
+    quad(0, 3, 7, 4, 6); // low end
+    return;
+  }
   if (shape.kind === "prism") {
     // pos is on the base edge, so use the vertex centroid as the interior reference point.
     const mid = new THREE.Vector3();

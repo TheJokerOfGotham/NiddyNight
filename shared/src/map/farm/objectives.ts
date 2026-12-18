@@ -55,18 +55,21 @@ export function machine(id: string, name: string, task: string, x: number, y: nu
 export function prison(id: string, name: string, cx: number, cz: number, lockSide: Dir): { site: PrisonSite; shapes: MapShape[] } {
   const out: MapShape[] = [];
   const x0 = cx - 1.5, x1 = cx + 1.5, z0 = cz - 1.5, z1 = cz + 1.5, H = 2.4, bar = 0.07;
+  const drawn = { collide: false } as const;
   const bars = (ax: "x" | "z", at: number, from: number, to: number) => {
     const n = Math.round((to - from) / 0.4);
     for (let i = 0; i <= n; i++) {
       const u = from + ((to - from) * i) / n;
-      out.push(ax === "x" ? box(u, H / 2, at, bar, H, bar, C.hoop) : box(at, H / 2, u, bar, H, bar, C.hoop));
+      out.push(ax === "x" ? box(u, H / 2, at, bar, H, bar, C.hoop, drawn) : box(at, H / 2, u, bar, H, bar, C.hoop, drawn));
     }
   };
   bars("x", z0, x0, x1);
   bars("x", z1, x0, x1);
   bars("z", x0, z0 + 0.4, z1 - 0.4);
   bars("z", x1, z0 + 0.4, z1 - 0.4);
-  out.push(block(x0 - 0.05, H, z0 - 0.05, x1 + 0.05, H + 0.1, z1 + 0.05, C.plankDark)); // roof
+  out.push(block(x0 - 0.05, H, z0 - 0.05, x1 + 0.05, H + 0.1, z1 + 0.05, C.plankDark, drawn)); // roof
+  // The whole cage collides as ONE box (bars and roof are only drawn): no catching on single bars.
+  out.push(block(x0 - 0.05, 0, z0 - 0.05, x1 + 0.05, H + 0.1, z1 + 0.05, C.plankDark, { visible: false }));
   out.push(block(x0 - 0.05, 0, z0 - 0.05, x1 + 0.05, 0.08, z1 + 0.05, C.plankDark, { collide: false })); // floor boards
   const [dx, dz] = unit(lockSide);
   const lx = cx + dx * 1.55, lz = cz + dz * 1.55;

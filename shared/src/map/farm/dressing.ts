@@ -6,9 +6,10 @@ import { CELLAR, HOUSE } from "./layout.js";
 
 /**
  * Milestone 7 environment dressing: weathering, trim, structure and clutter
- * that give the farm its identity. Everything here is VISUAL ONLY
- * (collide: false): collision, routes, spawns and prop placement are exactly
- * as validated before, and nothing here can be confused with a prop (props are
+ * that give the farm its identity. Trim, frames, bands and other details on
+ * walls are VISUAL ONLY (collide: false). The free-standing objects (cellar
+ * posts and shelves, hand pump, mailbox, tyre pile, crates) collide, as plain
+ * boxes. Nothing here can be confused with a prop (props are
  * a separate batch; none of these shapes are transformable or movable).
  */
 const F = HOUSE.floorY;
@@ -74,13 +75,15 @@ function cellar(): MapShape[] {
   const r1 = CELLAR.room1, r2 = CELLAR.room2;
   for (const r of [r1, r2]) {
     for (const [x, z] of [[r.minX + 0.15, r.minZ + 0.15], [r.maxX - 0.15, r.minZ + 0.15], [r.minX + 0.15, r.maxZ - 0.15], [r.maxX - 0.15, r.maxZ - 0.15]] as const) {
-      out.push(box(x, (y0 + y1) / 2, z, 0.2, y1 - y0, 0.2, C.plankDark, vis));
+      out.push(box(x, (y0 + y1) / 2, z, 0.2, y1 - y0, 0.2, C.plankDark));
     }
     for (let x = r.minX + 1.5; x < r.maxX - 0.5; x += 1.8) out.push(box(x, y1 - 0.1, (r.minZ + r.maxZ) / 2, 0.18, 0.18, r.maxZ - r.minZ, C.plankDark, vis));
   }
   // Shelves of preserves on room 2's back wall.
   for (const y of [y0 + 0.9, y0 + 1.5]) {
     out.push(block(r2.minX + 0.4, y, r2.minZ + 0.05, r2.maxX - 0.4, y + 0.04, r2.minZ + 0.35, C.plank, vis));
+    // One box around the board and its jars.
+    out.push(block(r2.minX + 0.4, y, r2.minZ + 0.05, r2.maxX - 0.4, y + 0.3, r2.minZ + 0.35, C.plank, { visible: false }));
     for (let x = r2.minX + 0.6; x < r2.maxX - 0.5; x += 0.35) out.push(cylinder(x, y + 0.15, r2.minZ + 0.2, 0.07, 0.22, 0x5a6a48, { ...vis, segments: 6 }));
   }
   return out;
@@ -89,14 +92,16 @@ function cellar(): MapShape[] {
 /** Yard and fields: clutter and signs of abandonment, all away from paths and play routes. */
 function yard(): MapShape[] {
   const out: MapShape[] = [];
-  // A hand pump beside the well, a mailbox at the lane, an old stacked tyre pile behind the barn.
-  out.push(box(-4.6, 0.55, -16.0, 0.12, 1.1, 0.12, C.metal, vis), box(-4.45, 1.05, -16.0, 0.4, 0.08, 0.08, C.metal, vis));
-  out.push(box(2.5, 0.55, 21.5, 0.1, 1.1, 0.1, C.plankDark, vis), box(2.5, 1.2, 21.5, 0.45, 0.28, 0.25, RUSTY, vis));
+  // A hand pump beside the well (clear of the sack by it), a mailbox at the lane, an old stacked tyre pile behind the barn.
+  out.push(box(-4.7, 0.55, -15.3, 0.12, 1.1, 0.12, C.metal), box(-4.55, 1.05, -15.3, 0.4, 0.08, 0.08, C.metal));
+  out.push(box(2.5, 0.55, 21.5, 0.1, 1.1, 0.1, C.plankDark), box(2.5, 1.2, 21.5, 0.45, 0.28, 0.25, RUSTY));
   for (let i = 0; i < 4; i++) out.push(cylinder(27.6 + (i % 2) * 0.2, 0.16 + i * 0.3, -18.4 + (i % 2) * 0.1, 0.42, 0.28, C.dark, { ...vis, segments: 10 }));
+  // The tyre pile collides as one box around the whole stack.
+  out.push(box(27.7, 0.61, -18.35, 1.0, 1.22, 0.95, C.dark, { visible: false }));
   // Fallen boards and a broken fence rail (lying in the grass by the paddock).
   out.push(box(19.8, 0.04, 11.4, 2.2, 0.06, 0.18, C.fence, { ...vis, rot: [0, 0.4, 0] }), box(20.4, 0.05, 11.9, 1.6, 0.06, 0.2, C.fence, { ...vis, rot: [0, -0.2, 0.04] }));
-  // Scattered old crates by the shed (visual only, against its wall).
-  out.push(box(17.6, 0.3, -42.0, 0.6, 0.6, 0.6, C.plank, { ...vis, rot: [0, 0.3, 0] }), box(17.6, 0.75, -42.1, 0.45, 0.3, 0.45, C.plankDark, { ...vis, rot: [0, 0.8, 0] }));
+  // Scattered old crates by the shed (against its wall).
+  out.push(box(17.6, 0.3, -42.0, 0.6, 0.6, 0.6, C.plank, { rot: [0, 0.3, 0] }), box(17.6, 0.75, -42.1, 0.45, 0.3, 0.45, C.plankDark, { rot: [0, 0.8, 0] }));
   return out;
 }
 

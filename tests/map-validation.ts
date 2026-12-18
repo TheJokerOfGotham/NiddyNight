@@ -358,7 +358,10 @@ console.log("\n--- Interactives: doors, switches, devices");
   for (const pr of map.round.prisons) {
     for (const [i, sl] of pr.slots.entries()) {
       let n = 0;
-      phys.world.intersectionsWithShape({ x: sl[0], y: sl[1] + PLAYER_CENTER_HEIGHT + 0.05, z: sl[2] }, ident, capsule, (c) => { if (!c.isSensor()) n++; return true; });
+      // The cage collides as one solid box around its bars (captives never move): that box is not an obstacle here.
+      const cx = (pr.area.minX + pr.area.maxX) / 2, cz = (pr.area.minZ + pr.area.maxZ) / 2;
+      const isCage = (c: RAPIER.Collider) => Math.abs(c.translation().x - cx) < 0.01 && Math.abs(c.translation().z - cz) < 0.01;
+      phys.world.intersectionsWithShape({ x: sl[0], y: sl[1] + PLAYER_CENTER_HEIGHT + 0.05, z: sl[2] }, ident, capsule, (c) => { if (!c.isSensor() && !isCage(c)) n++; return true; });
       const floor = phys.world.castRay(new RAPIER.Ray({ x: sl[0], y: sl[1] + 0.3, z: sl[2] }, { x: 0, y: -1, z: 0 }), 0.6, true);
       if (n > 0 || !floor || !insideRect(pr.area, sl[0], sl[2])) badSlots.push(`${pr.id}#${i}`);
     }

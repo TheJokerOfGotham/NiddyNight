@@ -160,11 +160,12 @@ section("Transformed movement");
   check("prediction matched the server while transformed", w.corrections === corrBefore && Math.hypot(w.state.x - w.server.x, w.state.z - w.server.z) < 0.01, `${w.corrections - corrBefore} corrections while moving as a prop`);
 
   // Into the farmhouse's east wall (solid at z = 9): stops at the drum's own radius.
-  const err = await w.walk([[-5.0, 9.0]]);
+  // (Via (-6.6, 7.6): the bench at (-4.6, 8.4) is a flat box and can't be slid round head-on like a cylinder.)
+  const err = await w.walk([[-6.6, 7.6], [-5.0, 9.0]]);
   for (let i = 0; i < 60; i++) await w.tick(Button.Forward, Math.PI / 2);
   await w.settle();
   const r = propType("drum").collision.radius;
-  check("a transformed player cannot move through walls", err === null && w.server.x > -7.875 + r - 0.05 && w.server.x < -7.875 + r + 0.1, `stopped at x=${w.server.x.toFixed(2)} (wall face -7.875, drum radius ${r})`);
+  check("a transformed player cannot move through walls", err === null && w.server.x > -7.875 + r - 0.05 && w.server.x < -7.875 + r + 0.1, `stopped at x=${w.server.x.toFixed(2)} (wall face -7.875, drum radius ${r})${err ? `; walk: ${err}` : ""}`);
 }
 
 // ---------------------------------------------------------------- return to normal

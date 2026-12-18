@@ -1,4 +1,4 @@
-import type { CylinderShape, PrismShape, Rect, Vec3 } from "./types.js";
+import type { CylinderShape, PrismShape, RampShape, Rect, Vec3 } from "./types.js";
 
 /**
  * Rounds to a fixed binary grid (2^-40 ≈ 1e-12). Math.sin/cos are not
@@ -27,6 +27,11 @@ export function eulerToQuat(rot: Vec3 | undefined): { x: number; y: number; z: n
   };
 }
 
+/** Rotation about +Y by `yaw` (what THREE's setFromAxisAngle(UP, yaw) gives), quantised like eulerToQuat. */
+export function yawToQuat(yaw: number): { x: number; y: number; z: number; w: number } {
+  return { x: 0, y: quantize(Math.sin(yaw / 2)), z: 0, w: quantize(Math.cos(yaw / 2)) };
+}
+
 /**
  * Local-space vertices of a cylinder/cone, matching THREE.CylinderGeometry's
  * ring layout (x = r·sin θ, z = r·cos θ, θ = 2π·i/N), centred on the origin.
@@ -50,6 +55,15 @@ export function cylinderPoints(s: Pick<CylinderShape, "radius" | "radiusTop" | "
 export function prismPoints(s: Pick<PrismShape, "width" | "height" | "depth">): number[] {
   const w = s.width / 2, d = s.depth / 2;
   return [-w, 0, -d, w, 0, -d, 0, s.height, -d, -w, 0, d, w, 0, d, 0, s.height, d];
+}
+
+/** Local-space vertices of a ramp (see RampShape): the -Z side first, then the +Z side. */
+export function rampPoints(s: Pick<RampShape, "length" | "width" | "heightLow" | "heightHigh">): number[] {
+  const l = s.length / 2, w = s.width / 2;
+  return [
+    -l, 0, -w, l, 0, -w, l, s.heightHigh, -w, -l, s.heightLow, -w,
+    -l, 0, w, l, 0, w, l, s.heightHigh, w, -l, s.heightLow, w,
+  ];
 }
 
 /**

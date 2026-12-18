@@ -237,7 +237,7 @@ you're using:
   floor. There are no dead ends: yard → A → cellar → kitchen → house → yard is a loop.
 - **North cornfield (Milestone 8):** 16 more rows of maze (x −46..−6, z −80..−48), joined to the
   old field through gaps in its north edge. The middle clearing holds the irrigation pump.
-- **Orchard (Milestone 8):** rows of fruit trees with solid trunks, a central lane (x 16.5–23.5)
+- **Orchard (Milestone 8):** rows of fruit trees with solid trunks and canopies (over head height), a central lane (x 16.5–23.5)
   running to the north gate, the cider-press shed (a machine, with a lantern and a light switch),
   the pickers' hut and the orchard pen (a prison).
 - **East pasture (Milestone 8):** the stable (doors west, east and south; stalls; a loft up a
@@ -266,9 +266,12 @@ you're using:
 ### One map definition, two consumers
 
 `shared/src/map/` describes the farm as plain data (`MapDefinition`). It contains primitive
-shapes (boxes, N-sided cylinders and cones, triangular prisms), point lights, spawn points, and a
+shapes (boxes, N-sided cylinders and cones, triangular prisms, ramps), point lights, spawn points, and a
 description of visual-only vegetation. Higher-level builders (`wall()` with door/window openings,
 `stairs()`, `gableRoof()`, `slab()` with holes, furniture kits) only produce these primitives.
+`stairs()` draws its steps without collision and adds one invisible ramp along the middle of the
+treads, so climbing is smooth rather than a run of autosteps. A prison cage collides as one
+invisible box; its bars and roof are only drawn.
 
 ```
 shared/src/map/farm/*.ts ──► FARM_MAP (shapes, lights, decor)
@@ -300,9 +303,13 @@ shared/src/map/farm/*.ts ──► FARM_MAP (shapes, lights, decor)
 - **Types** (`catalog.ts`, 37 of them; 15 added in Milestone 8, 7 in the prop-variety pass): each `PropType` has an id, display name, geometry
   reference (a furniture kit from `shared/src/map/furniture.ts`, the same kits the static
   scenery uses), scale, material configuration (the map's flat-shaded vertex-colour Lambert
-  material), size class, collision cylinder, movement tuning, rotation constraint (upright, yaw
-  only) and transformation eligibility. The collision cylinder is *derived* from the geometry,
-  so the visible object always fits inside it (`npm run test:map` checks this).
+  material), size class, collision, movement tuning, rotation constraint (upright, yaw
+  only) and transformation eligibility. Collision is *derived* from the geometry, so the visible
+  object always fits inside it (`npm run test:map` checks this): an enclosing upright cylinder
+  (`collision.radius`, `height`; spacing, placement, cameras and rays use it) and, unless the prop
+  is round, a box (`collision.box`, half extents on the prop's own X and Z) that is what actually
+  collides, turned with the prop's yaw. Round props (barrels, tyres, buckets...) collide as the
+  cylinder. A copy's box turns with its heading; a turn that would push it into something is refused.
 - **Instances** (`shared/src/map/farm/props.ts`, 143 of them): `{ id, type, pos, yaw }`. The id is
   unique and is also the index into the room's networked `props` array. Several instances
   replaced static furniture that stood in the same spot (kitchen and attic chairs, loose barrels).
@@ -486,8 +493,8 @@ the furniture kits in `shared/src/map/furniture.ts` with the map's single vertex
 material (no GLB props, no new textures or shaders). A type can now have **animated parts**
 (`PropType.parts`: separate shapes turning about a pivot) and a **behaviour**
 (`PropType.behaviour`: material, idle rocking, movement / ambient sound, water, birds, doors,
-seat). Collision stays the type's upright cylinder (lying cylinder when on its side), which
-encloses the parts at rest.
+seat). Collision stays the type's upright box or cylinder (a lying cylinder when on its side),
+which encloses the parts at rest.
 
 | Prop | Behaviour |
 |---|---|
@@ -1464,8 +1471,11 @@ Carried over from Milestones 1–2:
 - **Some tight spots.** Doors are 1.2 m for a 0.7 m player capsule. The hallway passes beside the
   attic stairs at 1.3 m wide. Fine for walking, but tight when two players meet.
 - **The kitchen stairwell railing** is a solid half-wall, which reads a bit like a counter.
-- **Visual-only details have no collision:** rugs, lamp shades, the scarecrow's arms and the
-  perimeter fence. The boundary collision is a separate invisible wall on the same line.
+- **Visual-only details have no collision:** rugs, lamp shades, wall trim, window frames, gutters,
+  the water tower's braces, the scarecrow's arms and the perimeter fence. The
+  boundary collision is a separate invisible wall on the same line.
+- **Box-shaped props fit where their narrow side does:** a hay bale (1.2 × 0.6 m) goes through a
+  1.2 m door end-first.
 - **Hitches longer than 250 ms** (frozen tab, big network spike) cause a small, smoothed position
   correction.
 - **Closing a tab** hides the player instantly, but the roster slot is held for the 10 s

@@ -221,6 +221,18 @@ try {
   check("teammates are told someone is down (the hunter isn't)", S3.events.some((e) => e.kind === "downed" && e.who === S1.id) && !H.events.some((e) => e.kind === "downed"));
   check("everyone who sees the downed survivor sees the collapse (body flag), the hunter included, still only \"in play\" for them",
     await waitFor(() => H.seen(S1.id)?.downed === true && S3.seen(S1.id)?.downed === true, 1000) && H.seen(S1.id)!.publicStatus === "in_play");
+  // Downed survivors crawl: movement keys only, slowly (sprint and jump held: ignored). Away from the
+  // barn wall (north) and past the hunter standing 1.6 m to the south.
+  const d0 = { x: S1.server.x, y: S1.server.y, z: S1.server.z };
+  const crawlYaw = Math.PI - 0.6;
+  for (let i = 0; i < 30; i++) await S1.tick(Button.Forward | Button.Sprint | Button.Jump, crawlYaw, 0);
+  await S1.tick(0, crawlYaw);
+  await sleep(300);
+  const crawled = Math.hypot(S1.server.x - d0.x, S1.server.z - d0.z);
+  check("a downed survivor crawls slowly (no sprint, no jump) and stays down", crawled > 0.4 && crawled < BALANCE.downed.crawlSpeed * 1.15 && Math.abs(S1.server.y - d0.y) < 0.15 && S1.server.status === "downed", `${crawled.toFixed(2)} m in 1 s`);
+  const rt = S1.server.recoverTick ?? 0, dt0 = S1.server.downedTick ?? 0;
+  check("the time to get up is sent to the survivor and their team, never the hunter",
+    rt - dt0 === T.downedRecoverTicks && S3.seen(S1.id)?.recoverTick === rt && H.seen(S1.id)?.recoverTick === undefined, `${dt0} -> ${rt}`);
   const picked = await pickUp(H, S1);
   check("the hunter picks them up: carried for everyone, the hunter knows, everyone is told", picked && everyone(all, S1.id, "carried") && !!H.server.carrying && all.every((b) => b.events.some((e) => e.kind === "picked_up" && e.who === S1.id)));
   // Carried: the body rides on the hunter's shoulder as the hunter walks (sprint held: refused).

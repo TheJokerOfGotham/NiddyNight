@@ -276,6 +276,9 @@ export class CharacterRig {
   private slump = 0;
   /** Collapse progress 0..1 (downed): drops to the knees, then falls forward onto the ground. */
   private fall = 0;
+  /** Downed and moving: how much of the crawl cycle plays (0..1), and its phase. */
+  private crawl = 0;
+  private crawlPhase = 0;
 
   /** One-shot actions (attack swing, slam, scan, a hit). */
   play(kind: RigAction): void {
@@ -376,6 +379,30 @@ export class CharacterRig {
       tipX = -1.45 * tip * k;
       // A downed character does nothing else.
       if (this.fall > 0.2) this.action = null;
+      // Crawling (lying down and moving): the arms reach out in turn and pull, elbows
+      // bending as each hand drags back; the opposite knee draws up to push; the hips
+      // roll toward the pushing leg and the face turns forward to see where it's going.
+      const lying = tip * k;
+      // Only at crawling pace: a carried body (also "downed") moves at the hunter's walking speed.
+      const crawling = downed && speed > 0.08 && speed < 1.6;
+      this.crawl += ((crawling ? Math.min(1, speed / 0.6) : 0) * lying - this.crawl) * Math.min(1, dt * 6);
+      this.crawlPhase += dt * (speed / 0.6) * Math.PI;
+      if (this.crawl > 0.01) {
+        const c = this.crawl, cs = Math.sin(this.crawlPhase), cc = Math.cos(this.crawlPhase);
+        armL = mix(armL, 2.55 + 0.45 * cs, c);
+        armR = mix(armR, 2.55 - 0.45 * cs, c);
+        elbowL = mix(elbowL, 0.25 + 0.75 * Math.max(0, -cs), c);
+        elbowR = mix(elbowR, 0.25 + 0.75 * Math.max(0, cs), c);
+        legL = mix(legL, 0.25 * Math.max(0, -cs), c);
+        legR = mix(legR, 0.25 * Math.max(0, cs), c);
+        kneeL = mix(kneeL, -0.2 - 0.9 * Math.max(0, -cs), c);
+        kneeR = mix(kneeR, -0.2 - 0.9 * Math.max(0, cs), c);
+        headY = mix(headY, 0.12 * cc, c);
+        headX = mix(headX, 0.75, c);
+        chestY = 0.08 * cs * c;
+      }
+    } else {
+      this.crawl = 0;
     }
 
     // One-shot actions override the upper body.
@@ -420,7 +447,7 @@ export class CharacterRig {
     // twist a little, and the head lags behind; grows with speed, strongest when sprinting.
     const run = Math.min(1, Math.max(0, (speed - 2.5) / 3.5)) * this.stride * (1 - this.fall) * (airborne || this.sit > 0.5 || this.slump > 0.5 ? 0 : 1);
     const wob = Math.sin(this.phase);
-    const hipsRoll = wob * 0.065 * run;
+    const hipsRoll = wob * 0.065 * run + Math.sin(this.crawlPhase) * 0.09 * this.crawl;
     const chestRoll = -wob * 0.09 * run;
     const twist = Math.cos(this.phase) * 0.1 * run;
     this.hips.position.y = 0.86 + bob + hipsY + breathe * (1 - this.fall);

@@ -4,6 +4,7 @@ import {
   createFormCollider,
   createMoveState,
   createPhysicsWorld,
+  moveParams,
   removePlayerCollider,
   setColliderForm,
   stepMovement,
@@ -96,11 +97,12 @@ export class PlayerBodies {
     body.collider.setTranslation({ x: state.x, y: state.y, z: state.z });
   }
 
-  step(id: string, input: MoveInput, dt: number): MoveState | undefined {
+  /** `downed`: the player is down (crawls; see moveParams). */
+  step(id: string, input: MoveInput, dt: number, downed = false): MoveState | undefined {
     const body = this.bodies.get(id);
     if (!body) return undefined;
     // A copy appears beside its original (PropSystem), and the original is as solid to it as to anyone.
-    stepMovement(this.phys, body.collider, body.state, input, dt, body.form.params);
+    stepMovement(this.phys, body.collider, body.state, input, dt, moveParams(body.form, downed));
     return body.state;
   }
 

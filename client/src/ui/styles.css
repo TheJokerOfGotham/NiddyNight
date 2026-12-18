@@ -384,6 +384,9 @@ input[type="range"].nav-focus { outline-offset: 0; border-radius: 1rem; }
 #health-fill { height: 100%; width: 100%; background: linear-gradient(90deg, #4fb35e, #7ee08a); transition: width 150ms ease-out, background-color 150ms linear; }
 #health.injured #health-fill { background: linear-gradient(90deg, #c47b1f, #f0aa45); }
 #health.critical #health-fill { background: linear-gradient(90deg, #a8251b, #ef5a4c); }
+/* Downed: a translucent red fill grows as the time to get back up runs out. */
+#health-down { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: rgba(239, 90, 76, 0.42); transition: width 250ms linear; }
+#health:not(.down) #health-down { display: none; }
 #health-text { position: absolute; inset: 0; font-size: 0.75rem; font-weight: 700; line-height: 1.35rem; text-align: center; color: #fff; text-shadow: 0 0 3px #000; font-variant-numeric: tabular-nums; }
 #prop-health { height: 1rem; }
 #prop-health-fill { height: 100%; width: 100%; background: linear-gradient(90deg, #8460c8, #b58cf0); transition: width 150ms ease-out; }

@@ -21,7 +21,7 @@ Where things live. Important files only; paths are from the repository root.
 | A building or area | `shared/src/map/farm/` | `tests/map-validation.ts`, `tests/routes.ts` |
 | Machines, prisons, gates positions | `shared/src/map/farm/sitePositions.ts`, `shared/src/map/farm/objectives.ts` | `tests/round-unit.ts` |
 | Doors, switches, devices | `shared/src/map/farm/interactives.ts` | `server/src/systems/InteractionSystem.ts` |
-| Character look or animation | `client/src/player/CharacterRig.ts` | `client/src/player/RemotePlayer.ts` |
+| Character look or animation | `client/src/player/CharacterRig.ts`; first-person hands while downed: `client/src/player/CrawlHands.ts` | `client/src/player/RemotePlayer.ts`, `client/src/core/GameSession.ts` |
 | A sound | `client/src/fx/Effects.ts` (when and how loud), `client/src/fx/SoundBank.ts` and `client/public/assets/audio/` (the recordings) | — |
 | Lighting, sky, weather | `client/src/world/Environment.ts`, `client/src/world/LightView.ts`, `client/src/world/Rain.ts` | `client/src/core/quality.ts` |
 

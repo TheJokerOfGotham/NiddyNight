@@ -42,6 +42,7 @@ classes and tokens are specified in [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) and are
 | Get a DOM element by id | `el` | `client/src/ui/dom.ts` |
 | Play a sound or particle burst | `Effects` | `client/src/fx/Effects.ts` |
 | Animate a character | `CharacterRig` | `client/src/player/CharacterRig.ts` |
+| First-person hands (downed, crawling) | `CrawlHands` | `client/src/player/CrawlHands.ts` |
 | Convert filtered state to client shapes | `seenPlayer`, `makeMe`, `entityAsPlayer` | `client/src/networking/views.ts` |
 | Current server tick | `ServerClock` | `client/src/networking/ServerClock.ts` |
 | Quality-dependent rendering | `QUALITY_PRESETS` | `client/src/core/quality.ts` |

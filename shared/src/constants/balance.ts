@@ -197,6 +197,8 @@ export const BALANCE = {
     recoverTicks: 30 * 60,
     /** ...with this much health. */
     recoverHealth: 25,
+    /** A downed survivor can crawl (movement keys only, no sprint or jump) this fast (m/s; walking is 4.5). */
+    crawlSpeed: 0.9,
   },
   capture: {
     /** Hunter's reach from eye to the downed prop (m). */

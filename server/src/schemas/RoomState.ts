@@ -85,6 +85,9 @@ export const TeamState = schema(
     tractorUsed: t.boolean().default(false),
     /** Survivor driving: fuel left (ticks). */
     tractorFuel: t.uint16().default(0),
+    /** Downed survivor: the tick they went down and the tick they get up by themselves (0 = not down). Drive the health bar's red fill. */
+    downedTick: t.uint32().default(0),
+    recoverTick: t.uint32().default(0),
   },
   "TeamState",
 );

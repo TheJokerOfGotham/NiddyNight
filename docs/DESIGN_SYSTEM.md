@@ -365,6 +365,7 @@ Motion is short and functional. CSS only, apart from per-frame values driven by 
 | Notice entrance | `220ms ease-out` | `notice-pop` |
 | Lineup ↔ farm fade to black | `0.35s ease` | `#fade` |
 | Health bar change | `150ms ease-out` | `#health-fill` |
+| Downed get-up fill (translucent `--danger` red over the health bar) | `250ms linear` | `#health-down` |
 | Feed line lifetime | `6s` | `feedfade` |
 | Spinner | `0.9s linear infinite` | `spin` |
 | Attention loops | `0.5s`–`1.8s`, alternating or ease-in-out | `headjump-pulse`, `timer-low`, `listen`, `tut-pulse` |

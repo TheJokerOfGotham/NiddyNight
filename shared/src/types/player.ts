@@ -191,6 +191,9 @@ export interface NetTeam {
   tractorUsed?: boolean;
   /** Survivor driving the tractor: fuel left (ticks). */
   tractorFuel?: number;
+  /** Downed survivor: the server tick they went down, and the tick they get up by themselves (0 = not down). */
+  downedTick?: number;
+  recoverTick?: number;
 }
 
 /**

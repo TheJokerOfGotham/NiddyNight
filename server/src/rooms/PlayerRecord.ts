@@ -42,6 +42,8 @@ export class PlayerRecord implements MoveState {
   breakPending = false;
   /** Last Global Voice toggle (rate limit). */
   voiceModeTick = -Infinity;
+  /** Testing branch: last room-switch toggle (Short timers / time limit; rate limit). */
+  settingTick = -Infinity;
   /** Last hunter-proximity level sent to this player, and when. */
   dreadSent = 0;
   dreadSentTick = -Infinity;

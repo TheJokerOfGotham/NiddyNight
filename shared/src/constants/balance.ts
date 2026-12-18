@@ -83,13 +83,10 @@ export const BALANCE = {
     minPlayers: 2,
     /** All players ready -> match starts after this countdown (3 s). */
     countdownTicks: 180,
-    /** Survivors' head start: the hunter is held (and blinded) this long. Testing branch: 5 s (master: 20 s). */
-    preparationTicks: 5 * 60,
-    /**
-     * The round proper. 0 = no time limit (testing branch: the round only ends
-     * when survivors escape or the hunter catches everyone). master: 9 * 60 * 60.
-     */
-    roundTicks: 0,
+    /** Survivors' head start: the hunter is held (and blinded) this long (20 s). */
+    preparationTicks: 20 * 60,
+    /** The round proper (9 minutes). */
+    roundTicks: 9 * 60 * 60,
     /** Results screen before the room returns to the lobby (10 s). */
     endedHoldTicks: 10 * 60,
   },
@@ -146,8 +143,8 @@ export const BALANCE = {
     stunTicks: 6 * 60,
     /** After a stun ends, a short grace (3 s) before the hunter can be stunned again (no back-to-back chains). */
     immunityTicks: 3 * 60,
-    /** Per survivor: time between successful head-jumps. Testing branch: 1 s (master: 30 s). */
-    cooldownTicks: 60,
+    /** Per survivor: time between successful head-jumps. */
+    cooldownTicks: 30 * 60,
     /** The prop's base must pass down through this height below the top of the hunter's head (head and shoulders). */
     crownDrop: 0.3,
     /** Horizontal overlap: centre distance at most hunter radius + this fraction of the prop's radius (a shoulder or the hat brim counts). */
@@ -188,8 +185,8 @@ export const BALANCE = {
     mountRange: 2.8,
   },
   downed: {
-    /** A downed survivor nobody captures gets up again after this long (testing branch: 10 s; master: 30 s)... */
-    recoverTicks: 10 * 60,
+    /** A downed survivor nobody captures gets up again after this long (30 s)... */
+    recoverTicks: 30 * 60,
     /** ...with this much health. */
     recoverHealth: 25,
   },
@@ -258,8 +255,7 @@ export const BALANCE = {
     scan: {
       /** Detection radius around the hunter (3D, metres; through walls). */
       radius: 10,
-      /** Testing branch: 5 s (master: 25 s). */
-      cooldownTicks: 5 * 60,
+      cooldownTicks: 25 * 60,
       /** Players this close to the hunter see the pulse sphere (the hunter's model is visible anyway). */
       visibleRadius: 30,
       /** How long the hunter's HUD shows the result (client, seconds). */
@@ -269,8 +265,7 @@ export const BALANCE = {
     slam: {
       windupTicks: 36,
       recoveryTicks: 48,
-      /** Testing branch: 5 s (master: 18 s). */
-      cooldownTicks: 5 * 60,
+      cooldownTicks: 18 * 60,
       /** Danger radius around the hunter's feet (horizontal, metres); shown to everyone during the wind-up. */
       radius: 4.5,
       /** Max height difference between the hunter's feet and a target's base (no slamming the floor above). */
@@ -355,6 +350,25 @@ export const BALANCE = {
     /** A birdhouse is empty for a while after its birds flew off (also stops spamming the distraction). */
     birdsCooldownTicks: 20 * 60,
   },
+} as const;
+
+/**
+ * Testing branch only: the "Short timers" room switch (lobby). When it is on, these
+ * replace the BALANCE values above for the next round; off (the default) plays with
+ * the normal values. The server applies them; the hunter's slam cooldown is also
+ * predicted on the client (HUNTER_FORM_QUICK).
+ */
+export const TESTING_SHORT_TIMERS = {
+  /** Hunter blindfold / survivors' head start (normal: 20 s). */
+  preparationTicks: 5 * 60,
+  /** Prop Scan (normal: 25 s). */
+  scanCooldownTicks: 5 * 60,
+  /** Ground Slam (normal: 18 s). */
+  slamCooldownTicks: 5 * 60,
+  /** Per survivor, between successful head-jumps (normal: 30 s). */
+  headJumpCooldownTicks: 60,
+  /** A downed survivor gets up again (normal: 30 s). */
+  downedRecoverTicks: 10 * 60,
 } as const;
 
 /** Round and interaction durations in ticks. The server may scale them for tests (TEST_HOOKS). */

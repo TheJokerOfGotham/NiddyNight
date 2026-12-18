@@ -272,6 +272,9 @@ export interface NetRoomState {
   layoutSeed: number;
   /** Global Voice: everyone hears everyone during a round (otherwise teammates only). */
   voiceGlobal: boolean;
+  /** Testing branch: the room switches (lobby), applied from the next round. Short timers: TESTING_SHORT_TIMERS. */
+  shortTimers: boolean;
+  timeLimit: boolean;
   /** The barn tractor: base point and heading (parked, or where the server has it while driven); driver ("" = parked). */
   tractorX?: number;
   tractorY?: number;

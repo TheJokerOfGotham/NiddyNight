@@ -21,7 +21,7 @@ import { PAD_BUTTON, bindings, type KeyAction, type PadAction, type PadStyle } f
 import { inputDevice } from "../input/device.js";
 import { keyTok, mouseTok, padTok, plainText } from "./glyphs.js";
 
-/** Testing branch: timings in the text come from BALANCE (the testing deploy shortens some). */
+/** Timings in the text come from BALANCE (testing branch: the normal values; the Short timers room switch is not reflected here). */
 const secs = (ticks: number) => Math.round(ticks / 60);
 
 export type KeyToken = "interact" | "primary" | "revert" | "ability1" | "ability2" | "roll" | "ready" | "mic" | "global" | "spectate" | "pick" | "enter" | "menu";

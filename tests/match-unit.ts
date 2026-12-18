@@ -114,7 +114,7 @@ section("Role selection");
 }
 section("Round phases, timer and results");
 {
-  // Testing branch: real rounds are untimed (BALANCE.match.roundTicks 0); the timed path is checked with an explicit 9 minutes.
+  // Testing branch: rooms are untimed unless the "Round time limit" switch is on (NiddyRoom sets roundTicks 0); both paths are checked explicitly.
   const T = { ...BALANCE.match, roundTicks: 9 * 60 * 60 };
   const timed = { ...DEFAULT_TIMING, roundTicks: T.roundTicks };
   const setup = (timing = timed) => {
@@ -141,10 +141,10 @@ section("Round phases, timer and results");
     check("after the results everyone is back in the lobby, reset", m.phase === "lobby" && [...ps.values()].every((p) => p.role === "none" && p.status === "none" && p.alive && !p.ready && p.captures === 0));
   }
   {
-    const { m, ps, start } = setup(DEFAULT_TIMING);
+    const { m, ps, start } = setup({ ...DEFAULT_TIMING, roundTicks: 0 });
     const release = start + T.preparationTicks;
     m.tick(release, ps);
-    check("untimed round (default): the release tick is sent for the count-up clock", BALANCE.match.roundTicks === 0 && m.phase === "active" && m.phaseEndsTick === release);
+    check("untimed round (time limit switch off): the release tick is sent for the count-up clock", m.phase === "active" && m.phaseEndsTick === release);
     m.tick(release + 60 * 60 * 60, ps);
     check("untimed round: still live an hour later", m.phase === "active");
   }

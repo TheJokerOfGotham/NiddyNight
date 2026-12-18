@@ -21,6 +21,10 @@ export const ClientMessage = {
   VoiceSignal: "voice_signal",
   /** Voice: payload boolean (Global Voice on / off for the whole room). */
   VoiceMode: "voice_mode",
+  /** Testing branch, lobby / countdown only: payload boolean ("Short timers" on / off for the whole room, from the next round). */
+  ShortTimers: "short_timers",
+  /** Testing branch, lobby / countdown only: payload boolean (the round time limit on / off for the whole room, from the next round). */
+  TimeLimit: "time_limit",
   /** Test hook (server must run with TEST_HOOKS=1): payload [x, y, z] feet position. */
   TestTeleport: "test_teleport",
 } as const;
@@ -69,6 +73,7 @@ export interface RoundEventMessage {
     | "wriggled_free" // to everyone: `who` struggled free after being carried too long
     | "gates_powered" // to everyone: enough machines are repaired; the gate switches are live
     | "voice_mode" // to everyone: `who` switched Global Voice `global` on / off
+    | "room_setting" // testing branch, to everyone: `who` switched `setting` to `on`
     // Prop variety
     | "birds" // to everyone: birds burst out of a birdhouse `at` (a public distraction)
     | "cupboard" // to everyone: a cupboard's doors at `at` were `open`ed / shut (for the creak)
@@ -97,6 +102,9 @@ export interface RoundEventMessage {
   at?: [number, number, number];
   /** voice_mode: the new mode. */
   global?: boolean;
+  /** room_setting (testing branch): which switch, and its new state. */
+  setting?: "short_timers" | "time_limit";
+  on?: boolean;
   /** cupboard: the doors' new state. */
   open?: boolean;
   /** tractor_off: why the ride ended. */
@@ -162,7 +170,9 @@ export type NoticeCode =
   | "hunter_taken" // lobby: someone else already picked Hunter
   | "pick_role" // lobby: pick Survivor or Hunter before getting ready (or before entering the farm)
   | "role_locked" // roles can't change while a match is running
-  | "voice_cooldown"; // Global Voice was toggled a moment ago
+  | "voice_cooldown" // Global Voice was toggled a moment ago
+  | "setting_locked" // testing branch: the room switches only change between rounds
+  | "setting_cooldown"; // testing branch: a room switch was toggled a moment ago
 
 export interface NoticeMessage {
   code: NoticeCode;

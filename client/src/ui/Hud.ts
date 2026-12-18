@@ -36,6 +36,8 @@ export interface LobbyPanel {
   statusOk: boolean;
   /** The local player is in the character lineup: the farm's lobby panel is hidden. */
   inLineup: boolean;
+  /** Testing branch: the room switches' state, one line. */
+  switches: string;
 }
 
 export interface VoiceHud {
@@ -191,6 +193,8 @@ export class Hud {
     el("ln-mic").addEventListener("click", () => this.micHandler?.());
     el("voice-mic").addEventListener("click", () => this.micHandler?.());
     el("voice-global").addEventListener("click", () => this.globalHandler?.());
+    el("short-timers-btn").addEventListener("click", () => this.switchHandlers?.short());
+    el("time-limit-btn").addEventListener("click", () => this.switchHandlers?.limit());
     // Per-player mute buttons (roster and voice widget): one delegated listener each.
     for (const list of ["lp-roster", "voice-peers"]) {
       el(list).addEventListener("click", (e) => {
@@ -326,6 +330,7 @@ export class Hud {
     this.setSkillCheck(null, null);
     this.setStun(null, false);
     this.setLobbyPanel(null);
+    this.setRoomSwitches(null);
     this.setVoiceHud(null);
     this.setDread(0);
     this.showReconnect(false);
@@ -379,6 +384,27 @@ export class Hud {
     if (ln.hidden === !on) return;
     ln.hidden = !on;
     document.body.classList.toggle("in-lineup", on);
+  }
+
+  /** Testing branch: the menu's room switches (clicked: ask the server to flip them). */
+  onRoomSwitches(h: { short(): void; limit(): void }): void {
+    this.switchHandlers = h;
+  }
+  private switchHandlers: { short(): void; limit(): void } | null = null;
+  private lastSwitchKey = "";
+
+  /** Testing branch: the menu's room switches, between rounds only (null hides them). */
+  setRoomSwitches(s: { short: boolean; limit: boolean } | null): void {
+    const key = s ? `${s.short}|${s.limit}` : "";
+    if (key === this.lastSwitchKey) return;
+    this.lastSwitchKey = key;
+    const shortBtn = el("short-timers-btn"), limitBtn = el("time-limit-btn");
+    shortBtn.hidden = limitBtn.hidden = !s;
+    if (!s) return;
+    shortBtn.querySelector(".mi-label")!.textContent = `Short timers: ${s.short ? "on" : "off"}`;
+    limitBtn.querySelector(".mi-label")!.textContent = `Round time limit: ${s.limit ? "on" : "off"}`;
+    shortBtn.setAttribute("aria-pressed", String(s.short));
+    limitBtn.setAttribute("aria-pressed", String(s.limit));
   }
 
   /** The pause menu's "Back to lineup" button (lobby / countdown on the farm only). */
@@ -515,6 +541,8 @@ export class Hud {
     const status = el("lp-status");
     status.textContent = p.status;
     status.className = `lp-status ${p.statusOk ? "ok" : "warn"}`;
+    el("lp-switches").textContent = p.switches;
+    el("ln-switches").textContent = p.switches;
     const lnStatus = el("ln-status");
     lnStatus.textContent = `${p.players.length} in the room · ${p.status}`;
     lnStatus.className = `lp-status ${p.statusOk ? "ok" : "warn"}`;

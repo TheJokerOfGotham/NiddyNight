@@ -1,5 +1,5 @@
 import RAPIER from "@dimforge/rapier3d-compat";
-import { HUMAN_MOVE, HUNTER_MOVE, PLAYER_CENTER_HEIGHT, PLAYER_SHAPE, TRACTOR_MOVE, type MoveParams } from "../constants/movement.js";
+import { HUMAN_MOVE, HUNTER_MOVE, HUNTER_MOVE_QUICK, PLAYER_CENTER_HEIGHT, PLAYER_SHAPE, TRACTOR_MOVE, type MoveParams } from "../constants/movement.js";
 import type { Role } from "../types/player.js";
 import { NO_PROP, POSE, PROP_RULES } from "../constants/props.js";
 import type { PhysicsWorld } from "../physics/world.js";
@@ -81,6 +81,12 @@ export function formSpec(props: readonly PropInstance[], prop: number): FormSpec
 
 /** The hunter: a human body with chase tuning. */
 export const HUNTER_FORM: FormSpec = { ...HUMAN_FORM, key: "hunter", params: HUNTER_MOVE };
+/**
+ * Testing branch: the hunter in a room with "Short timers" on (shorter slam cooldown).
+ * The same key as HUNTER_FORM: only the movement parameters differ, so switching
+ * between them is not a transform.
+ */
+export const HUNTER_FORM_QUICK: FormSpec = { ...HUNTER_FORM, params: HUNTER_MOVE_QUICK };
 
 /**
  * A survivor driving the tractor: an upright cylinder about the tractor's middle (as wide
@@ -99,11 +105,11 @@ export const TRACTOR_FORM: FormSpec = {
   cameraDistance: 5.5,
 };
 
-/** A player's form from their networked role, prop and whether they are driving the tractor. */
-export function formFor(props: readonly PropInstance[], prop: number, role: Role, driving = false): FormSpec {
+/** A player's form from their networked role, prop and whether they are driving the tractor (`quick`: testing branch, Short timers). */
+export function formFor(props: readonly PropInstance[], prop: number, role: Role, driving = false, quick = false): FormSpec {
   if (prop !== NO_PROP) return formSpec(props, prop);
   if (driving) return TRACTOR_FORM;
-  return role === "hunter" ? HUNTER_FORM : HUMAN_FORM;
+  return role === "hunter" ? (quick ? HUNTER_FORM_QUICK : HUNTER_FORM) : HUMAN_FORM;
 }
 
 function shapeOf(spec: FormSpec, shrink = 0): RAPIER.Shape {

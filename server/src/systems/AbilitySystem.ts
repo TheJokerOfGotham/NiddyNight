@@ -69,6 +69,8 @@ export class AbilitySystem {
   readonly decoys = new Map<string, DecoyRecord>();
   private readonly used = new Map<string, number>();
   private nextId = 1;
+  /** Prop Scan cooldown. Testing branch: the room's Short timers switch sets it. */
+  scanCooldownTicks: number = S.scan.cooldownTicks;
 
   constructor(
     private readonly bodies: PlayerBodies,
@@ -92,7 +94,7 @@ export class AbilitySystem {
     if (!active) return { ok: false, reason: "not_active" };
     if (body.state.skillTicks > 0) return { ok: false, reason: "busy" };
     if (tick < p.abilityReadyTick) return { ok: false, reason: "cooldown" };
-    p.abilityReadyTick = tick + S.scan.cooldownTicks;
+    p.abilityReadyTick = tick + this.scanCooldownTicks;
     p.scanTick = tick;
     const h = body.state;
     const fx = -Math.sin(yaw), fz = -Math.cos(yaw);

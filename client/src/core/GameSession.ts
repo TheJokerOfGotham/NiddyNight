@@ -116,6 +116,8 @@ const NOTICE_TEXT: Record<NoticeMessage["code"], string> = {
   pick_role: "Pick Survivor or Hunter first",
   role_locked: "Roles can't change during a match",
   voice_cooldown: "Voice mode just changed — wait a moment",
+  setting_locked: "Room settings change between rounds",
+  setting_cooldown: "That setting just changed — wait a moment",
 };
 
 const RESULT_TEXT: Record<string, string> = {
@@ -298,6 +300,10 @@ export class GameSession {
       mic: () => this.toggleMic(),
       peerMute: (id) => this.voice?.setPeerMuted(id, !this.voice.isPeerMuted(id)),
       global: () => this.toggleGlobalVoice(),
+    });
+    this.hud.onRoomSwitches({
+      short: () => { if (this.room) this.net.send(ClientMessage.ShortTimers, !this.room.shortTimers); },
+      limit: () => { if (this.room) this.net.send(ClientMessage.TimeLimit, !this.room.timeLimit); },
     });
     env.doors.resync();
     env.devices.resync();
@@ -601,7 +607,7 @@ export class GameSession {
     state.bodies?.forEach((b, id) => { if (id !== this.selfId && b.prop !== NO_PROP) this.occupied.add(b.prop); });
 
     if (pub && myBody) {
-      const src: LocalSource = { ...copyBody(myBody), role: pub.role, spawnSeq: pub.spawnSeq };
+      const src: LocalSource = { ...copyBody(myBody), role: pub.role, spawnSeq: pub.spawnSeq, quick: state.shortTimers };
       if (!this.local) {
         this.local = new LocalPlayer(src);
         this.propState.forEach((p, id) => this.local!.syncProp(id, p));
@@ -793,6 +799,7 @@ export class GameSession {
         : e.reason === "fuel" ? "The tractor ran out of fuel"
         : e.reason === "left" ? `${name === "You" ? "You" : name || "The driver"} got off the tractor`
         : "",
+      room_setting: `${name || "Someone"} turned ${e.setting === "short_timers" ? "short timers" : "the round time limit"} ${e.on ? "on" : "off"} (from the next round)`,
       voice_mode: e.global ? `${name || "Someone"} turned Global Voice on — everyone can hear everyone` : `${name || "Someone"} turned Global Voice off — team voice only`,
     };
     if (e.kind === "skill_ok" || e.kind === "skill_miss") {
@@ -2076,10 +2083,12 @@ export class GameSession {
       }));
       players.sort((a, b) => a.color - b.color);
       const { text, ok } = this.lobbyStatus(players);
-      this.hud.setLobbyPanel({ code: this.net.roomCode, me: this.selfId, players, countdown: room.phase === "countdown" ? secondsTo(room.phaseEndsTick) : null, minPlayers: BALANCE.match.minPlayers, status: text, statusOk: ok, inLineup: this.lineupShown });
+      this.hud.setLobbyPanel({ code: this.net.roomCode, me: this.selfId, players, countdown: room.phase === "countdown" ? secondsTo(room.phaseEndsTick) : null, minPlayers: BALANCE.match.minPlayers, status: text, statusOk: ok, inLineup: this.lineupShown, switches: `Testing: short timers ${room.shortTimers ? "on" : "off"} · round time limit ${room.timeLimit ? "on" : "off"} · change in the menu` });
+      this.hud.setRoomSwitches({ short: room.shortTimers, limit: room.timeLimit });
       this.hud.setVoiceHud(null);
     } else {
       this.hud.setLobbyPanel(null);
+      this.hud.setRoomSwitches(null);
       // Voice widget in a match (and on the results screen): mode, own mic, who we can hear.
       const peers: Array<{ id: string; name: string; mic: string; speaking: boolean; connected: boolean; mutedByMe: boolean }> = [];
       for (const v of this.voice?.peerInfo() ?? []) {
@@ -2288,7 +2297,7 @@ export class GameSession {
     bodies.length = 0;
     for (const r of [...this.remotes.values(), ...this.entityTracks.values()]) {
       if (!r.inPlay) continue;
-      bodies.push({ form: formFor(FARM_MAP.props, r.renderProp, r.role, r.driving), x: r.renderPos.x, y: r.renderPos.y, z: r.renderPos.z, heading: r.renderHeading });
+      bodies.push({ form: formFor(FARM_MAP.props, r.renderProp, r.role, r.driving, this.room?.shortTimers ?? false), x: r.renderPos.x, y: r.renderPos.y, z: r.renderPos.z, heading: r.renderHeading });
     }
     this.collisionDebug.update(this.local.phys, bodies, this.local.form.cameraDistance === 0 ? this.local.collider : null);
   }

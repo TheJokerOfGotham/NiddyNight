@@ -202,6 +202,10 @@ export const NiddyRoomState = schema(
     layoutSeed: t.uint32().default(0),
     /** Global Voice: everyone hears everyone during a round (otherwise teammates only). */
     voiceGlobal: t.boolean().default(false),
+    /** Testing branch: room switches (lobby), applied from the next round. Short timers: TESTING_SHORT_TIMERS. */
+    shortTimers: t.boolean().default(false),
+    /** Testing branch: the round time limit (BALANCE.match.roundTicks); off = the round only ends by escape or capture. */
+    timeLimit: t.boolean().default(false),
     objectives: t.array(ObjectiveState),
     players: t.map(PlayerState),
     /**

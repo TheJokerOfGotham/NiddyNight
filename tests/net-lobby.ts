@@ -10,7 +10,7 @@
 import { Client, type Room } from "@colyseus/sdk";
 import { spawn } from "node:child_process";
 import {
-  BALANCE, ClientMessage, FAST_TEST_TIMING, PROXIMITY, ROOM_NAME, VOICE, dreadLevel, initPhysics, type NetRoomState,
+  BALANCE, Button, ClientMessage, FAST_TEST_TIMING, PROXIMITY, ROOM_NAME, TESTING_SHORT_TIMERS, VOICE, dreadLevel, initPhysics, type NetRoomState,
 } from "@niddynight/shared";
 import { NetBot, sleep } from "./support/netBot.js";
 
@@ -291,6 +291,65 @@ try {
     await H.room.leave(true);
     const zero = await waitFor(() => S1.dread.at(-1) === 0 && S1.room.state.phase === "ended", 2000);
     check("the hunter leaving: the effect ends", zero && S1.room.state.phase === "ended", `${S1.dread.slice(-4).join("/")} ${S1.room.state.phase}`);
+    await leaveAll(b);
+  }
+
+  // =================================================================== testing branch: room switches
+  section("Testing branch: Short timers and round time limit switches");
+  {
+    const T = TESTING_SHORT_TIMERS;
+    // A normal room (no fast test timing), so the real head start and round limit apply.
+    const b = await room(2, { fastRound: false });
+    const [H, S] = b as [NetBot, NetBot];
+    check("a new room: short timers off, no round time limit", b.every((x) => !x.room.state.shortTimers && !x.room.state.timeLimit));
+    S.room.send(ClientMessage.ShortTimers, true);
+    const on = await waitFor(() => b.every((x) => x.room.state.shortTimers && x.events.some((e) => e.kind === "room_setting" && e.setting === "short_timers" && e.on === true && e.who === S.id)), 1500);
+    check("anyone can switch short timers on in the lobby; everyone sees it and who did it", on);
+    S.room.send(ClientMessage.TimeLimit, true);
+    await waitFor(() => noticesOf(S, "setting_cooldown") === 1, 1000);
+    check("switching again straight away: refused (cooldown)", noticesOf(S, "setting_cooldown") === 1 && !H.room.state.timeLimit);
+    H.room.send(ClientMessage.TimeLimit, true);
+    check("the time limit switch (by someone else): on for everyone", await waitFor(() => b.every((x) => x.room.state.timeLimit), 1500));
+
+    H.pickRole("hunter");
+    await waitFor(() => pickOf(S, H.id) === "hunter", 1500);
+    b.forEach((x) => x.setReady(true));
+    await waitFor(() => b.every((x) => x.room.state.phase === "preparation"), (BALANCE.match.countdownTicks / 60) * 1000 + 4000);
+    const st = H.room.state;
+    const prep = st.phaseEndsTick - st.tick;
+    check("short timers: the head start is short", st.phase === "preparation" && prep <= T.preparationTicks && prep > T.preparationTicks - 60, `${prep} ticks`);
+    await sleep(1100); // past the per-player switch cooldown
+    S.room.send(ClientMessage.ShortTimers, false);
+    await waitFor(() => noticesOf(S, "setting_locked") === 1, 1000);
+    check("mid-round the switches are refused and stay as they were", noticesOf(S, "setting_locked") === 1 && b.every((x) => x.room.state.shortTimers));
+    await waitFor(() => b.every((x) => x.room.state.phase === "active"), (prep / 60) * 1000 + 3000);
+    const left = st.phaseEndsTick - st.tick;
+    check("time limit on: the round has the normal limit", st.phase === "active" && left > BALANCE.match.roundTicks - 5 * 60 && left <= BALANCE.match.roundTicks, `${left} ticks`);
+    await H.tick(Button.Ability1, 0);
+    await H.tick(0, 0);
+    const readyAt = () => H.seen(H.id)?.abilityReadyTick ?? 0;
+    await waitFor(() => H.scans.length === 1 && readyAt() > 0, 1500);
+    const scanCd = readyAt() - st.tick;
+    check("short timers: the scan cooldown is short", scanCd > T.scanCooldownTicks - 60 && scanCd <= T.scanCooldownTicks, `${scanCd} ticks`);
+    await H.tick(Button.Ability2, 0);
+    await waitFor(() => (H.server.skillCd ?? 0) > 0, 1500);
+    const slamCd = H.server.skillCd ?? 0;
+    check("short timers: the slam cooldown is short (the hunter's body uses the quick slam)", slamCd > T.slamCooldownTicks - 60 && slamCd <= T.slamCooldownTicks, `${slamCd} ticks`);
+    await leaveAll(b);
+  }
+  {
+    // Both switches off: the normal head start, then no time limit (the release tick is sent for the count-up clock).
+    const b = await room(2, { fastRound: false });
+    const [H, S] = b as [NetBot, NetBot];
+    H.pickRole("hunter");
+    await waitFor(() => pickOf(S, H.id) === "hunter", 1500);
+    b.forEach((x) => x.setReady(true));
+    await waitFor(() => b.every((x) => x.room.state.phase === "preparation"), (BALANCE.match.countdownTicks / 60) * 1000 + 4000);
+    const st = H.room.state;
+    const prep = st.phaseEndsTick - st.tick;
+    check("switches off: the normal head start", prep <= BALANCE.match.preparationTicks && prep > BALANCE.match.preparationTicks - 60, `${prep} ticks`);
+    await waitFor(() => b.every((x) => x.room.state.phase === "active"), (prep / 60) * 1000 + 3000);
+    check("time limit off: no limit (the release tick is sent for the count-up clock)", st.phase === "active" && st.phaseEndsTick <= st.tick, `ends ${st.phaseEndsTick}, now ${st.tick}`);
     await leaveAll(b);
   }
 

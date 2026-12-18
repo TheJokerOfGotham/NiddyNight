@@ -63,7 +63,8 @@ export class MatchSystem {
 
   constructor(
     _rng: () => number = Math.random, // unused since roles are picked by players; kept so callers needn't change
-    readonly timing: RoundTiming = DEFAULT_TIMING,
+    /** Testing branch: not readonly; the room's switches replace it between rounds. */
+    public timing: RoundTiming = DEFAULT_TIMING,
   ) {}
 
   /** Objectives, capture, rescue and escape are live. */

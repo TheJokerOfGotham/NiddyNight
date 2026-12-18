@@ -301,15 +301,13 @@ try {
     // A normal room (no fast test timing), so the real head start and round limit apply.
     const b = await room(2, { fastRound: false });
     const [H, S] = b as [NetBot, NetBot];
-    check("a new room: short timers off, no round time limit", b.every((x) => !x.room.state.shortTimers && !x.room.state.timeLimit));
+    check("a new room: short timers off, round time limit on", b.every((x) => !x.room.state.shortTimers && x.room.state.timeLimit));
     S.room.send(ClientMessage.ShortTimers, true);
     const on = await waitFor(() => b.every((x) => x.room.state.shortTimers && x.events.some((e) => e.kind === "room_setting" && e.setting === "short_timers" && e.on === true && e.who === S.id)), 1500);
     check("anyone can switch short timers on in the lobby; everyone sees it and who did it", on);
-    S.room.send(ClientMessage.TimeLimit, true);
+    S.room.send(ClientMessage.TimeLimit, false);
     await waitFor(() => noticesOf(S, "setting_cooldown") === 1, 1000);
-    check("switching again straight away: refused (cooldown)", noticesOf(S, "setting_cooldown") === 1 && !H.room.state.timeLimit);
-    H.room.send(ClientMessage.TimeLimit, true);
-    check("the time limit switch (by someone else): on for everyone", await waitFor(() => b.every((x) => x.room.state.timeLimit), 1500));
+    check("switching again straight away: refused (cooldown)", noticesOf(S, "setting_cooldown") === 1 && H.room.state.timeLimit);
 
     H.pickRole("hunter");
     await waitFor(() => pickOf(S, H.id) === "hunter", 1500);
@@ -324,7 +322,7 @@ try {
     check("mid-round the switches are refused and stay as they were", noticesOf(S, "setting_locked") === 1 && b.every((x) => x.room.state.shortTimers));
     await waitFor(() => b.every((x) => x.room.state.phase === "active"), (prep / 60) * 1000 + 3000);
     const left = st.phaseEndsTick - st.tick;
-    check("time limit on: the round has the normal limit", st.phase === "active" && left > BALANCE.match.roundTicks - 5 * 60 && left <= BALANCE.match.roundTicks, `${left} ticks`);
+    check("time limit on (the default): the round has the normal limit", st.phase === "active" && left > BALANCE.match.roundTicks - 5 * 60 && left <= BALANCE.match.roundTicks, `${left} ticks`);
     await H.tick(Button.Ability1, 0);
     await H.tick(0, 0);
     const readyAt = () => H.seen(H.id)?.abilityReadyTick ?? 0;
@@ -341,6 +339,8 @@ try {
     // Both switches off: the normal head start, then no time limit (the release tick is sent for the count-up clock).
     const b = await room(2, { fastRound: false });
     const [H, S] = b as [NetBot, NetBot];
+    H.room.send(ClientMessage.TimeLimit, false);
+    check("the time limit switch (by anyone): off for everyone", await waitFor(() => b.every((x) => !x.room.state.timeLimit && x.events.some((e) => e.kind === "room_setting" && e.setting === "time_limit" && e.on === false)), 1500));
     H.pickRole("hunter");
     await waitFor(() => pickOf(S, H.id) === "hunter", 1500);
     b.forEach((x) => x.setReady(true));

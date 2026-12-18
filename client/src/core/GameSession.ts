@@ -224,7 +224,7 @@ export class GameSession {
   private cameraFrozen = false;
 
   private readonly propView: PropView;
-  /** Testing branch: red collision outlines (on by default; the Collision outlines key toggles and remembers it). */
+  /** Testing branch: red collision outlines (off by default; the Collision outlines key toggles and remembers it). */
   private readonly collisionDebug: CollisionDebug;
   /** Testing branch: object ids floating over the map, toggled with the collision outlines. */
   private readonly idLabels: IdLabels;
@@ -284,7 +284,7 @@ export class GameSession {
     this.keyboard.enabled = true;
     this.effects = new Effects(renderer.scene);
     this.propFx = new PropFx(this.propView, this.effects);
-    this.collisionDebug = new CollisionDebug(renderer.scene, localStorage.getItem(COLLIDERS_KEY) !== "0");
+    this.collisionDebug = new CollisionDebug(renderer.scene, localStorage.getItem(COLLIDERS_KEY) === "1");
     this.idLabels = new IdLabels(FARM_MAP);
     this.idLabels.enabled = this.collisionDebug.enabled;
     renderer.scene.add(this.abilityFx.group);

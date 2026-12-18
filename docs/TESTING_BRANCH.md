@@ -1,6 +1,6 @@
 # The `testing` branch
 
-`testing` is a long-lived branch for a separate Render deploy used for playtesting. **It is never merged into `master`** and gets no pull request. It is `master` plus the changes below; bring it up to date with `git checkout testing && git merge master`.
+These playtest tools were built on the `testing` branch (a separate Render deploy) and **merged into `master` on 2026-12-18**, so they are now part of the game: the outlines and id labels start off (F4), short timers start off and the round time limit starts on, so a new room plays with the normal rules. If `testing` is kept as a deploy, bring it up to date with `git checkout testing && git merge master`.
 
 Every change is marked with a "Testing branch" comment in the code, so `git grep -n -i "testing branch"` lists them.
 

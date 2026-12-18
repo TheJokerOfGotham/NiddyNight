@@ -110,7 +110,10 @@ section("Transform validation");
     w.bodies.step("A", { buttons: Button.Forward, yaw: Math.atan2(-(rec.pose.x - a.state.x), -(rec.pose.z - a.state.z)), pitch: 0 }, FIXED_DT);
     nearest = Math.min(nearest, Math.hypot(a.state.x - rec.pose.x, a.state.z - rec.pose.z));
   }
-  check("the copy can't walk into its own original", nearest > 2 * r0 - 0.03 && invariants(w) === null, `closest approach ${nearest.toFixed(2)} m (radii ${(2 * r0).toFixed(2)} m)`);
+  // A chair collides as a box, so it can come closer than the circles around two chairs; never through each other.
+  const chairBox = propType("chair").collision.box!;
+  const contact = 2 * Math.min(chairBox.hx, chairBox.hz);
+  check("the copy can't walk into its own original", nearest > contact - 0.03 && invariants(w) === null, `closest approach ${nearest.toFixed(2)} m (box contact ${contact.toFixed(2)} m)`);
   // Everyone else still collides with the original.
   human(w, "Z", rec.pose.x + 1.5, HOUSE.floorY, rec.pose.z);
   const z = w.bodies.get("Z")!.state;
@@ -119,8 +122,8 @@ section("Transform validation");
     w.bodies.step("Z", { buttons: Button.Forward, yaw: Math.PI / 2, pitch: 0 }, FIXED_DT);
     closest = Math.min(closest, Math.hypot(z.x - rec.pose.x, z.z - rec.pose.z));
   }
-  const minGap = propType("chair").collision.radius + PLAYER_SHAPE.radius;
-  check("the original still blocks other players", closest > minGap - 0.03, `closest approach ${closest.toFixed(2)} m (radii ${minGap.toFixed(2)} m)`);
+  const minGap = Math.min(chairBox.hx, chairBox.hz) + PLAYER_SHAPE.radius;
+  check("the original still blocks other players", closest > minGap - 0.03, `closest approach ${closest.toFixed(2)} m (box + player ${minGap.toFixed(2)} m)`);
 
   const w2 = world();
   human(w2, "B", -13.6, HOUSE.floorY, 7.3);
@@ -534,7 +537,8 @@ const firstOf = (type: string) => FARM_MAP.props.find((p) => p.type === type)!.i
     run(b, Button.Forward, Math.PI, 150);
     return b.s.z;
   };
-  const sizes: Array<[string, number]> = [["large: tyre", firstOf("tire")], ["large: hay bale", firstOf("hay_bale")], ["large: wheelbarrow", firstOf("wheelbarrow")]];
+  // (A hay bale is a 1.2 x 0.6 m box, so it fits through a 1.2 m door end-first; the round tyre and the wheelbarrow don't.)
+  const sizes: Array<[string, number]> = [["large: tyre", firstOf("tire")], ["large: wheelbarrow", firstOf("wheelbarrow")]];
   const stuck = sizes.map(([n, p]) => [n, through(p)] as const);
   check("large props cannot pass the 1.2 m farmhouse door", stuck.every(([, z]) => z < HOUSE.area.minZ), stuck.map(([n, z]) => `${n} stops at z=${z.toFixed(2)}`).join(", "));
   const ok = [["medium: barrel", firstOf("barrel")], ["medium: crate", firstOf("crate")], ["small: bucket", firstOf("bucket")]].map(([n, p]) => [n, through(p as number)] as const);

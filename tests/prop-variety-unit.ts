@@ -111,7 +111,8 @@ for (const id of SPEC) {
   // Walk into the wall at z = -10 (south face at z = -9.7) from the south.
   const w = Body.at(id, 0, 0, -6.5);
   w.run(input(Button.Forward, 0), 240);
-  const front = w.s.z - f.type!.collision.radius;
+  // Walking -Z at heading 0: a box-shaped body meets the wall with its front face (hz), a round one with its radius.
+  const front = w.s.z - (f.type!.collision.box?.hz ?? f.type!.collision.radius);
   const blocked = front > -9.7 - 0.05;
   w.dispose();
   check(`${id} (${f.type!.size}): walks, jumps ${(peak).toFixed(2)} m, lands upright and is stopped by a wall`, walked > 0.8 && peak > 0.3 && landed && blocked,

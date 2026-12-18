@@ -8,8 +8,8 @@ import {
   wheelbarrowWheel, woodenBox,
 } from "../map/furniture.js";
 import type { MapShape, Vec3 } from "../map/types.js";
-import { axialBounds, scaleShape } from "./bounds.js";
-import type { PartMotion, PropBehaviour, PropMaterial, PropPart, PropType } from "./types.js";
+import { axialBounds, boxExtents, scaleShape } from "./bounds.js";
+import type { PartMotion, PropBehaviour, PropCollision, PropMaterial, PropPart, PropType } from "./types.js";
 
 interface PartSpec {
   id: string;
@@ -46,6 +46,9 @@ const NO_BEHAVIOUR: Omit<PropBehaviour, "material"> = {
   idleRock: null, moveSound: null, ambientSound: null, water: false, birds: false, doors: false, seat: 0,
 };
 
+/** Half extents (both) at least this share of the enclosing radius: the prop is round. */
+const ROUND_FILL = 0.9;
+
 /**
  * Collision cylinders are rounded up to the next centimetre, plus 1 cm. The
  * value is first snapped to a micrometre so float noise (e.g. a 0.30 m rim
@@ -68,9 +71,15 @@ export function definePropType(spec: PropSpec): PropType {
     rate: p.rate ?? 0,
   }));
   // The collision cylinder encloses the parts at rest too.
-  const b = axialBounds([...shapes, ...parts.flatMap((p) => p.shapes)]);
+  const all = [...shapes, ...parts.flatMap((p) => p.shapes)];
+  const b = axialBounds(all);
   if (b.minY < -1e-6) throw new Error(`prop ${spec.id}: geometry extends below its base (${b.minY})`);
-  const collision = { radius: roundUp(b.radius), height: roundUp(b.maxY) };
+  // Anything that fills less than ROUND_FILL of its enclosing circle collides as a box;
+  // round things (barrels, tyres, buckets...) keep the cylinder, which is the better fit for them.
+  const ext = boxExtents(all);
+  const round = Math.min(ext.hx, ext.hz) >= ROUND_FILL * b.radius;
+  const box = round ? null : { hx: roundUp(ext.hx), hz: roundUp(ext.hz) };
+  const collision: PropCollision = { radius: roundUp(b.radius), height: roundUp(b.maxY), box };
   const move = { ...propMovement(spec.size), ...spec.movement };
   return {
     id: spec.id,
@@ -85,7 +94,7 @@ export function definePropType(spec: PropSpec): PropType {
     movement: {
       ...move,
       tip: tipProfile(spec.size, collision.radius, collision.height, spec.tip),
-      pose: poseProfile(spec.size, collision.radius, collision.height, move.walkSpeed, spec.rollable ?? false, spec.roll),
+      pose: poseProfile(spec.size, collision.radius, collision.height, collision.box, move.walkSpeed, spec.rollable ?? false, spec.roll),
       skill: burstSkill(move.walkSpeed),
     },
     rotation: { axis: "yaw" },
@@ -134,13 +143,14 @@ function tipProfile(size: PropSize, r: number, h: number, o: PropSpec["tip"] = {
  * The upright collider is the one formSpec() builds (taller than the prop, for
  * the camera pivot); lying, it is the prop's own cylinder on its side.
  */
-function poseProfile(size: PropSize, r: number, h: number, walkSpeed: number, rollable: boolean, o: PropSpec["roll"] = {}): PoseProfile {
+function poseProfile(size: PropSize, r: number, h: number, box: PropCollision["box"], walkSpeed: number, rollable: boolean, o: PropSpec["roll"] = {}): PoseProfile {
   const uprightHalf = (h + PROP_RULES.eyeAboveTop + PROP_RULES.headroomAboveEye) / 2;
   const lyingOffY = r - uprightHalf;
   const R = Math.hypot(r, h / 2);
   const iEdge = (3 * r * r + h * h) / 12 + R * R;
   return {
     radius: r,
+    box,
     length: h,
     uprightHalf,
     lyingOffY,

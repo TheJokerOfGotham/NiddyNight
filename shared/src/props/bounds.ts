@@ -1,4 +1,4 @@
-import { cylinderPoints, eulerToQuat, prismPoints, quantize } from "../map/geometry.js";
+import { cylinderPoints, eulerToQuat, prismPoints, quantize, rampPoints } from "../map/geometry.js";
 import type { MapShape } from "../map/types.js";
 
 type Quat = { x: number; y: number; z: number; w: number };
@@ -21,6 +21,8 @@ export function shapeVertices(shape: MapShape): Array<[number, number, number]> 
   } else if (shape.kind === "cylinder") {
     local = cylinderPoints(shape);
     // Cap centres are on the hull already; nothing else to add.
+  } else if (shape.kind === "ramp") {
+    local = rampPoints(shape);
   } else {
     local = prismPoints(shape);
   }
@@ -43,7 +45,24 @@ export function scaleShape(shape: MapShape, s: number): MapShape {
       return { ...shape, pos, radius: shape.radius * s, height: shape.height * s, ...(shape.radiusTop !== undefined ? { radiusTop: shape.radiusTop * s } : {}) };
     case "prism":
       return { ...shape, pos, width: shape.width * s, height: shape.height * s, depth: shape.depth * s };
+    case "ramp":
+      return { ...shape, pos, length: shape.length * s, width: shape.width * s, heightLow: shape.heightLow * s, heightHigh: shape.heightHigh * s };
   }
+}
+
+/**
+ * Half extents of a set of shapes along the local X and Z axes about the origin (the box a
+ * prop's collision uses when it is not round): the largest |x| and |z| of any vertex.
+ */
+export function boxExtents(shapes: readonly MapShape[]): { hx: number; hz: number } {
+  let hx = 0, hz = 0;
+  for (const sh of shapes) {
+    for (const [x, , z] of shapeVertices(sh)) {
+      hx = Math.max(hx, Math.abs(x));
+      hz = Math.max(hz, Math.abs(z));
+    }
+  }
+  return { hx, hz };
 }
 
 /**

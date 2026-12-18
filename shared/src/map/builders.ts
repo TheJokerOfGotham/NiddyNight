@@ -81,16 +81,17 @@ export function wall(
 }
 
 /**
- * Straight staircase made of solid blocks (each block runs from the floor to
- * its step height and extends to the top end), which Rapier's autostep climbs
- * reliably. `from`/`to` are positions along `axis` of the bottom and top ends;
- * `across` is the [min, max] extent on the other horizontal axis.
+ * Straight staircase. The steps are only drawn (collide: false); players walk on one invisible
+ * ramp through the middle of the treads (plus a flat block for the last half tread), so climbing
+ * is smooth instead of a series of autosteps. The ramp is within half a rise (~0.12 m) of every
+ * tread. `from`/`to` are positions along `axis` of the bottom and top ends; `across` is the
+ * [min, max] extent on the other horizontal axis.
  */
 export function stairs(
   axis: "x" | "z", from: number, to: number, across: [number, number], baseY: number, topY: number,
   steps: number, color: number,
-): BoxShape[] {
-  const out: BoxShape[] = [];
+): MapShape[] {
+  const out: MapShape[] = [];
   const rise = (topY - baseY) / steps;
   const dir = Math.sign(to - from);
   const tread = Math.abs(to - from) / steps;
@@ -99,9 +100,31 @@ export function stairs(
     const u0 = Math.min(s, to), u1 = Math.max(s, to);
     const y1 = baseY + rise * i;
     out.push(axis === "x"
-      ? block(u0, baseY, across[0], u1, y1, across[1], color)
-      : block(across[0], baseY, u0, across[1], y1, u1, color));
+      ? block(u0, baseY, across[0], u1, y1, across[1], color, { collide: false })
+      : block(across[0], baseY, u0, across[1], y1, u1, color, { collide: false }));
   }
+  // The ramp runs along the line through the tread midpoints, from the first riser to the middle of the top tread.
+  const runEnd = to - dir * tread / 2;
+  const mid = (from + runEnd) / 2;
+  const acrossMid = (across[0] + across[1]) / 2;
+  // Local +x of a ramp is its uphill direction: yaw 0 = +x, PI = -x, -PI/2 = +z, PI/2 = -z.
+  const yaw = axis === "x" ? (dir > 0 ? 0 : Math.PI) : (dir > 0 ? -Math.PI / 2 : Math.PI / 2);
+  out.push({
+    kind: "ramp",
+    pos: axis === "x" ? [mid, baseY, acrossMid] : [acrossMid, baseY, mid],
+    rot: [0, yaw, 0],
+    length: Math.abs(runEnd - from),
+    width: across[1] - across[0],
+    heightLow: rise / 2,
+    heightHigh: topY - baseY,
+    color,
+    visible: false,
+  });
+  // Last half tread: flat, at the top level.
+  const t0 = Math.min(runEnd, to), t1 = Math.max(runEnd, to);
+  out.push(axis === "x"
+    ? block(t0, baseY, across[0], t1, topY, across[1], color, { visible: false })
+    : block(across[0], baseY, t0, across[1], topY, t1, color, { visible: false }));
   return out;
 }
 

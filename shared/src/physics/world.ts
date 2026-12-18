@@ -1,6 +1,6 @@
 import RAPIER from "@dimforge/rapier3d-compat";
 import { PLAYER_SHAPE } from "../constants/movement.js";
-import { cylinderPoints, eulerToQuat, prismPoints } from "../map/geometry.js";
+import { cylinderPoints, eulerToQuat, prismPoints, rampPoints } from "../map/geometry.js";
 import type { MapDefinition, MapShape } from "../map/types.js";
 
 export type Rapier = typeof RAPIER;
@@ -44,6 +44,9 @@ export function colliderDescForShape(shape: MapShape): RAPIER.ColliderDesc | nul
       break;
     case "prism":
       desc = RAPIER.ColliderDesc.convexHull(new Float32Array(prismPoints(shape)));
+      break;
+    case "ramp":
+      desc = RAPIER.ColliderDesc.convexHull(new Float32Array(rampPoints(shape)));
       break;
   }
   if (!desc) return null;
@@ -105,18 +108,18 @@ export function removePlayerCollider(phys: PhysicsWorld, collider: RAPIER.Collid
  * Client and server must produce the same value; tests compare the browser's
  * fingerprint with Node's to catch engine-specific float differences.
  */
-export function collisionFingerprint(map: MapDefinition, propCollision: (type: string) => { radius: number; height: number }): string {
+export function collisionFingerprint(map: MapDefinition, propCollision: (type: string) => { radius: number; height: number; box?: { hx: number; hz: number } | null }): string {
   const values: number[] = [];
   for (const s of map.shapes) {
     if (s.collide === false) continue;
     const q = eulerToQuat(s.rot);
     values.push(s.pos[0], s.pos[1], s.pos[2], q.x, q.y, q.z, q.w);
     if (s.kind === "box") values.push(...s.size);
-    else values.push(...(s.kind === "cylinder" ? cylinderPoints(s) : prismPoints(s)));
+    else values.push(...(s.kind === "cylinder" ? cylinderPoints(s) : s.kind === "ramp" ? rampPoints(s) : prismPoints(s)));
   }
   for (const p of map.props) {
     const c = propCollision(p.type);
-    values.push(p.id, p.pos[0], p.pos[1], p.pos[2], p.yaw, c.radius, c.height);
+    values.push(p.id, p.pos[0], p.pos[1], p.pos[2], p.yaw, c.radius, c.height, c.box?.hx ?? 0, c.box?.hz ?? 0);
   }
   const bytes = new Uint8Array(new Float64Array(values).buffer);
   let h = 0x811c9dc5;

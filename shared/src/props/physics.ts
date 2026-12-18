@@ -6,7 +6,7 @@ import type { PhysicsWorld } from "../physics/world.js";
 import { resetColliderPose } from "../physics/movement.js";
 import { propType } from "./catalog.js";
 import type { PropInstance, PropPose, PropType } from "./types.js";
-import { quantize } from "../map/geometry.js";
+import { quantize, yawToQuat } from "../map/geometry.js";
 
 /**
  * Prop physics shared by the server (authoritative) and the client (prediction
@@ -22,8 +22,15 @@ export interface FormSpec {
   prop: number;
   type: PropType | null;
   params: MoveParams;
-  /** Collider: capsule for humans, upright cylinder for props. */
-  shape: { kind: "capsule"; radius: number; halfHeight: number } | { kind: "cylinder"; radius: number; halfHeight: number };
+  /**
+   * Collider: capsule for humans, upright cylinder for round props, and for the rest a box
+   * (`hx`, `hz`: half extents on the body's own axes, turned with its heading). `radius` is always
+   * the circle enclosing the body (the box's corners too): spacing, cameras and rays use it.
+   */
+  shape:
+    | { kind: "capsule"; radius: number; halfHeight: number }
+    | { kind: "cylinder"; radius: number; halfHeight: number }
+    | { kind: "box"; radius: number; halfHeight: number; hx: number; hz: number };
   /** Collider centre -> camera. */
   centerToEye: number;
   /** Collider centre -> point where the form touches the ground (character-controller skin included). */
@@ -63,7 +70,9 @@ export function formSpec(props: readonly PropInstance[], prop: number): FormSpec
     prop,
     type,
     params: type.movement,
-    shape: { kind: "cylinder", radius, halfHeight },
+    shape: type.collision.box
+      ? { kind: "box", radius, halfHeight, hx: type.collision.box.hx, hz: type.collision.box.hz }
+      : { kind: "cylinder", radius, halfHeight },
     centerToEye: centerToBase + height + PROP_RULES.eyeAboveTop,
     centerToBase,
     cameraDistance: PROP_RULES.cameraBase + PROP_RULES.cameraPerRadius * radius + PROP_RULES.cameraPerHeight * height,
@@ -98,17 +107,21 @@ export function formFor(props: readonly PropInstance[], prop: number, role: Role
 }
 
 function shapeOf(spec: FormSpec, shrink = 0): RAPIER.Shape {
-  const { radius, halfHeight } = spec.shape;
-  return spec.shape.kind === "capsule"
-    ? new RAPIER.Capsule(halfHeight - shrink, radius - shrink)
-    : new RAPIER.Cylinder(halfHeight - shrink, radius - shrink);
+  const sh = spec.shape;
+  if (sh.kind === "box") return new RAPIER.Cuboid(sh.hx - shrink, sh.halfHeight - shrink, sh.hz - shrink);
+  return sh.kind === "capsule"
+    ? new RAPIER.Capsule(sh.halfHeight - shrink, sh.radius - shrink)
+    : new RAPIER.Cylinder(sh.halfHeight - shrink, sh.radius - shrink);
 }
 
 /** Player collider for a form. Sensor: other players' movement ignores it (see createPlayerCollider). */
 export function createFormCollider(phys: PhysicsWorld, spec: FormSpec, x: number, y: number, z: number): RAPIER.Collider {
-  const desc = spec.shape.kind === "capsule"
-    ? RAPIER.ColliderDesc.capsule(spec.shape.halfHeight, spec.shape.radius)
-    : RAPIER.ColliderDesc.cylinder(spec.shape.halfHeight, spec.shape.radius);
+  const sh = spec.shape;
+  const desc = sh.kind === "box"
+    ? RAPIER.ColliderDesc.cuboid(sh.hx, sh.halfHeight, sh.hz)
+    : sh.kind === "capsule"
+      ? RAPIER.ColliderDesc.capsule(sh.halfHeight, sh.radius)
+      : RAPIER.ColliderDesc.cylinder(sh.halfHeight, sh.radius);
   return phys.world.createCollider(desc.setTranslation(x, y, z).setSensor(true));
 }
 
@@ -116,6 +129,9 @@ export function createFormCollider(phys: PhysicsWorld, spec: FormSpec, x: number
 export function setColliderForm(collider: RAPIER.Collider, spec: FormSpec): void {
   collider.setShape(shapeOf(spec));
   resetColliderPose(collider);
+  // A box form leaves its heading's rotation on the collider. Even a round shape gives slightly
+  // different float results when turned, and the turn differs between server and client histories.
+  collider.setRotation(IDENTITY);
 }
 
 /** Body pose fields the helpers below read (MoveState has them; a plain position means upright). */
@@ -178,6 +194,8 @@ export function bodyBounds(form: FormSpec, s: PoseLike): { radius: number; heigh
 export class PropColliders {
   private readonly colliders: RAPIER.Collider[] = [];
   private readonly byHandle = new Map<number, number>();
+  /** The yaw each box collider currently has (cylinders ignore yaw). */
+  private readonly yaws: number[] = [];
   private dirty = false;
 
   constructor(
@@ -185,10 +203,12 @@ export class PropColliders {
     readonly instances: readonly PropInstance[],
   ) {
     for (const inst of instances) {
-      const { radius, height } = propType(inst.type).collision;
-      const c = phys.world.createCollider(
-        RAPIER.ColliderDesc.cylinder(height / 2, radius).setTranslation(inst.pos[0], inst.pos[1] + height / 2, inst.pos[2]),
-      );
+      const { radius, height, box } = propType(inst.type).collision;
+      const desc = box
+        ? RAPIER.ColliderDesc.cuboid(box.hx, height / 2, box.hz).setRotation(yawToQuat(inst.yaw))
+        : RAPIER.ColliderDesc.cylinder(height / 2, radius);
+      const c = phys.world.createCollider(desc.setTranslation(inst.pos[0], inst.pos[1] + height / 2, inst.pos[2]));
+      this.yaws[inst.id] = inst.yaw;
       this.colliders[inst.id] = c;
       this.byHandle.set(c.handle, inst.id);
     }
@@ -215,10 +235,15 @@ export class PropColliders {
   setRest(id: number, pose: PropPose): void {
     const c = this.colliders[id];
     if (!c) return;
-    const h = propType(this.instances[id]!.type).collision.height;
+    const { height: h, box } = propType(this.instances[id]!.type).collision;
     const t = c.translation();
-    if (t.x === pose.x && t.y === pose.y + h / 2 && t.z === pose.z) return;
+    const turned = box !== null && this.yaws[id] !== pose.yaw;
+    if (t.x === pose.x && t.y === pose.y + h / 2 && t.z === pose.z && !turned) return;
     c.setTranslation({ x: pose.x, y: pose.y + h / 2, z: pose.z });
+    if (turned) {
+      c.setRotation(yawToQuat(pose.yaw));
+      this.yaws[id] = pose.yaw;
+    }
     this.dirty = true;
   }
 }

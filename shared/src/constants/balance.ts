@@ -203,8 +203,11 @@ export const BALANCE = {
   capture: {
     /** Hunter's reach from eye to the downed prop (m). */
     range: 2.2,
-    /** Channel time to pick a downed survivor up (2 s). */
-    channelTicks: 2 * 60,
+    /**
+     * Picking a downed survivor up: a single E press (a one-tick channel, so range and
+     * line of sight are still checked as for any channel).
+     */
+    channelTicks: 1,
     /** The second capture of the same survivor is permanent. */
     maxCaptures: 2,
     /** Left in a prison this long without rescue, a capture becomes permanent (90 s). */

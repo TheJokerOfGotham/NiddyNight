@@ -1873,7 +1873,7 @@ export class GameSession {
       : role === "hunter" && me.carrying && me.action === "" ? `Carrying a survivor  ·  hold ${this.k("interact")} at a prison lock to lock them in`
       : interact ? interact
       : local.form.type ? `You are a ${local.form.type.name.toLowerCase()}  ·  ${this.k("revert")} to return to normal${role === "survivor" && room.phase === "active" ? "  ·  machines can only be repaired in normal form" : ""}`
-      : role === "hunter" && room.phase === "active" ? `${this.k("primary")} to swing  ·  hold ${this.k("interact")} next to a downed survivor to pick them up`
+      : role === "hunter" && room.phase === "active" ? `${this.k("primary")} to swing  ·  ${this.k("interact")} next to a downed survivor to pick them up`
       : role === "survivor" && room.phase === "active" ? `Hold ${this.k("interact")} at a machine or a prison lock`
       : "";
     if (prompt !== this.lastPrompt) {

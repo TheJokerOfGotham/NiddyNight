@@ -322,15 +322,14 @@ export const TUTORIALS: Record<TutorialRole, { title: string; blurb: string; sli
       },
       {
         image: "h-capture.webp",
-        alt: "The hunter holding E over a downed survivor, with the progress bar half full.",
+        alt: "The hunter over a downed survivor.",
         heading: "Pick up and lock up",
         lines: [
-          "When a survivor goes down, stand next to them and hold {interact} for 2 s to pick them up.",
+          "When a survivor goes down, stand next to them and press {interact} to pick them up.",
           "Carry them to any prison with room and hold {interact} at its lock for 1 s. A second capture eliminates them.",
           `Be quick: a downed survivor gets up after ${secs(BALANCE.downed.recoverTicks)} s, and a carried one breaks free after ${secs(BALANCE.carry.maxTicks)} s.`,
         ],
         marks: [
-          { kind: "box", x: 368, y: 308, w: 224, h: 20, label: "Picking up", side: "below" },
           { kind: "box", x: 412, y: 156, w: 138, h: 206, label: "Downed survivor", side: "right" },
         ],
       },

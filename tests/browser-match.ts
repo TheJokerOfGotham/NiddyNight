@@ -412,18 +412,15 @@ const hdown = await snap(hunter.page);
 const hcopies = (await hunter.page.evaluate(() => (window as any).__niddy.props().copies)) as Array<{ key: string; type: string }>;
 check("the hunter sees no drum copy any more (the survivor is down in human form)", !hcopies.some((c) => c.type === "drum") && hdown.crosshair.state === "none");
 
-// ---------------- capture: the hunter holds E next to the downed survivor ----------------
+// ---------------- capture: the hunter presses E next to the downed survivor ----------------
 const dpos = (await snap(victim.page)).local!;
 await teleport(hunter.page, dpos.x, 0, dpos.z + 1.4);
 await sleep(700);
 await lookAt(hunter.page, { x: dpos.x, y: 0.4, z: dpos.z });
-await hunter.page.keyboard.down("KeyE");
-await sleep(900);
-const capText = await text(hunter.page, "#action-text");
-await hunter.page.screenshot({ path: `${OUT}/10-hunter-capturing.png` });
-const carried = await waitFor(async () => (await snap(victim.page)).me!.status === "carried", (T.captureTicks / 60) * 1000 + 3000);
-await hunter.page.keyboard.up("KeyE");
-check("the hunter's pick-up bar fills while holding E", /Picking up/.test(capText), capText);
+await hunter.page.keyboard.press("KeyE");
+const carried = await waitFor(async () => (await snap(victim.page)).me!.status === "carried", 2000);
+await hunter.page.screenshot({ path: `${OUT}/10-hunter-picked-up.png` });
+check("a single E press picks the downed survivor up", carried);
 await sleep(400);
 const carryBanner = await text(victim.page, "#match-banner");
 check("picked up: the survivor is carried on the hunter's shoulder", carried && /carrying you/i.test(carryBanner), carryBanner);

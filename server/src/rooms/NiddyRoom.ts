@@ -487,6 +487,8 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
       rt.pressedInteract = false;
       const p = this.players.get(id);
       if (!p || !p.alive || !p.connected || p.status === "captured" || p.status === "downed" || p.action !== "" || this.match.phase === "ended") continue;
+      // A press that just picked someone up (instant, so no channel is left showing) does nothing else.
+      if (this.roundSys.pickedUpAt(id, tick)) continue;
       // The tractor first: E gets off it, or (in reach, ride still available) on it.
       if (p.driving) {
         this.roundSys.consume(id);

@@ -71,6 +71,7 @@ export interface RoundEventMessage {
     // Carrying and gates
     | "picked_up" // to everyone: the hunter picked up `who` (downed) and is carrying them
     | "wriggled_free" // to everyone: `who` struggled free after being carried too long
+    | "put_down" // to everyone: the hunter put `who` down (still downed; their get-up time restarts)
     | "gates_powered" // to everyone: enough machines are repaired; the gate switches are live
     | "voice_mode" // to everyone: `who` switched Global Voice `global` on / off
     | "room_setting" // testing branch, to everyone: `who` switched `setting` to `on`

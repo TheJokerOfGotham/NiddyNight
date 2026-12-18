@@ -29,7 +29,7 @@ Read the one section you need. Behaviour is described at length in the linked RE
 
 - **Code:** `server/src/systems/RoundSystem.ts`; sites in `shared/src/map/farm/objectives.ts`; client `client/src/world/RoundView.ts`
 - **State:** machine and gate progress, channels, skill checks, carrying, prisons.
-- **Edge cases:** interrupted machine/gate work is kept, imprison/rescue restart (a pick-up is a single press); skill
+- **Edge cases:** interrupted machine/gate work is kept, imprison/rescue restart (a pick-up is a single press; another press away from a prison puts the survivor down, still downed, with their get-up time restarted); skill
   checks are judged by input sequence number, not arrival time; a second capture eliminates;
   disconnects while working, carrying or captured.
 - **Constraints:** E is shared by several systems; priority is decided in `NiddyRoom.simulate`.

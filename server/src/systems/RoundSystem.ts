@@ -154,6 +154,8 @@ export class RoundSystem {
   private readonly captives = new Map<string, Captive>();
   /** Players whose channel was interrupted: they must let go of E before starting another. */
   private readonly needsRelease = new Set<string>();
+  /** Hunter id -> the tick their E press picked someone up or put them down (that press does nothing else). */
+  private readonly grabbedAt = new Map<string, number>();
   private checkIds = 0;
   /** Randomness for skill-check timing and windows (replaceable in tests). */
   random: () => number = Math.random;
@@ -220,11 +222,12 @@ export class RoundSystem {
     this.downedAt.clear();
     this.captives.clear();
     this.needsRelease.clear();
+    this.grabbedAt.clear();
   }
 
-  /** The hunter picked someone up on this tick (their E press is used up: no door or switch too). */
-  pickedUpAt(hunter: string, tick: number): boolean {
-    return this.carrying.get(hunter)?.since === tick;
+  /** The hunter picked someone up or put them down on this tick (their E press is used up: no door or switch too). */
+  grabbedOn(hunter: string, tick: number): boolean {
+    return this.grabbedAt.get(hunter) === tick;
   }
 
   /** The tick a survivor went down (0 if not down). Sent to them and their team only. */
@@ -266,6 +269,7 @@ export class RoundSystem {
     this.escapeHold.delete(id);
     this.downedAt.delete(id);
     this.needsRelease.delete(id);
+    this.grabbedAt.delete(id);
   }
 
   /** A captive leaves the game for good (left the room): frees their slot. */
@@ -314,6 +318,14 @@ export class RoundSystem {
       let ch = this.channels.get(id);
       // During a skill check E needn't be held: the check is resolved by a fresh press (or runs out).
       const inCheck = !!ch?.check;
+      // Carrying, a fresh E press away from any prison lock puts the survivor down (still downed).
+      if (canAct && p.role === "hunter" && !ch && inp.pressedSeq !== null && this.carrying.has(id) && !this.findTarget(id, p, body, players)) {
+        this.putDown(id, tick, players, fx);
+        this.needsRelease.add(id);
+        p.action = "";
+        p.actionProgress = 0;
+        continue;
+      }
       if (!canAct || (!inp.holding && !inCheck)) {
         this.cancel(id, p);
         this.needsRelease.delete(id);
@@ -410,12 +422,34 @@ export class RoundSystem {
     v.health = BALANCE.carry.freedHealth;
     if (v.lastHurtTick !== undefined) v.lastHurtTick = tick;
     v.protectedUntil = tick + BALANCE.carry.freedProtectionTicks;
-    // On the ground just behind the hunter (where they were carried), not inside them.
-    const h0 = hb?.state;
-    const at: Vec3 = h0 && hb ? [h0.x + Math.sin(h0.heading) * 1.0, h0.y + hb.form.centerToBase, h0.z + Math.cos(h0.heading) * 1.0] : [0, 0, 0];
-    fx.release(c.victim, at);
+    fx.release(c.victim, this.groundBehind(hb));
     if (event) fx.event({ kind: event, who: c.victim });
     return c.victim;
+  }
+
+  /**
+   * The hunter puts the survivor they carry down on purpose (E away from a
+   * prison): still downed, on the ground behind the hunter, and their time to
+   * get up starts again from zero.
+   */
+  private putDown(hunter: string, tick: number, players: ReadonlyMap<string, RoundPlayer>, fx: RoundEffects): void {
+    const c = this.carrying.get(hunter);
+    if (!c) return;
+    this.carrying.delete(hunter);
+    const v = players.get(c.victim);
+    if (!v || v.status !== "carried") return;
+    this.grabbedAt.set(hunter, tick);
+    v.status = "downed";
+    v.health = 0;
+    this.downedAt.set(c.victim, tick);
+    fx.release(c.victim, this.groundBehind(this.bodies.get(hunter) ?? this.bodies.get(c.victim)));
+    fx.event({ kind: "put_down", who: c.victim });
+  }
+
+  /** On the ground just behind the hunter (where a carried survivor rides), not inside them. */
+  private groundBehind(hb: Body | undefined): Vec3 {
+    const h0 = hb?.state;
+    return h0 && hb ? [h0.x + Math.sin(h0.heading) * 1.0, h0.y + hb.form.centerToBase, h0.z + Math.cos(h0.heading) * 1.0] : [0, 0, 0];
   }
 
   private checkInterval(): number {
@@ -602,6 +636,7 @@ export class RoundSystem {
     }
     p.status = "carried";
     this.carrying.set(hunter, { victim: id, since: tick });
+    this.grabbedAt.set(hunter, tick);
     fx.pickUp(id, hunter);
     fx.event({ kind: "picked_up", who: id });
   }

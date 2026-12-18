@@ -281,6 +281,58 @@ section("Downed and capture");
   check("the hunter can take them to any prison (the orchard pen here)", v.status === "captured" && w.round.prisonOf("V") === 2);
 }
 {
+  // Carrying, a fresh E press away from a prison puts the survivor down: still downed, get-up time from zero.
+  const w = world();
+  const v = w.add("V", "survivor", [-1, 0, -8]);
+  const h = w.add("H", "hunter", [-1, 0, -6.6]);
+  w.round.down("V", v, w.tick, w.fx);
+  w.run(120);
+  w.holding.add("H");
+  w.run(T.captureTicks + 1);
+  w.holding.delete("H");
+  w.run(1);
+  w.holding.add("H");
+  w.press("H", w.seq("H") + 1);
+  const tPut = w.tick;
+  w.run(1);
+  const vb = w.bodies.get("V")!.state, hb = w.bodies.get("H")!.state;
+  check("carrying, pressing E away from a prison puts the survivor down: still downed, their get-up time restarted", v.status === "downed" && v.health === 0 && w.round.carriedBy("H") === null && w.round.downedTickOf("V") === tPut && w.round.recoverTickOf("V") === tPut + T.downedRecoverTicks && w.round.grabbedOn("H", tPut) && h.action === "" && w.events.some((e) => e.kind === "put_down" && e.who === "V") && Math.hypot(vb.x - hb.x, vb.z - hb.z) < 3);
+  w.run(30);
+  check("keeping E held after putting them down doesn't pick them up again", v.status === "downed");
+  w.holding.delete("H");
+  w.run(1);
+  w.holding.add("H");
+  w.run(T.captureTicks);
+  check("the next press picks them up again", v.status === "carried" && w.round.carriedBy("H") === "V");
+  w.place("H", sites.prisons[0]!.lock.stand);
+  w.holding.delete("H");
+  w.run(1);
+  w.holding.add("H");
+  w.press("H", w.seq("H") + 1);
+  w.run(1);
+  check("at a prison lock, the press starts locking them up instead of putting them down", v.status === "carried" && h.action === "imprison");
+}
+{
+  // Put down, then left alone: they get up a full downed time after being put down.
+  const w = world();
+  const v = w.add("V", "survivor", [-1, 0, -8]);
+  w.add("H", "hunter", [-1, 0, -6.6]);
+  w.round.down("V", v, w.tick, w.fx);
+  w.holding.add("H");
+  w.run(T.captureTicks + 1);
+  w.holding.delete("H");
+  w.run(1);
+  w.holding.add("H");
+  w.press("H", w.seq("H") + 1);
+  w.run(1);
+  w.holding.delete("H");
+  w.place("H", [-1, 0, 6]);
+  w.run(T.downedRecoverTicks - 2);
+  const stillDown = v.status === "downed";
+  w.run(2);
+  check(`put down, a survivor gets up ${T.downedRecoverTicks / 60} s later, not sooner`, stillDown && v.status === "active" && v.health === BALANCE.downed.recoverHealth);
+}
+{
   // Carried too long: they struggle free beside the hunter.
   const w = world();
   const v = w.add("V", "survivor", [-1, 0, -8]);

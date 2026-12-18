@@ -75,7 +75,7 @@ Copies and decoys follow exactly the same rule, so their arrival and departure l
 | `captured`, `rescued`, `eliminated`, `escaped` (with `who`) | everyone (public outcomes; the cage and the gate are visible) |
 | `objective_done`, `escape_open`, `hunter_released`, `thunder` | everyone |
 | `downed`, `got_up` | survivors only (never the hunter or a spectator) |
-| `picked_up`, `wriggled_free`, `jump_rescue` (with `who`) | everyone |
+| `picked_up`, `put_down`, `wriggled_free`, `jump_rescue` (with `who`) | everyone |
 | `gates_powered` | everyone |
 | `machine_fail` | everyone: which machine banged, never who |
 | `skill_ok`, `skill_miss` | the survivor who did the check |

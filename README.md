@@ -120,7 +120,7 @@ Bindings are remembered on this computer (`niddynight.keys`, `niddynight.padmap`
 | 1–9 / click a name | **Out of the round (eliminated or escaped):** watch that teammate. The **spectate bar** (bottom right) lists the survivors still in play, numbered, with the watched one highlighted; it stays clickable with the mouse released (Esc) |
 | R | Return to normal form (the copy disappears, you stand where it was) |
 | E (hold) | **Survivor:** work a machine, open a powered escape gate at its switch, or rescue at a prison lock (gates and rescues also work while disguised; machines only in human form). **Hunter:** lock up the carried survivor at a prison lock |
-| E (press, hunter) | Pick up a downed survivor within reach (one press) |
+| E (press, hunter) | Pick up a downed survivor within reach (one press); while carrying, away from a prison lock, put them down again |
 | E (press, during a skill check) | Stop the needle: inside the window is a success, anywhere else a miss (the machine bangs) |
 | E (press) | Open / close a door, flip a light switch; **survivor:** rig a distraction (it goes off 3 s later). A hold-E channel nearby always wins. With none of those in reach: open / close a **small cupboard** (an original or anyone's copy), or send a **birdhouse**'s birds flying |
 | Q | **Hunter:** Prop Scan. **Survivor (disguised):** drop a decoy |
@@ -646,6 +646,10 @@ which encloses the parts at rest.
   rides on the hunter's shoulder (status `carried`): no input, no prediction, held every tick at
   `carryPose()` (shared `rules.ts`). The hunter moves at full speed and can still swing and use
   abilities. A hunter carries one survivor at a time.
+- **Putting down:** carrying, the hunter presses E away from every prison lock (near one, E locks
+  them up instead). The survivor lands about 1 m behind the hunter in human form, **still downed**,
+  and their 30 s to get up starts again from zero (event `put_down`). That press does nothing else,
+  and the next press picks them up again.
 - **Lock-up:** the carrying hunter holds E for 1 s within 2.4 m of the lock of **any of the four
   prisons** (barn cage, west pen, orchard pen, pasture pen) that has a free slot. The survivor is
   placed in it in human form and their copy is removed. The hunter's HUD guides to the nearest

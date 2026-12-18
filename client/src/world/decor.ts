@@ -212,6 +212,8 @@ function footprint(sh: MapDefinition["shapes"][number]): Rect {
     hz = rotated ? r : sh.size[2] / 2;
   } else if (sh.kind === "cylinder") {
     hx = hz = Math.max(sh.radius, sh.height / 2 * (sh.rot ? 1 : 0));
+  } else if (sh.kind === "ramp") {
+    hx = hz = Math.max(sh.length, sh.width) / 2;
   } else {
     hx = hz = Math.max(sh.width, sh.depth) / 2;
   }

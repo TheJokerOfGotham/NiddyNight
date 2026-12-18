@@ -69,7 +69,21 @@ export interface PrismShape extends ShapeBase {
   depth: number;
 }
 
-export type MapShape = BoxShape | CylinderShape | PrismShape;
+/**
+ * Straight ramp (stairs collide as one of these, so walking up is smooth). Local space: the base
+ * is the rectangle x in [-length/2, length/2], z in [-width/2, width/2] at y = 0 and the top
+ * surface rises toward +x from `heightLow` (at x = -length/2) to `heightHigh` (at +x).
+ * `pos` is the centre of the base; turn it with `rot` (yaw). Rendered and collided as the same convex hull.
+ */
+export interface RampShape extends ShapeBase {
+  kind: "ramp";
+  length: number;
+  width: number;
+  heightLow: number;
+  heightHigh: number;
+}
+
+export type MapShape = BoxShape | CylinderShape | PrismShape | RampShape;
 
 export interface MapLight {
   pos: Vec3;

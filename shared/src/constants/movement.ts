@@ -148,6 +148,8 @@ export interface TipProfile {
 export interface PoseProfile {
   /** Collision cylinder (radius, height) of the prop itself. */
   radius: number;
+  /** Upright, the body collides as this box (half extents, turned with its heading) instead of the cylinder; null: round. */
+  box: { hx: number; hz: number } | null;
   length: number;
   /** Half-height of the upright (controlled, camera-headroom) collider. */
   uprightHalf: number;

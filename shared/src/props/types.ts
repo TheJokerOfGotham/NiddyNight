@@ -32,12 +32,14 @@ export interface PropType {
   material: { shading: "flat-vertex-color"; castShadow: boolean; receiveShadow: boolean };
   size: PropSize;
   /**
-   * Collision: an upright cylinder around the base centre. Derived from the
-   * shapes, so the visible prop always fits inside it. Upright cylinders are
-   * yaw-invariant: a controlled prop can turn freely without its collision
-   * ever rotating into a wall.
+   * Collision, derived from the shapes so the visible prop always fits inside:
+   * an upright cylinder (`radius`, `height`) around the base centre, which always
+   * encloses the prop and is what spacing, placement, cameras and rays use; and,
+   * unless the prop is round, a box (`box`, half extents on the prop's own X and Z)
+   * that is what actually collides, turned with the prop's yaw. Round props
+   * (`box` null) collide as the cylinder.
    */
-  collision: { radius: number; height: number };
+  collision: PropCollision;
   /** Movement while a player controls it (by size class unless overridden). */
   movement: MoveParams;
   /** Rotation constraints: props stay upright and only turn about Y, at `movement.turnRate`. */
@@ -52,6 +54,14 @@ export interface PropType {
   parts: readonly PropPart[];
   /** What the prop is made of and how it behaves beyond moving (sound, ambient motion, effects, interaction). */
   behaviour: PropBehaviour;
+}
+
+/** A prop type's collision volume (see PropType.collision). */
+export interface PropCollision {
+  radius: number;
+  height: number;
+  /** Half extents of the collision box (prop-local X, Z); null: the prop is round and collides as the cylinder. */
+  box: { hx: number; hz: number } | null;
 }
 
 /** Impact / movement sound family. */

@@ -1,6 +1,7 @@
 import type RAPIER from "@dimforge/rapier3d-compat";
 import { HUMAN_MOVE, MOVEMENT, PLAYER_SHAPE, STAMINA, type MoveParams, type PoseProfile, type TipProfile, type VehicleParams } from "../constants/movement.js";
 import { POSE, ROLLING, TIPPING } from "../constants/props.js";
+import { yawToQuat } from "../map/geometry.js";
 import { normalizeAngle } from "../protocols/messages.js";
 import { Button, type MoveInput, type MoveState } from "../types/player.js";
 import type { PhysicsWorld } from "./world.js";
@@ -85,12 +86,19 @@ export function stepMovement(
   }
 
   // --- Body heading: instant for humans, rate-limited turn toward the view while moving for props. ---
+  const heading0 = state.heading;
   if (params.turnRate === Infinity) {
     state.heading = input.yaw;
   } else if (wishing) {
     const diff = normalizeAngle(input.yaw - state.heading);
     const maxTurn = params.turnRate * dt;
     state.heading = normalizeAngle(state.heading + (Math.abs(diff) <= maxTurn ? diff : Math.sign(diff) * maxTurn));
+  }
+
+  // A box-shaped prop body turns with its heading, but never into a wall or another prop: then it keeps its heading.
+  if (pose?.box) {
+    if (state.heading !== heading0 && !fits(phys, shapes(phys, pose).uprightProbe, state.x, state.y, state.z, yawToQuat(state.heading), ignore)) state.heading = heading0;
+    collider.setRotation(yawToQuat(state.heading));
   }
 
   const sprinting = wishing && (b & Button.Sprint) !== 0 && canSprint(state, params);
@@ -348,11 +356,11 @@ function shapes(phys: PhysicsWorld, p: PoseProfile): PoseShapes {
   if (!s) {
     const R = phys.rapier;
     s = {
-      upright: new R.Cylinder(p.uprightHalf, p.radius),
+      upright: p.box ? new R.Cuboid(p.box.hx, p.uprightHalf, p.box.hz) : new R.Cylinder(p.uprightHalf, p.radius),
       lying: new R.Cylinder(p.length / 2, p.radius),
       // Fit tests use slightly smaller shapes, so resting contact doesn't count as blocked.
       lyingProbe: new R.Cylinder(p.length / 2 - 0.01, p.radius - 0.01),
-      uprightProbe: new R.Cylinder(p.uprightHalf - 0.01, p.radius - 0.01),
+      uprightProbe: p.box ? new R.Cuboid(p.box.hx - 0.01, p.uprightHalf - 0.01, p.box.hz - 0.01) : new R.Cylinder(p.uprightHalf - 0.01, p.radius - 0.01),
     };
     shapesByProfile.set(p, s);
   }
@@ -526,6 +534,7 @@ function stepDown(phys: PhysicsWorld, collider: RAPIER.Collider, state: MoveStat
 
   if (state.pose === POSE.falling || state.pose === POSE.rising) {
     setUpright(collider, p);
+    if (p.box) collider.setRotation(yawToQuat(state.heading));
     const sp = Math.hypot(state.vx, state.vz);
     const rolls = state.pose === POSE.falling && p.rollable && sp >= ROLLING.minRollSpeed;
     if (rolls) {
@@ -752,7 +761,7 @@ function standUp(phys: PhysicsWorld, collider: RAPIER.Collider, state: MoveState
   for (const f of STAND_SHIFTS) {
     const k = (p.length / 2) * f;
     const x = state.x + dx * k, z = state.z + dz * k;
-    if (!fits(phys, probe, x, state.y + 0.01, z, IDENTITY_ROT as typeof scratchRot, ignore)) continue;
+    if (!fits(phys, probe, x, state.y + 0.01, z, p.box ? yawToQuat(state.heading) : (IDENTITY_ROT as typeof scratchRot), ignore)) continue;
     state.x = x;
     state.z = z;
     state.pose = POSE.rising;
@@ -761,6 +770,7 @@ function standUp(phys: PhysicsWorld, collider: RAPIER.Collider, state: MoveState
     state.tiltZ = -(ROLLING.lieRampFrom - 0.01) * dx;
     state.tiltVX = state.tiltVZ = 0;
     setUpright(collider, p);
+    if (p.box) collider.setRotation(yawToQuat(state.heading));
     collider.setTranslation({ x: state.x, y: state.y, z: state.z });
     return true;
   }

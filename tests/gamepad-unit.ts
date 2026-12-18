@@ -1,8 +1,10 @@
 /**
  * Controller layouts, offline: pads the browser doesn't map are translated to
  * the standard (Xbox-order) layout before the game reads them.
+ * Also the analog tractor controls.
  *   npm run test:gamepad
  */
+import { padDrive } from "../client/src/player/padDrive.js";
 import { SELECTABLE_LAYOUTS, padUsbId, resolveLayout, translatePad, type PadLike } from "../client/src/player/padLayouts.js";
 
 let failures = 0;
@@ -43,6 +45,15 @@ check("an unmapped Xbox pad on Linux is read with the Xbox raw layout", resolveL
 check("an unrecognised pad is flagged (read as standard)", resolveLayout(pad("Odd pad", "", 20)).kind === "unknown");
 check("the player's chosen layout wins over detection", resolveLayout(raw([]), "dinput-ps").kind === "dinput-ps" && resolveLayout(xbox, "hid-gamepad").source === "chosen");
 check("every selectable layout translates without errors", SELECTABLE_LAYOUTS.every((k) => translatePad(raw([0, 5, 9]), k).pressed.length === 17));
+
+// Driving the tractor: analog pedals and steering.
+const d = (gas: number, brake: number, x: number, y = 0) => { const r = padDrive(gas, brake, x, y); return r && `${r.throttle},${r.steer}`; };
+check("driving: nothing touched (or only drift) leaves the keyboard in charge", d(0, 0, 0) === null && d(0.05, 0.05, 0.1, -0.3) === null);
+check("driving: full gas, full brake, full left and right", d(1, 0, 0) === "100,0" && d(0, 1, 0) === "-100,0" && d(0, 0, -1) === "0,100" && d(0, 0, 1) === "0,-100");
+const part = padDrive(0.5, 0, -0.5, 0)!;
+check("driving: half pressed is partial, with finer steering near the middle", part.throttle > 30 && part.throttle < 60 && part.steer > 10 && part.steer < 42, `${part.throttle},${part.steer}`);
+check("driving: the stick alone drives too; steering with a little tilt adds no throttle", d(0, 0, 0, -1) === "100,0" && d(0, 0, 0, 1) === "-100,0" && d(0, 0, -1, -0.4) === "0,100");
+check("driving: with a pedal down the stick only steers", d(0, 1, 0, -1) === "-100,0");
 
 if (failures) {
   console.log(`\n${failures} gamepad check(s) FAILED.`);

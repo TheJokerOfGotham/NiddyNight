@@ -78,6 +78,8 @@ Read the one section you need. Behaviour is described at length in the linked RE
 
 - **Code:** `server/src/systems/TractorSystem.ts`, `shared/src/physics/tractor.ts`, `stepVehicle` in
   `shared/src/physics/movement.ts`, client `client/src/world/TractorView.ts`
+- **Input:** direction buttons, or `MoveInput.drive` (analog throttle and steering, from
+  `client/src/player/padDrive.ts`); `stepVehicle` reads either.
 - **State:** one tractor per room: parked pose, driver, fuel; `tractorUsed` per survivor per round.
 - **Constraints:** while driven, the driver's body *is* the tractor (`TRACTOR_FORM`, `driving`
   flag); while parked it is a solid `TractorCollider` on both sides. Every way a ride can end has

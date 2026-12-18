@@ -17,7 +17,7 @@ There are no accounts or authentication. Knowing the code is what grants entry.
 
 | Message | Payload | Accepted when | Validation |
 |---|---|---|---|
-| `input` | batched input frames, optional transform target | always; buttons filtered by `allowedButtons` | `parseInputMessage`; repeated malformed input disconnects |
+| `input` | batched input frames, optional transform target, or analog throttle and steering while driving | always; buttons filtered by `allowedButtons` | `parseInputMessage`; repeated malformed input disconnects |
 | `ready` | boolean | lobby, countdown | needs a role pick |
 | `pick_role` | `"survivor"` \| `"hunter"` | lobby rules in `MatchSystem.pickRole` | `isRolePick`; hunter slot is exclusive |
 | `lineup` | boolean | lobby, countdown | leaving the lineup needs a role pick |

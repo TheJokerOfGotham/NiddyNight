@@ -133,8 +133,8 @@ Bindings are remembered on this computer (`niddynight.keys`, `niddynight.padmap`
 
 Any controller the browser exposes through the Gamepad API (standard mapping; Xbox names,
 PlayStation in brackets). It feeds the same button bitmask as the keyboard
-(`client/src/player/GamepadInput.ts`), so nothing changes on the server. No pointer lock is
-needed: once you play on the controller, the menu opens only with Start.
+(`client/src/player/GamepadInput.ts`); only driving the tractor is analog, sent as two extra
+numbers in the input frame. No pointer lock is needed: once you play on the controller, the menu opens only with Start.
 
 **Controllers the browser doesn't map** (many budget / Android-style pads such as the EvoFox One S,
 BETOP or ShanWan come through raw, so B reads as A, RB as RT and RT as Start) are translated to
@@ -155,6 +155,7 @@ pad is still read wrong, pick its layout under **Controller layout** in the cont
 | LB (L1) · RB (R1) | Hunter: Prop Scan · Ground Slam · Survivor (disguised): decoy · burst |
 | D-pad ↑ · ↓ | Mute your mic · Global Voice on/off |
 | D-pad ← · → | Lineup: Survivor · Hunter · spectating: switch who you watch (also LB / RB) |
+| On the tractor | RT (R2) drive · LT (L2) brake / reverse · left stick steer, all analog (the triggers follow the RT / LT bindings above; the stick pushed up or down drives too) · X (□) get off |
 | Start | Menu: D-pad / left stick move between controls (← / → also move sliders and lists), A chooses, B goes back, LB / RB switch tabs |
 
 In the lineup **A** goes to the farm. The How to Play slides take ← / → and B. The whole game,
@@ -676,12 +677,16 @@ which encloses the parts at rest.
   like (same 20 s of fuel per ride). Warm-up rides don't count toward the round's one ride, and
   the match start puts it back in the barn.
 - **Driving:** car controls, independent of the camera: **W** throttle, **S** brakes and then
-  reverses (up to 4.5 m/s), **A/D** steer the front wheels (left stick on a controller). Top speed
+  reverses (up to 4.5 m/s), **A/D** steer the front wheels. On a controller: **RT** drive, **LT**
+  brake / reverse, left stick steer, all analog (half a trigger is half the speed). Top speed
   is **11.5 m/s**, far above the hunter's sprint (6.4 m/s); about 1 s gets it to ~5 m/s. Steering
   is a bicycle model (turn radius = 2.4 m wheelbase / tan(steer)): it turns only while rolling,
   along smooth arcs, with less steering lock at speed; the wheels turn in and straighten at a
   limited rate, and reversing swings the nose the other way. Let go and it coasts to a stop.
   The third-person camera swings back behind the tractor whenever you stop turning the view.
+- **Walls and clutter:** it rolls over things up to 0.45 m high. Meeting a wall at an angle, the
+  nose swings along it and it keeps its speed along the wall; met square, it stops until you
+  reverse or steer away. A hard knock vibrates the controller.
 - **One hunter hit knocks the driver off** for **45 damage**, thrown clear. A hit that takes them
   to zero downs them as usual. The engine is loud, heard across much of the farm.
 - While driving: no disguising, no abilities, no channels (repairs, gates, rescues). The driver
@@ -1148,7 +1153,7 @@ needs real rendering or input.
 | Command | Needs | Layer | What it checks |
 |---|---|---|---|
 | `npm test` | nothing | unit | Runs the offline suites below (including `test:clock`, `test:prop-physics`, `test:prop-variety`, `test:social`, `test:gamepad` and `test:tractor`) |
-| `npm run test:tractor` | nothing | unit | Tractor driving in the shared step (no turning on the spot, top speed above the hunter's sprint and capped, gradual acceleration, smooth steering arcs, S brakes then reverses, reverse steering, coasting, no jump or tilt), the C roll toggle (press tips, hold doesn't re-toggle, press again stands up), and the server ride rules on the real farm (refusals, mount, fuel, once per round, parked where left, a teammate takes over, one hit = 45 damage and off, drop-out, reset, solid when parked) |
+| `npm run test:tractor` | nothing | unit | Tractor driving in the shared step (no turning on the spot, top speed above the hunter's sprint and capped, gradual acceleration, smooth steering arcs, S brakes then reverses, reverse steering, coasting, no jump or tilt, analog throttle and steering), walls and clutter (scraping along a wall, stopping square on, getting off it, rolling over low things, out of the barn without jamming), analog input validation, the C roll toggle (press tips, hold doesn't re-toggle, press again stands up), and the server ride rules on the real farm (refusals, mount, fuel, once per round, parked where left, a teammate takes over, one hit = 45 damage and off, drop-out, reset, solid when parked) |
 | `npm run test:social` | nothing | unit | Voice permission matrix (lobby / round / Global Voice, spectators), signal validation (sizes, kinds, spoofed sender dropped), the server's `VoiceSystem` (lists only on change, team split, global both ways, drop / reconnect / leave, results), dread levels at several distances (monotonic, one level at a time, whole range), smoothing (rise / fall times, no abrupt change, frame-rate independent, settles at zero), vignette bounds, heartbeat and music at 0 / ½ / 1 and back to normal |
 | `npm run test:prop-physics` | nothing | unit | Prop speeds; jumps for every prop type; landing topples (drum, milk can) vs. stable props (tyre, crate); knockback never topples; rolling (drum, tyre, bucket): lying collider, no-slip spin, speed cap, coasting, stopping, steering, hop, standing up, slopes, walls; determinism and replay; disguise health, breaking, lockout, human health kept, regeneration |
 | `npm run test:prop-variety` | nothing | unit | The prop-variety catalogue (every spec prop exists, parts and motions, materials, sounds, water / birds / doors / seat, hit and bump topples, rollables, parts within bounds); every new prop walks, jumps, lands upright, is stopped by a wall, and can be taken on and reverted on the farm; size agility; wheelbarrow coasting; round bale rolling; drum momentum vs. a default rollable; tyre steering lost at speed; a ladder toppling into a wall (a crate doesn't); knockOver; rockers rocking and settling; server PropActions on the farm: cupboard doors on originals and copies (cooldown, nearest wins, reset on form change), birds on E / strike / knock-over with cooldown |
@@ -1164,7 +1169,7 @@ needs real rendering or input.
 | `npm run test:net` | server | integration | Room codes, 6-player cap, input validation, rate limiting, leaving and abrupt disconnects |
 | `npm run test:net-props` | server | integration | Prop transformation over the real protocol with 6 clients: simultaneous requests, repeated clicks, invalid/occupied/obstructed targets, state and ownership identical on every client, the copy appears beside the original at the same server-chosen spot on every client and the original never moves, copy movement sync and walls, return to normal, consented leave, drop + automatic reconnection, drop without return. Also starts its own server with 100 ms simulated latency: movement **and tipping** stay identical to the server's |
 | `npm run test:net-match` | nothing (starts its own server) | integration | A whole match with 6 clients: too few ready can't start, all ready → countdown → head start (hunter held) → active, exactly one hunter and identical roles on every client, role spawns, the hunter can't transform, survivors can't attack, the hunter crosses the farm, a hit's damage/knockback/events reach the right clients, spammed swings vs. cooldown, an ordinary prop hit reveals nothing, out of range, downing for everyone, survivor and hunter disconnects, back to the lobby and a new round |
-| `npm run test:net-tractor` | a server with `TEST_HOOKS=1` (`SERVER_URL`) | integration | The tractor with real clients: warm-up rides in the lobby (unlimited), then in a round get on with E, drive out of the barn with zero prediction corrections, teammates see the driver, get off, can't get back on, a teammate takes it from where it was left, one hunter hit = 45 damage and off, the event reaches everyone |
+| `npm run test:net-tractor` | a server with `TEST_HOOKS=1` (`SERVER_URL`) | integration | The tractor with real clients: warm-up rides in the lobby (unlimited), then in a round get on with E, drive out of the barn with zero prediction corrections (buttons and analog controls), teammates see the driver, get off, can't get back on, a teammate takes it from where it was left, one hunter hit = 45 damage and off, the event reaches everyone |
 | `npm run test:net-round` | nothing (starts its own servers) | integration | Full rounds with real clients and short test timings: a 6-player round from lobby to results (head start, closed-gate escape refused, interrupted and contested objectives, gate opening, down → capture → reconnect in the cage → rescue → protection, four escapes, a permanent second capture, survivors' win, identical results everywhere, full reset to the lobby); disconnects in countdown, head start (hunter), active (while working, downed, captured; the last survivor) and results; reconnection while downed and captured; the core flow with 80 ms latency and 5% lost inputs; hunter wins by capturing everyone and by time running out. Milestone 8: five of seven machines, skill checks over the wire (miss, mashing, co-workers; check messages only to their survivor), prisons, the head-jump with real clients, and seeded layouts identical on every client |
 | `npm run test:net-chaos` | nothing (starts its own servers) | integration | Milestone 6 with six real clients: scan (result only to the hunter with just `{count, quadrants}`, personal warnings, cooldown), slam (the hunter's client predicts the lock, knockback and damage seen by all, range), burst (prediction agreement), decoys (synced as type + pose with no owner field, a hit is the same broadcast as any hit, no `hurt` to anyone, refusals to the requester only), doors (sync, blocked movement predicted without corrections, anti-trap), lights, the bell (rigger told, everyone gets the firing), capture, then a hunter waiting at the prison (Milestone 8: no alerts, no meter) and the rescue, thunder (same events for all), reconnects mid-burst and with a decoy out, the owner leaving removes their decoy, **leak checks** over every message each client received, the round ending with effects in flight; then everything again with 80 ms latency and 5% input loss |
 | `npm run test:explore` | server | integration | 6 networked bots exploring different areas at the same time (props are solid obstacles); floor checkpoints verified against the server |

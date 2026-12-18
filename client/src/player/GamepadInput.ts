@@ -1,12 +1,13 @@
-import { Button, MOVEMENT, clamp, normalizeAngle } from "@niddynight/shared";
+import { Button, MOVEMENT, clamp, normalizeAngle, type DriveInput } from "@niddynight/shared";
 import { bindings } from "../input/bindings.js";
+import { padDrive } from "./padDrive.js";
 import { STANDARD_NAMES, controllerName, resolveLayout, translatePad, type LayoutSource, type PadLayoutKind } from "./padLayouts.js";
 
 /**
  * Controller support via the browser Gamepad API ("standard" mapping: Xbox
  * names, PlayStation in brackets). Polled once per animation frame; gameplay
- * reads the same Button bitmask the keyboard produces, so nothing changes on
- * the server.
+ * reads the same Button bitmask the keyboard produces. Only the tractor is
+ * analog (see `drive`).
  *
  * Defaults below; the player can remap gameplay buttons in Settings ›
  * Controller (input/bindings.ts). Start and the menu buttons are fixed.
@@ -19,6 +20,7 @@ import { STANDARD_NAMES, controllerName, resolveLayout, translatePad, type Layou
  *   RB (R1)     ability 2: Ground Slam / burst
  *   LT (L2)     sprint (human) · roll (round props)
  *   RT (R2)     swing / copy a prop
+ *   Tractor     RT gas · LT brake / reverse · left stick steers
  *   D-pad ↑ / ↓ mic mute / Global Voice · ← / → spectate, lineup role
  *   Start       menu
  * Menus: D-pad / left stick move between buttons, A confirms, B goes back.
@@ -87,6 +89,8 @@ export class GamepadInput {
   lastUsed = -Infinity;
   private down: boolean[] = [];
   private prev: boolean[] = [];
+  /** Button values 0..1 (triggers are analog). */
+  private values: number[] = [];
   private axes: number[] = [0, 0, 0, 0];
   private latched = 0;
   private navHeld: { dir: string; t: number; next: number } | null = null;
@@ -129,6 +133,7 @@ export class GamepadInput {
     if (!pad) {
       this.id = this.name = "";
       this.down = [];
+      this.values = [];
       this.axes = [0, 0, 0, 0];
       this.navHeld = null;
       return;
@@ -144,6 +149,7 @@ export class GamepadInput {
     const st = translatePad(pad, this.layout);
     this.down = st.pressed.map((p, i) => (i === PAD.LT || i === PAD.RT ? st.values[i]! > TRIGGER_DOWN : p));
     this.axes = st.axes;
+    this.values = st.values;
     const any = this.down.some((d) => d) || this.axes.some((a, i) => Math.abs(a) > (i < 2 ? MOVE_DEADZONE : LOOK_DEADZONE));
     if (any) this.lastUsed = performance.now();
     // Latch fresh presses so a tap shorter than a simulation tick still counts.
@@ -176,6 +182,12 @@ export class GamepadInput {
     const b = this.latched | this.heldButtons();
     this.latched = 0;
     return b;
+  }
+
+  /** Driving the tractor: analog gas, brake and steering (null: nothing touched). The pedals follow the bindings. */
+  drive(): DriveInput | null {
+    const v = (i: number) => this.values[i] ?? 0;
+    return padDrive(v(bindings.padOf("primary")), v(bindings.padOf("sprint")), this.axes[0]!, this.axes[1]!);
   }
 
   /** Forget latched presses (e.g. when gameplay input is switched off). */

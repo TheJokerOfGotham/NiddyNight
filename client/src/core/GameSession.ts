@@ -81,6 +81,7 @@ import { LineupView, type LineupRow } from "../ui/LineupView.js";
 import type { PropView } from "../world/PropView.js";
 import { PropFx } from "../world/PropFx.js";
 import { CollisionDebug, type DebugBody } from "../world/CollisionDebug.js";
+import { IdLabels } from "../world/IdLabels.js";
 import type { Renderer } from "./Renderer.js";
 
 /** Testing branch: saved on/off state of the red collision outlines. */
@@ -223,6 +224,8 @@ export class GameSession {
   private readonly propView: PropView;
   /** Testing branch: red collision outlines (on by default; the Collision outlines key toggles and remembers it). */
   private readonly collisionDebug: CollisionDebug;
+  /** Testing branch: object ids floating over the map, toggled with the collision outlines. */
+  private readonly idLabels: IdLabels;
   private readonly debugBodies: DebugBody[] = [];
   private readonly roundView: RoundView;
   private readonly abilityFx = new AbilityFx();
@@ -280,6 +283,8 @@ export class GameSession {
     this.effects = new Effects(renderer.scene);
     this.propFx = new PropFx(this.propView, this.effects);
     this.collisionDebug = new CollisionDebug(renderer.scene, localStorage.getItem(COLLIDERS_KEY) !== "0");
+    this.idLabels = new IdLabels(FARM_MAP);
+    this.idLabels.enabled = this.collisionDebug.enabled;
     renderer.scene.add(this.abilityFx.group);
     this.hud.setVolumeUI(this.effects.volume, this.effects.muted, this.effects.ambientVolume, this.effects.effectsVolume);
     this.hud.onReady(() => this.toggleReady());
@@ -2028,6 +2033,7 @@ export class GameSession {
     if (action === "colliders" && !e.repeat) {
       e.preventDefault();
       this.collisionDebug.enabled = !this.collisionDebug.enabled;
+      this.idLabels.enabled = this.collisionDebug.enabled;
       localStorage.setItem(COLLIDERS_KEY, this.collisionDebug.enabled ? "1" : "0");
       this.hud.flashNotice(`Collision outlines ${this.collisionDebug.enabled ? "on" : "off"}`);
     } else if (action === "netstats") {
@@ -2276,12 +2282,13 @@ export class GameSession {
 
   /** Red outlines: the local physics world, plus remote players and prop copies (not in that world). */
   private updateCollisionDebug(): void {
+    this.idLabels.update(this.renderer.camera);
     if (!this.collisionDebug.enabled || !this.local) return;
     const bodies = this.debugBodies;
     bodies.length = 0;
     for (const r of [...this.remotes.values(), ...this.entityTracks.values()]) {
       if (!r.inPlay) continue;
-      bodies.push({ form: formFor(FARM_MAP.props, r.renderProp, r.role, r.driving), x: r.renderPos.x, y: r.renderPos.y, z: r.renderPos.z });
+      bodies.push({ form: formFor(FARM_MAP.props, r.renderProp, r.role, r.driving), x: r.renderPos.x, y: r.renderPos.y, z: r.renderPos.z, heading: r.renderHeading });
     }
     this.collisionDebug.update(this.local.phys, bodies, this.local.form.cameraDistance === 0 ? this.local.collider : null);
   }
@@ -2289,6 +2296,7 @@ export class GameSession {
   dispose(): void {
     this.disposed = true;
     this.collisionDebug.dispose();
+    this.idLabels.dispose();
     window.clearInterval(this.pingTimer);
     this.renderer.canvas.removeEventListener("click", this.requestLock);
     window.removeEventListener("blur", this.onFocusLost);

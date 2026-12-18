@@ -8,6 +8,8 @@ export interface DebugBody {
   x: number;
   y: number;
   z: number;
+  /** Body heading (a box-shaped body is drawn turned with it). */
+  heading: number;
 }
 
 const RED = 0xff2a2a;
@@ -64,19 +66,23 @@ export class CollisionDebug {
       }
       line.geometry = this.geometryFor(b.form);
       line.position.set(b.x, b.y, b.z);
+      line.rotation.y = b.form.shape.kind === "box" ? b.heading : 0;
       line.visible = true;
     }
     for (let i = bodies.length; i < this.bodyPool.length; i++) this.bodyPool[i]!.visible = false;
   }
 
   private geometryFor(form: FormSpec): THREE.BufferGeometry {
-    const { kind, radius, halfHeight } = form.shape;
-    const key = `${kind}:${radius}:${halfHeight}`;
+    const sh = form.shape;
+    const { kind, radius, halfHeight } = sh;
+    const key = sh.kind === "box" ? `box:${sh.hx}:${halfHeight}:${sh.hz}` : `${kind}:${radius}:${halfHeight}`;
     let geo = this.bodyGeometries.get(key);
     if (!geo) {
-      const solid = kind === "capsule"
-        ? new THREE.CapsuleGeometry(radius, halfHeight * 2, 4, 12)
-        : new THREE.CylinderGeometry(radius, radius, halfHeight * 2, 16, 1);
+      const solid = sh.kind === "box"
+        ? new THREE.BoxGeometry(sh.hx * 2, halfHeight * 2, sh.hz * 2)
+        : kind === "capsule"
+          ? new THREE.CapsuleGeometry(radius, halfHeight * 2, 4, 12)
+          : new THREE.CylinderGeometry(radius, radius, halfHeight * 2, 16, 1);
       geo = new THREE.WireframeGeometry(solid);
       solid.dispose();
       this.bodyGeometries.set(key, geo);

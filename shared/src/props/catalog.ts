@@ -3,7 +3,7 @@ import { burstSkill } from "../constants/movement.js";
 import type { MoveParams, PoseProfile, TipProfile } from "../constants/movement.js";
 import {
   anvil, appleBasket, barrel, bench, birdhouse, bucket, chair, clockPendulum, crate, cupboard, cupboardDoor, feedTrough, flowerPot, gasCan,
-  grandfatherClock, keg, logStump, metalDrum, milkCan, oilLantern, paintCan, propaneTank, pumpkin, rockingChair, rockingHorse, roundBale, sack,
+  grandfatherClock, hoseCoil, keg, logStump, metalDrum, milkCan, milkCrate, milkingStool, oilLantern, rubberBoot, washBasin, woodenPallet, paintCan, propaneTank, pumpkin, rockingChair, rockingHorse, roundBale, sack,
   sawHorse, scarecrow, scarecrowArms, smallHayBale, stepLadder, stool, table, tableLamp, tire, toolbox, toolboxLid, wateringCan, wheelbarrow,
   wheelbarrowWheel, woodenBox,
 } from "../map/furniture.js";
@@ -273,6 +273,22 @@ export const PROP_TYPES: readonly PropType[] = [
     id: "round_bale", name: "Round hay bale", home: "outdoor", kit: roundBale, size: "large", rollable: true, material: "hay",
     tip: { hitTopple: true }, roll: { resistance: 1.8, damping: 0.2, turnRate: 1.1, turnLoss: 0.5 },
   }),
+  // Dairy barn (appended: type indices are synced, so existing ones must not move).
+  // Milking stool: rocks on its three short legs while idle, and after moving.
+  definePropType({
+    id: "milking_stool", name: "Milking stool", home: "barn", kit: milkingStool, size: "small",
+    tip: { damping: 0.35, stiffness: 0.7 }, behaviour: { idleRock: { amp: 0.03, rate: 2.6 } },
+  }),
+  definePropType({ id: "milk_crate", name: "Milk crate", home: "barn", kit: milkCrate, size: "small", material: "metal", behaviour: { moveSound: "rattle" } }),
+  definePropType({ id: "hose_coil", name: "Coiled hose", home: "barn", kit: hoseCoil, size: "small", rollable: true, material: "rubber" }),
+  definePropType({ id: "wash_basin", name: "Wash basin", home: "barn", kit: washBasin, size: "small", material: "metal" }),
+  definePropType({ id: "pallet", name: "Wooden pallet", home: "barn", kit: woodenPallet, size: "medium" }),
+  // Big milk churn: wobbles for a long time when bumped (soft, lightly damped tip spring), and rolls.
+  definePropType({
+    id: "big_churn", name: "Big milk churn", home: "barn", kit: milkCan, scale: 1.6, size: "medium", rollable: true, material: "hollow",
+    tip: { damping: 0.3, stiffness: 0.45 },
+  }),
+  definePropType({ id: "rubber_boot", name: "Rubber boot", home: "barn", kit: rubberBoot, size: "small", material: "rubber" }),
 ];
 
 const BY_ID = new Map(PROP_TYPES.map((t, i) => [t.id, { type: t, index: i }]));

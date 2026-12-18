@@ -8,7 +8,8 @@ import { rect } from "../geometry.js";
  *   ┌────────────────────────────────────────────────────────────────────┐ z=-84
  *   │ NORTH CORNFIELD     │ ORCHARD  x -4..42        │ EAST PASTURE       │
  *   │ x -46..-6           │ z -84..-48  (press shed, │ x 44..88           │
- *   │ z -80..-48          │  pickers' hut, north gate)│ machine shed,     │
+ *   │ z -80..-48          │  pickers' hut, north gate)│ dairy barn (north),│
+ *   │                     │                          │ machine shed,      │
  *   ├─────────────────────┼──────────────────────────┤ water tower,       │
  *   │ CORNFIELD (south)   │ SILO AREA x 16..42       │ STABLE x 52..70    │
  *   │ x -46..-6 z -48..-16│ z -46..-22               │  z -8..8           │
@@ -88,3 +89,26 @@ export const MACHINE_SHED = rect(60, 76, -54, -44);
 
 /** Spawns in the open yard between house, barn and field. */
 export const SPAWN_CENTER = { x: -1, z: -5 } as const;
+
+/**
+ * Abandoned dairy barn, north of the machine shed in the east pasture: a main
+ * barn with a hayloft, a milking room to the west and a feed room (with a
+ * storage platform) to the east, a muddy yard and a cattle pen to the south.
+ */
+export const DAIRY = {
+  barn: rect(56, 76, -80, -67),
+  wallH: 5,
+  roofRise: 4,
+  loftY: 2.6,
+  /** Hayloft over the north end; reached by stairs along the east wall. */
+  loft: rect(56.15, 75.85, -79.85, -75.5),
+  milking: rect(46, 56, -78, -68),
+  milkingH: 3.2,
+  feed: rect(76, 84, -79, -68),
+  feedH: 3.4,
+  platformY: 1.6,
+  /** Storage platform along the feed room's north wall; stairs along its east wall. */
+  platform: rect(76.15, 83.85, -78.85, -76.9),
+  /** Muddy yard in front of the big doors. */
+  yard: rect(57, 75, -66.8, -59),
+} as const;

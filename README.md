@@ -8,13 +8,13 @@ round). Players create a private room, share a 5-character code and join (up to 
 is a night-time farm of about 138 × 108 m: farmhouse (living room, kitchen, two bedrooms,
 bathroom, attic), barn with hayloft, a two-part corn maze, silo yard, an underground root cellar
 with three exits, an orchard with a cider-press shed, and an east pasture with a stable, a
-machine shed, a coop and a water tower.
+machine shed, a coop, a water tower and an abandoned dairy barn.
 
 Everyone warms up in the lobby; when at least two players are ready, a round starts with one
 **hunter** and 1–5 **survivors**:
 
 - **Survivors** get a 20 s head start to hide while the hunter is blindfolded. They disguise
-  themselves as copies of any of the farm's 143 props of 37 types (third-person camera; the
+  themselves as copies of any of the farm's 198 props of 44 types (third-person camera; the
   original stays put as a decoy). The props are rearranged by a fresh seed every match. Survivors
   must repair **5 of the 7 machines**, passing **skill checks** on the way (press E when the
   needle crosses the window), to **power the two escape gates** (north and east), then open one
@@ -197,7 +197,7 @@ you're using:
    │ NORTH CORNFIELD      │ ORCHARD                │ EAST PASTURE           │
    │ x -46..-6            │ x -4..42               │ x 44..88, z -84..24    │
    │ irrigation pump (M)  │ cider press shed (M)   │ machine shed (M)       │
-   │                      │ pickers' hut · pen (P) │ water tower            │
+   │                      │ pickers' hut · pen (P) │ dairy barn · tower     │
    │          north gate (E) at x 20 on the north fence                    │
    ├──────────────────────┴────────────────────────┤ STABLE x 52..70        │
    │  (original farm, below)                       │ stalls · loft          │
@@ -246,6 +246,18 @@ you're using:
 - **East pasture (Milestone 8):** the stable (doors west, east and south; stalls; a loft up a
   staircase; a light switch), the machine shed with the fuel pump, a chicken coop, the water
   tower, paddock fences, a log pile, the pasture pen (a prison) and the east gate.
+- **Dairy barn** (`shared/src/map/farm/dairy.ts`, x 46..84, z −80..−67, north of the machine
+  shed): an abandoned whitewashed barn with a rusty roof and a cupola, so it reads from afar.
+  - Main barn: an always-open big doorway (south), a back door (north), stalls along both long
+    walls, a hayloft over the north end up stairs along the east wall, a hanging bucket and tools.
+  - Milking room (west): open to the main barn and to the west, a door south; milking stalls with
+    pipework, a bulk milk tank, a wash station and a leaking pipe.
+  - Feed room (east): open to the main barn, a door south; shelves, a grain bin that blocks sight,
+    and a storage platform up a short stair.
+  - Outside: a muddy yard with puddles and a manure cart, a cattle pen with a water trough and a hay
+    rack, a lean-to over old equipment, a rusty bell and a second crate stack.
+  - Every room has two or more ways in and an open doorway, so none can be shut. It holds no
+    machine, prison or spawn: it is a place to hide, with 55 props of its own.
 - **Machines (7):** fuse box (kitchen), generator (barn), auger controls (silo yard), pump valve
   (cellar), irrigation pump (north corn), cider press (orchard), fuel pump (machine shed).
 - **Prisons (4):** barn cage, west pen, orchard pen, pasture pen.
@@ -303,7 +315,7 @@ shared/src/map/farm/*.ts ──► FARM_MAP (shapes, lights, decor)
 
 `shared/src/props/` separates prop **types** from prop **instances**.
 
-- **Types** (`catalog.ts`, 37 of them; 15 added in Milestone 8, 7 in the prop-variety pass): each `PropType` has an id, display name, geometry
+- **Types** (`catalog.ts`, 44 of them; 15 added in Milestone 8, 7 in the prop-variety pass, 7 for the dairy barn): each `PropType` has an id, display name, geometry
   reference (a furniture kit from `shared/src/map/furniture.ts`, the same kits the static
   scenery uses), scale, material configuration (the map's flat-shaded vertex-colour Lambert
   material), size class, collision, movement tuning, rotation constraint (upright, yaw
@@ -313,7 +325,7 @@ shared/src/map/farm/*.ts ──► FARM_MAP (shapes, lights, decor)
   is round, a box (`collision.box`, half extents on the prop's own X and Z) that is what actually
   collides, turned with the prop's yaw. Round props (barrels, tyres, buckets...) collide as the
   cylinder. A copy's box turns with its heading; a turn that would push it into something is refused.
-- **Instances** (`shared/src/map/farm/props.ts`, 143 of them): `{ id, type, pos, yaw }`. The id is
+- **Instances** (`shared/src/map/farm/props.ts`, 198 of them): `{ id, type, pos, yaw }`. The id is
   unique and is also the index into the room's networked `props` array. Several instances
   replaced static furniture that stood in the same spot (kitchen and attic chairs, loose barrels).
   Each instance also has a **placement slot** (anchors, jitter radius, yaw range, optional zone).
@@ -328,6 +340,10 @@ shared/src/map/farm/*.ts ──► FARM_MAP (shapes, lights, decor)
 - **New types (Milestone 8):** rocking chair, oil lantern, paint can, milk churn, toolbox, anvil,
   saw horse, keg, pumpkin, apple basket, jerry can, log stump, gas cylinder, wooden bench, feed
   trough. All procedural, built from the same furniture kits and material.
+- **Dairy barn types:** milking stool (rocks while idle), milk crate (rattles when moved), coiled
+  hose (rolls), wash basin, wooden pallet, big milk churn (the milk churn at 1.6×; wobbles for a
+  long time when bumped, rolls) and a rubber boot. They are appended to the catalogue, because type
+  indices are synced.
 
 | Area | Props |
 |---|---|
@@ -802,7 +818,8 @@ All values are in `BALANCE.abilities` (`shared/src/constants/balance.ts`).
 
 Defined in `shared/src/map/farm/interactives.ts`; server-authoritative (`InteractionSystem`).
 
-- **Doors:** farmhouse front, farmhouse west, bedroom 1, barn side (east), barn back (north).
+- **Doors:** farmhouse front, farmhouse west, bedroom 1, barn side (east), barn back (north),
+  stable side door, and the dairy barn's back door, milking room door and feed room door.
   - The farmhouse kitchen door and the barn's big doors stay open archways, so no building can be
     sealed.
   - Each door has a closed-leaf and an open-leaf collider (swung 90°, into the room or, for the
@@ -813,7 +830,10 @@ Defined in `shared/src/map/farm/interactives.ts`; server-authoritative (`Interac
   - A door refuses to move through anyone standing in its swing, so it can't trap or shove.
     Every door is open at the start of every round.
 - **Light groups:** farmhouse (breaker on the porch), barn (switch inside the big doors), silo
-  yard (switch on the floodlight pole).
+  yard (switch on the floodlight pole), pasture (inside the stable's west doors), orchard (on a
+  press-shed post), dairy barn (inside its big doorway).
+  - The dairy barn's group is listed in `Interactives.flickery`: a faulty fitting that stutters
+    every few seconds instead of now and then (client-side, deterministic from the server tick).
   - Press E to toggle. A group switched off comes back on by itself after 40 s with a 2 s flicker;
     10 s switch cooldown. Moonlight and ambient light are never touched, so it gets darker, never
     pitch black.
@@ -822,8 +842,9 @@ Defined in `shared/src/map/farm/interactives.ts`; server-authoritative (`Interac
   - Lights also flicker briefly on events: an objective done (nearby group), the gate opening
     (all), a capture (barn), a slam (within 12 m). Flicker is a deterministic function of the
     server tick, so everyone sees the same flicker.
-- **Distractions (survivors only):** the farm bell in the yard (heard everywhere) and a crate
-  stack in the silo yard (topples with a crash, resets after 30 s; heard within 28 m). (The barn
+- **Distractions (survivors only):** the farm bell in the yard and the dairy barn's rusty bell
+  (heard everywhere), and crate stacks in the silo yard and the dairy yard (topple with a crash,
+  reset after 30 s; heard within 28 m). `DeviceView` draws any number of bells and crate stacks. (The barn
   tractor used to be one; it is now drivable, see Tractor.)
   - Press E to rig it; it goes off **3 s later**, so the survivor is gone by then, and nothing
     says who rigged it.
@@ -1234,7 +1255,7 @@ niddynight/
     protocols/messages.ts         # input wire format (+ transform target), notices, validation
     props/
       types.ts                    # PropType (catalogue entry) vs PropInstance (placed prop)
-      catalog.ts                  # the 37 prop types; collision derived from geometry
+      catalog.ts                  # the 44 prop types; collision derived from geometry
       placement.ts                # Milestone 8 seeded, validated prop layout (generatePropLayout)
       physics.ts                  # forms, PropColliders, crosshair ray, fit test, exit search
       bounds.ts                   # shape vertices, scaling, bounds
@@ -1245,7 +1266,8 @@ niddynight/
       furniture.ts                # palette + furniture/prop kits
       farm/                       # layout.ts, terrain.ts (+cellar), farmhouse.ts, barn.ts,
                                   #   cornfield.ts, silo.ts, yard.ts, orchard.ts, pasture.ts,
-                                  #   props.ts (143 placements + placement slots),
+                                  #   dairy.ts (dairy barn),
+                                  #   props.ts (198 placements + placement slots),
                                   #   sitePositions.ts + objectives.ts (7 machines, 4 prisons, 2 doors),
                                   #   interactives.ts (doors, light switches, distraction devices),
                                   #   farmMap.ts (FARM_MAP)

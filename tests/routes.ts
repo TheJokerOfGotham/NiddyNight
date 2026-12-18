@@ -6,7 +6,7 @@
  * A waypoint is [x, z] or [x, z, floorY]; with a floor height the walker must
  * be standing on that floor when it arrives (proves stairs/levels work).
  */
-import { BARN, CELLAR, CORN_GRID, FARM_MAP, HOUSE, STABLE, cornCellCenter, cornCellRect, propType } from "@niddynight/shared";
+import { BARN, CELLAR, CORN_GRID, DAIRY, FARM_MAP, HOUSE, STABLE, cornCellCenter, cornCellRect, propType } from "@niddynight/shared";
 
 export type Waypoint = [number, number] | [number, number, number];
 export interface Route {
@@ -139,6 +139,17 @@ export const ROUTES: Route[] = [
       [64.6, -7.3, STABLE.loftY], [59, -7.3, 0], [62, -2], [68, 4.8], [72, 4.8, 0], [79, -4], [82, -16], [80, -24],
       [86.5, -30, 0], [86, -40], [72, -41], [66.5, -47, 0], [60, -40], [58, -25], [58, -12], [50, -6], [50, 10],
       [60.2, 10], [60.2, 6.5, 0],
+    ],
+  },
+  {
+    name: "Dairy barn: big doorway, loft stairs, feed room and its platform, cattle pen, milking room, lean-to, round the back",
+    start: { x: 66.5, z: -42, floor: 0 },
+    points: [
+      [57.5, -42], [57.5, -58], [66, -63], [66, -66.2, 0], [66, -72], [75.3, -69.2], [75.3, -76.6, DAIRY.loftY], [60, -76.6, DAIRY.loftY],
+      [75.3, -76.6, DAIRY.loftY], [75.3, -69.2, 0], [77.6, -69.1], [80.2, -71], [83.25, -72.3], [83.25, -77.8, DAIRY.platformY],
+      [78.4, -77.6, DAIRY.platformY], [83.25, -77.8, DAIRY.platformY], [83.25, -72.3, 0], [80.2, -71], [80.2, -66.8, 0], [79, -62],
+      [78.5, -58.4], [66, -63], [66, -72, 0], [56, -72.7], [51, -73.2], [44.5, -73.7, 0], [51, -73.2], [51, -66.6, 0], [55.5, -61],
+      [44.5, -61], [44.5, -81.5], [65, -81.8], [65, -78.6, 0], [63.5, -75.2], [66, -72, 0],
     ],
   },
 ];

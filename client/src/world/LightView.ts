@@ -25,6 +25,8 @@ interface Group {
   lights: MapLamp[];
   material: THREE.MeshBasicMaterial | null;
   level: number;
+  /** A faulty fitting (`Interactives.flickery`): flickers every few seconds instead of now and then. */
+  faulty: boolean;
 }
 
 /**
@@ -67,7 +69,8 @@ export class LightView {
     this.bolt.position.set(30, 60, -40);
     scene.add(this.bolt, this.bolt.target);
     const names = map.interactives.lightGroups;
-    this.groups = names.map(() => ({ lights: [], material: null, level: 1 }));
+    const faulty = new Set(map.interactives.flickery ?? []);
+    this.groups = names.map((n) => ({ lights: [], material: null, level: 1, faulty: faulty.has(n) }));
     for (const l of map.lights) {
       const lamp: MapLamp = { sphere: new THREE.Sphere(new THREE.Vector3(...l.pos), l.distance), color: new THREE.Color(l.color), base: l.intensity, intensity: l.intensity, score: 0 };
       this.lamps.push(lamp);
@@ -94,7 +97,7 @@ export class LightView {
       const s = states[i];
       let target = !s || s.on ? 1 : 0;
       if (s && s.on && tick < s.flickerUntil) target = flickerOn(tick, i) ? 1 : 0.15;
-      else if (s && s.on && ambientFlicker(tick, i)) target = 0.35;
+      else if (s && s.on && (g.faulty ? faultyFlicker(tick, i) : ambientFlicker(tick, i))) target = 0.35;
       // Fade a little (switching off), but flicker hard.
       g.level = s && tick < s.flickerUntil ? target : g.level + (target - g.level) * Math.min(1, dt * FADE_RATE);
       for (const l of g.lights) l.intensity = l.base * g.level;
@@ -187,6 +190,14 @@ function ambientFlicker(tick: number, group: number): boolean {
   const start = Math.floor(hash(window, group + 17) * 1400);
   const k = tick % 1500;
   return k >= start && k < start + 24 && hash(Math.floor(tick / 4), group + 3) > 0.5;
+}
+
+/** A faulty fitting: a short stutter in every ~6 s window (deterministic, like ambientFlicker). */
+function faultyFlicker(tick: number, group: number): boolean {
+  const window = Math.floor(tick / 360);
+  const start = Math.floor(hash(window, group + 29) * 300);
+  const k = tick % 360;
+  return k >= start && k < start + 20 && hash(Math.floor(tick / 3), group + 5) > 0.45;
 }
 
 function hash(a: number, b: number): number {

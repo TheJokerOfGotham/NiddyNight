@@ -269,7 +269,7 @@ blocked("Map boundary blocks (sprinting south)", [0, 20], YAW.south, "z", map.bo
 // ---------------------------------------------------------------- 6. props
 {
   // Milestone 8: 15 -> 30 types; prop variety: 37.
-  check("prop catalogue has 37 distinct types", PROP_TYPES.length === 37 && new Set(PROP_TYPES.map((t) => t.id)).size === 37, PROP_TYPES.map((t) => t.id).join(", "));
+  check("prop catalogue has 44 distinct types", PROP_TYPES.length === 44 && new Set(PROP_TYPES.map((t) => t.id)).size === 44, PROP_TYPES.map((t) => t.id).join(", "));
   const unused = PROP_TYPES.filter((t) => !map.props.some((p) => p.type === t.id)).map((t) => t.id);
   check("every prop type is placed in the farm", unused.length === 0, unused.length ? `unused: ${unused.join(", ")}` : `${map.props.length} instances`);
   check("prop instance ids are unique and equal their index", map.props.every((p, i) => p.id === i));

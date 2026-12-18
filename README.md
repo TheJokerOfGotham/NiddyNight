@@ -237,7 +237,7 @@ you're using:
   floor. There are no dead ends: yard → A → cellar → kitchen → house → yard is a loop.
 - **North cornfield (Milestone 8):** 16 more rows of maze (x −46..−6, z −80..−48), joined to the
   old field through gaps in its north edge. The middle clearing holds the irrigation pump.
-- **Orchard (Milestone 8):** rows of fruit trees with solid trunks, a central lane (x 16.5–23.5)
+- **Orchard (Milestone 8):** rows of fruit trees with solid trunks and canopies (over head height), a central lane (x 16.5–23.5)
   running to the north gate, the cider-press shed (a machine, with a lantern and a light switch),
   the pickers' hut and the orchard pen (a prison).
 - **East pasture (Milestone 8):** the stable (doors west, east and south; stalls; a loft up a
@@ -1472,7 +1472,7 @@ Carried over from Milestones 1–2:
   attic stairs at 1.3 m wide. Fine for walking, but tight when two players meet.
 - **The kitchen stairwell railing** is a solid half-wall, which reads a bit like a counter.
 - **Visual-only details have no collision:** rugs, lamp shades, wall trim, window frames, gutters,
-  tree canopies, the water tower's braces, the scarecrow's arms and the perimeter fence. The
+  the water tower's braces, the scarecrow's arms and the perimeter fence. The
   boundary collision is a separate invisible wall on the same line.
 - **Box-shaped props fit where their narrow side does:** a hay bale (1.2 × 0.6 m) goes through a
   1.2 m door end-first.

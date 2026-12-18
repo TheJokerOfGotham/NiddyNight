@@ -217,6 +217,7 @@ A button that carries a key hint has two children: `<span class="btn-glyph" aria
 |---|---|
 | Text input | Native `<input>`: recessed dark fill, `--line-strong` border, `--r`; focus = amber border + `0 0 0 3px var(--accent-glow)`. Labelled with `.field` + `.field-label`, or a `.sr-only` label |
 | Slider | Native `<input type="range">` (styled globally) inside a `.set-row`, with a `.set-val` readout |
+| Link in running text | `<a class="text-link" data-nav>`; `data-nav` makes it reachable with keyboard and controller |
 | Choice, including on/off | Native `<select>` inside a `.set-row`. **There are no checkboxes or toggle switches in this UI**; on/off settings are two-option selects |
 | Binding slot | `.bind-slot` button showing a glyph; `.listening` while capturing |
 

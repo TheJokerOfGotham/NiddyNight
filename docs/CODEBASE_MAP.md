@@ -22,7 +22,7 @@ Where things live. Important files only; paths are from the repository root.
 | Machines, prisons, gates positions | `shared/src/map/farm/sitePositions.ts`, `shared/src/map/farm/objectives.ts` | `tests/round-unit.ts` |
 | Doors, switches, devices | `shared/src/map/farm/interactives.ts` | `server/src/systems/InteractionSystem.ts` |
 | Character look or animation | `client/src/player/CharacterRig.ts` | `client/src/player/RemotePlayer.ts` |
-| A sound | `client/src/fx/Effects.ts` (all synthesised) | — |
+| A sound | `client/src/fx/Effects.ts` (when and how loud), `client/src/fx/SoundBank.ts` and `client/public/assets/audio/` (the recordings) | — |
 | Lighting, sky, weather | `client/src/world/Environment.ts`, `client/src/world/LightView.ts`, `client/src/world/Rain.ts` | `client/src/core/quality.ts` |
 
 ## `shared/src/`
@@ -74,7 +74,7 @@ Where things live. Important files only; paths are from the repository root.
 | `client/src/ui/` | HUD, lobby, lineup, settings, dialogs, menu navigation, minimap, tutorial |
 | `client/src/world/` | Environment and one view class per world feature (props, doors, lights, round, tractor) |
 | `client/src/render/` | Detail textures, height fog, post-processing |
-| `client/src/fx/` | Particles, synthesised audio, ability effects |
+| `client/src/fx/` | Particles, audio (recorded sounds), ability effects |
 | `client/src/assets/` | glTF loader with procedural fallbacks |
 
 ## `tests/`

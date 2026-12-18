@@ -2237,6 +2237,7 @@ export class GameSession {
       fx: { scan: this.abilityFx.scanVisible, danger: this.abilityFx.dangerVisible },
       volume: { volume: this.effects.volume, muted: this.effects.muted, ambient: this.effects.ambientVolume, effects: this.effects.effectsVolume },
       voices: this.effects.voiceCount,
+      soundsLoaded: this.effects.soundsLoaded,
       thunders: this.thunders.slice(-5),
       voice: this.voice ? {
         mic: this.voice.mic, muted: this.voice.muted, mode: this.room ? voiceModeLabel(this.room.phase, this.room.voiceGlobal) : "lobby",

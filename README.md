@@ -830,15 +830,17 @@ when "guarded") is gone. Survivors answer a camping hunter differently now:
 
 ### Atmosphere and audio
 
-- **Synthesised sound:** everything is WebAudio, synthesised (no audio files). Since M7 it goes
+- **Recorded sound:** every sound is a real recording (MP3, about 3 MB in all, in
+  `client/public/assets/audio/`, credits in `CREDITS.txt` there), loaded by
+  `client/src/fx/SoundBank.ts` on the first click and played through WebAudio. It goes
   through a master bus with separate **ambience** and **effects** buses, so the Audio tab has
   master / ambience / effects sliders. They and **M** (mute) are remembered per browser
   (`localStorage` key `niddynight.audio`; the old single volume is migrated).
 - **Spatial:** positional sounds are attenuated with distance and **panned left/right** relative
-  to the listener's view. At most 24 voices play at once; past that, the quietest new sound is
+  to the listener's view. At most 24 voices play at once, through a limiter; past that, a new sound is
   dropped.
 - **Ambience:** a wind bed with gusts, crickets, distant animals and timber creaks; muffled when
-  you're indoors. **Footsteps** for every visible player (a soft, low "dub" thump with a muffled scuff of the surface, varied per step), a
+  you're indoors. **Footsteps** for every visible player (five recorded steps each for grass, wood and stone, varied per step), a
   pop when someone transforms, a metal clank on capture and an unlock on rescue, the gate's
   creak.
 - **Thunder:** distant thunder at random 45–100 s intervals. The server times it, so everyone
@@ -906,12 +908,11 @@ when "guarded") is gone. Survivors answer a camping hunter differently now:
   inward on every heartbeat, harder the closer the hunter is. The client smooths toward the
   server's level, rising over ~0.7 s and fading over ~1.6 s, so nothing changes abruptly. It is a
   CSS layer, so it costs the same on every quality level.
-- **Heartbeat and music:** a quiet music bed (a slowly drifting minor-chord pad, part of the
+- **Heartbeat and music:** a quiet music bed ("Atmospheric game music" by BloodPixelHero, looped, part of the
   ambience bus) plays from the first click. As the hunter approaches, it crossfades into a
-  synthesised lub-dub heartbeat whose rate rises from 58 to 138 bpm and whose loudness grows. The
-  music dips to 15% at full dread and returns to normal as the hunter moves away. In its place a
-  chase layer builds: a low sawtooth throb at twice the heart rate whose filter opens as the
-  hunter closes in, plus a shrill tremolo minor second once they are close. Beats are
+  recorded lub-dub heartbeat whose rate rises from 58 to 138 bpm and whose loudness grows. The
+  music dips to 15% at full dread, darkening through a lowpass, and returns to normal as the hunter moves away. In its place a
+  chase layer builds: a recorded high-tension drone, louder as the hunter closes in. Beats are
   scheduled ahead on the audio clock (steady even when frames hitch), with a little variation in
   timing and pitch.
 - All tuning lives in `PROXIMITY` in `shared/src/social.ts`.
@@ -1126,7 +1127,7 @@ Differences are within the integrated GPU's run-to-run variance (±0.5 ms; `test
 
 - **Client:** game logic (prediction, tipping, interpolation, camera, crosshair, props) takes
   about 0.6 ms per frame with 5 humans and 1.2–1.5 ms with 5 prop players. Combat effects are
-  pre-allocated (6 bursts of 14 points, synthesised sound), so a swing allocates nothing.
+  pre-allocated (6 bursts of 14 points), so a swing allocates only its short-lived audio nodes.
 - **Server:** the 60 Hz tick averages 0.68–0.76 ms with 6 players in a match, max under 2 ms.
   The movement physics is about 0.08 ms of that. A swing costs a handful of rays.
 
@@ -1267,7 +1268,8 @@ niddynight/
     src/player/                   # KeyboardInput, LocalPlayer (prediction), RemotePlayer (interpolation),
                                   #   CharacterRig (procedural animated characters)
     src/networking/               # NetworkClient, ServerClock, views.ts (filtered state -> client model), VoiceChat (WebRTC mesh)
-    src/fx/Effects.ts             # pooled particles, synthesised sounds, ambience, thunder, volume/mute
+    src/fx/Effects.ts             # pooled particles, sounds, ambience, music, thunder, volume/mute
+    src/fx/SoundBank.ts           # loads the recorded sounds (client/public/assets/audio)
     src/fx/AbilityFx.ts           # scan pulse, slam danger ring and shockwave (reused meshes)
     src/world/                    # Environment (lights/sky), staticGeometry (merged mesh), decor
                                   #   (instancing), PropView (all props in one BatchedMesh),
@@ -1384,7 +1386,7 @@ Visuals, audio and network filtering (Milestone 7):
   facial animation and no foot IK on stairs.
 - **The p95 frame time on Low is close to its budget** in a six-player round with every effect at
   once (about 11.7–11.9 ms against 12 ms, measured pessimistically).
-- **All audio is synthesised**; there are no recorded sounds and no reverb zones.
+- **No reverb zones:** recordings sound the same indoors and out (only the ambience is hushed).
 
 Abilities and environment (Milestone 6):
 
@@ -1436,7 +1438,7 @@ Hunter and combat (Milestone 4):
   copy can be missed by a hair.
 - **Tipping is visual only.** The collider stays upright, so a tipped copy can dip a corner into a
   wall for a moment.
-- **Effects are simple:** square dust particles and synthesised sounds (no audio files).
+- **Effects are simple:** square dust particles.
 - **Test hooks:** browser tests need a server started with `TEST_HOOKS=1`.
 
 Props (Milestone 3):

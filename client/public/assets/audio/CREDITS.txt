@@ -1,0 +1,278 @@
+NiddyNight: sound credits
+=========================
+
+Every recording was trimmed, filtered, level-matched and converted to MP3 for the game;
+loops were also crossfaded. Found through Openverse (https://openverse.org) unless noted.
+
+
+MUSIC
+-----
+music_1.mp3
+  Atmospheric game music by BloodPixelHero -- https://freesound.org/s/609664/ -- License: Attribution 4.0
+  https://creativecommons.org/licenses/by/4.0/
+
+
+SOUNDS UNDER CREATIVE COMMONS ATTRIBUTION (CC BY)
+-------------------------------------------------
+birds_1.mp3
+  "porto_pigeon_fly_away_30.wav" by mhusinsky is licensed under CC BY 3.0. To view a copy of this license, visit https://creativecommons.org/licenses/by/3.0/.
+  https://freesound.org/people/mhusinsky/sounds/76445
+
+bonk_1.mp3
+  "miniboch.wav" by sharkmail is licensed under CC BY 4.0. To view a copy of this license, visit https://creativecommons.org/licenses/by/4.0/.
+  https://freesound.org/people/sharkmail/sounds/57522
+
+burst_1.mp3
+  "Truck, air release." by SoundLover16 is licensed under CC BY 3.0. To view a copy of this license, visit https://creativecommons.org/licenses/by/3.0/.
+  https://freesound.org/people/SoundLover16/sounds/511853
+
+chase_1.mp3
+  "High tension drone.wav" by juskiddink is licensed under CC BY 4.0. To view a copy of this license, visit https://creativecommons.org/licenses/by/4.0/.
+  https://freesound.org/people/juskiddink/sounds/117130
+
+chime_down_1.mp3
+  "System Notification" by UNIVERSFIELD is licensed under CC BY 4.0. To view a copy of this license, visit https://creativecommons.org/licenses/by/4.0/.
+  https://freesound.org/people/UNIVERSFIELD/sounds/730122
+
+crash_1.mp3
+  "destroy dresser wood crash furniture 09" by swantje14 is licensed under CC BY 4.0. To view a copy of this license, visit https://creativecommons.org/licenses/by/4.0/.
+  https://freesound.org/people/swantje14/sounds/539803
+
+dog_1.mp3
+  "Distant Dog Barks" by andersmmg is licensed under CC BY 4.0. To view a copy of this license, visit https://creativecommons.org/licenses/by/4.0/.
+  https://freesound.org/people/andersmmg/sounds/518976
+
+door_open_1.mp3
+  "Wooden Door Open 1.aif" by MWLANDI is licensed under CC BY 3.0. To view a copy of this license, visit https://creativecommons.org/licenses/by/3.0/.
+  https://freesound.org/people/MWLANDI/sounds/85891
+
+gate_1.mp3
+  "iron_hinge_creak.wav" by smidoid is licensed under CC BY 3.0. To view a copy of this license, visit https://creativecommons.org/licenses/by/3.0/.
+  https://freesound.org/people/smidoid/sounds/147670
+
+hit_ceramic_1.mp3
+  "plant pot.Wav" by NeilSeggar is licensed under CC BY 3.0. To view a copy of this license, visit https://creativecommons.org/licenses/by/3.0/.
+  https://freesound.org/people/NeilSeggar/sounds/322007
+
+hit_hay_2.mp3
+  "Rustling.m4a" by TheScarlettWitch89 is licensed under CC BY 3.0. To view a copy of this license, visit https://creativecommons.org/licenses/by/3.0/.
+  https://freesound.org/people/TheScarlettWitch89/sounds/415290
+
+hit_hollow_1.mp3
+  "metal bucket kicked 02" by deathpunk is licensed under CC BY 4.0. To view a copy of this license, visit https://creativecommons.org/licenses/by/4.0/.
+  https://freesound.org/people/deathpunk/sounds/795711
+
+hit_hollow_2.mp3
+  "metal bucket kicked 01" by deathpunk is licensed under CC BY 4.0. To view a copy of this license, visit https://creativecommons.org/licenses/by/4.0/.
+  https://freesound.org/people/deathpunk/sounds/795710
+
+hit_metal_2.mp3
+  "metallic clang" by mokasza is licensed under CC BY 4.0. To view a copy of this license, visit https://creativecommons.org/licenses/by/4.0/.
+  https://freesound.org/people/mokasza/sounds/810180
+
+owl_2.mp3
+  "Owl hoot" by freemaster2 is licensed under CC BY 4.0. To view a copy of this license, visit https://creativecommons.org/licenses/by/4.0/.
+  https://freesound.org/people/freemaster2/sounds/385097
+
+rattle_1.mp3
+  "Roller Cases Handle Rattle" by MattRuthSound is licensed under CC BY 4.0. To view a copy of this license, visit https://creativecommons.org/licenses/by/4.0/.
+  https://freesound.org/people/MattRuthSound/sounds/550368
+
+rattle_2.mp3
+  "Roller cases_12" by MattRuthSound is licensed under CC BY 3.0. To view a copy of this license, visit https://creativecommons.org/licenses/by/3.0/.
+  https://freesound.org/people/MattRuthSound/sounds/550369
+
+sonar_1.mp3
+  "Sonar Ping" by steamb233 is licensed under CC BY 4.0. To view a copy of this license, visit https://creativecommons.org/licenses/by/4.0/.
+  https://freesound.org/people/steamb233/sounds/587813
+
+splash_1.mp3
+  "Water Splash 1" by qubodup is licensed under CC BY 4.0. To view a copy of this license, visit https://creativecommons.org/licenses/by/4.0/.
+  https://freesound.org/people/qubodup/sounds/210428
+
+stun_1.mp3
+  "Chime 0024.wav" by radian is licensed under CC BY 3.0. To view a copy of this license, visit https://creativecommons.org/licenses/by/3.0/.
+  https://freesound.org/people/radian/sounds/63001
+
+tick_1.mp3
+  "Harp glockenspiel ui interface click button 2.wav" by ryusa is licensed under CC BY 4.0. To view a copy of this license, visit https://creativecommons.org/licenses/by/4.0/.
+  https://freesound.org/people/ryusa/sounds/531122
+
+windup_1.mp3
+  "Short riser, note G" by copyc4t is licensed under CC BY 4.0. To view a copy of this license, visit https://creativecommons.org/licenses/by/4.0/.
+  https://freesound.org/people/copyc4t/sounds/458011
+
+
+SOUNDS IN THE PUBLIC DOMAIN (CC0 / PDM; credit not required)
+------------------------------------------------------------
+bang_1.mp3
+  "BACKFIRE.ogg" by CeebFrack is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+  https://freesound.org/people/CeebFrack/sounds/105351
+
+bell_1.mp3
+  "BELL.wav" by kgeshev is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+  https://freesound.org/people/kgeshev/sounds/378799
+
+cage_1.mp3
+  "Cell door 3.aiff" by kd_jack is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+  https://freesound.org/people/kd_jack/sounds/214231
+
+chime_up_1.mp3
+  "correct.mp3" by lionelmatthew001 is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+  https://freesound.org/people/lionelmatthew001/sounds/538333
+
+clock_1.mp3, clock_2.mp3
+  "Clock Tick (Tik Tak)" by KaosMakinesi is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+  https://freesound.org/people/KaosMakinesi/sounds/403001
+
+cow_1.mp3
+  "Cow - Moo 5 - 96kHz.wav" by JarredGibb is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+  https://freesound.org/people/JarredGibb/sounds/233134
+
+creak_1.mp3, creak_2.mp3, creak_3.mp3
+  "wood creaks" by seth-m is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+  https://freesound.org/people/seth-m/sounds/269722
+
+crickets_1.mp3
+  "Crickets Night 2" by PhilllChabbb is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+  https://freesound.org/people/PhilllChabbb/sounds/245834
+
+cupboard_open_1.mp3, cupboard_close_1.mp3
+  "Magnetic latch cupboard door" by wlabarron is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+  https://freesound.org/people/wlabarron/sounds/509112
+
+decoy_1.mp3
+  "Wood Knock Clean Close.wav" by Geoff-Bremner-Audio is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+  https://freesound.org/people/Geoff-Bremner-Audio/sounds/670316
+
+door_close_1.mp3
+  "Wooden Door Closes 8.wav" by NicholasJudy567 is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+  https://freesound.org/people/NicholasJudy567/sounds/672512
+
+downed_1.mp3
+  "Drone of suspense.wav" by reacthor is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+  https://freesound.org/people/reacthor/sounds/130982
+
+fail_1.mp3
+  "buzzer.mp3" by Loyalty_Freak_Music is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+  https://freesound.org/people/Loyalty_Freak_Music/sounds/407466
+
+generator_1.mp3
+  "Diesel Power Generator.flac" by qubodup is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+  https://freesound.org/people/qubodup/sounds/189896
+
+heartbeat_1.mp3
+  "Single Heartbeat Clean HQ_BeatSmith.wav" by Lunardrive is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+  https://freesound.org/people/Lunardrive/sounds/22440
+
+hit_cloth_1.mp3
+  "clothes drop 5" by ZoviPoland is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+  https://freesound.org/people/ZoviPoland/sounds/517729
+
+hit_hay_1.mp3
+  "leaves dry straw brush put down slam.flac" by kyles is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+  https://freesound.org/people/kyles/sounds/454064
+
+hit_metal_1.mp3
+  "Metal Clang sound" by kermite607 is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+  https://freesound.org/people/kermite607/sounds/362625
+
+hit_rubber_1.mp3
+  "Bike Drop Front Tire 2" by Geoff-Bremner-Audio is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+  https://freesound.org/people/Geoff-Bremner-Audio/sounds/730974
+
+hit_wood_1.mp3
+  "Wood Knock" by Mrguff is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+  https://freesound.org/people/Mrguff/sounds/369710
+
+hit_wood_2.mp3
+  "Wood knock" by Raclure is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+  https://freesound.org/people/Raclure/sounds/405549
+
+hurt_1.mp3
+  "Male Grunting In Pain" by elynch0901 is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+  https://freesound.org/people/elynch0901/sounds/464486
+
+owl_1.mp3
+  "Hoot_1.wav" by deleted_user_2104797 is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+  https://freesound.org/people/deleted_user_2104797/sounds/164651
+
+poof_1.mp3
+  "Blow.wav" by deleted_user_2104797 is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+  https://freesound.org/people/deleted_user_2104797/sounds/166126
+
+roll_1.mp3
+  "Rolling Metal Barrel" by Mateusz_Chenc is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+  https://freesound.org/people/Mateusz_Chenc/sounds/512215
+
+slam_1.mp3
+  "Low impact.wav" by AudioPapkin is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+  https://freesound.org/people/AudioPapkin/sounds/430978
+
+squeak_1.mp3, squeak_2.mp3
+  "Tricycle wheel squeek.wav" by TRP is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+  https://freesound.org/people/TRP/sounds/577320
+
+step_grass_1.mp3, step_grass_2.mp3, step_grass_3.mp3, step_grass_4.mp3, step_grass_5.mp3
+  "6 footsteps grass" by whothefuckisjojo is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+  https://freesound.org/people/whothefuckisjojo/sounds/673305
+
+step_stone_1.mp3, step_stone_2.mp3, step_stone_3.mp3, step_stone_4.mp3, step_stone_5.mp3
+  "Stone Steps" by Phil25 is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+  https://freesound.org/people/Phil25/sounds/208103
+
+step_wood_1.mp3, step_wood_2.mp3, step_wood_3.mp3, step_wood_4.mp3, step_wood_5.mp3
+  "Footsteps on Wood Floor.wav" by mrh4hn is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+  https://freesound.org/people/mrh4hn/sounds/426620
+
+success_1.mp3
+  "Soft-Notifications - Bell - Ding-Dong.mp3" by LegitCheese is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+  https://freesound.org/people/LegitCheese/sounds/571513
+
+swing_1.mp3
+  "Swosh swoosh whoosh air sound, free, high quality" by qubodup is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+  https://freesound.org/people/qubodup/sounds/60026
+
+swing_2.mp3
+  "swosh-08.flac - 'stick cutting air'" by qubodup is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+  https://freesound.org/people/qubodup/sounds/59995
+
+switch_1.mp3
+  "Light Switch" by LoafDV is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+  https://freesound.org/people/LoafDV/sounds/238290
+
+thud_1.mp3
+  "body_hit.wav" by insanity54 is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+  https://freesound.org/people/insanity54/sounds/276600
+
+thud_2.mp3
+  "Hit 3" by ihitokage is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+  https://freesound.org/people/ihitokage/sounds/395359
+
+thunder_1.mp3
+  "Distant Thunder Clap_Gentle.wav" by mikala_oidua is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+  https://freesound.org/people/mikala_oidua/sounds/347562
+
+thunder_2.mp3
+  "Distant Thunder 3" by Fission9 is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+  https://freesound.org/people/Fission9/sounds/581124
+
+tractor_1.mp3
+  "Tractor Engine" by lucasfuchs is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+  https://freesound.org/people/lucasfuchs/sounds/518294
+
+unlock_1.mp3
+  "opening Padlock" by NachtmahrTV is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+  https://freesound.org/people/NachtmahrTV/sounds/553258
+
+whoosh_1.mp3
+  "Slow Swosh 40" by qubodup is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+  https://freesound.org/people/qubodup/sounds/60027
+
+wind_1.mp3
+  "wind.ogg" by sleepCircle is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+  https://freesound.org/people/sleepCircle/sounds/22331
+
+work_1.mp3, work_2.mp3
+  "ratchet socket wrench tool" by AlaskaRobotics is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+  https://freesound.org/people/AlaskaRobotics/sounds/551497

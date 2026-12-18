@@ -117,7 +117,7 @@ Read the one section you need. Behaviour is described at length in the linked RE
 ## Rendering and audio
 
 - **Code:** `client/src/core/Renderer.ts`, `client/src/world/`, `client/src/render/`, `client/src/fx/`
-- **Constraints:** everything is procedural ([ASSETS](ASSETS.md)); quality-dependent work reads
+- **Constraints:** visuals are procedural and sounds are recordings with credits ([ASSETS](ASSETS.md)); quality-dependent work reads
   `QUALITY_PRESETS`; avoid per-frame allocations and new draw calls.
 - **Tests:** `test:browser-visual`; `test:perf-m7` for performance-sensitive work
 - **More:** [README › Rendering and performance](../README.md#rendering-and-performance), [Atmosphere and audio](../README.md#atmosphere-and-audio)

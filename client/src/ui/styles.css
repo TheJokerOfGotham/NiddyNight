@@ -697,6 +697,7 @@ body:has(#pause.title-mode:not([hidden])) #lobby > * { visibility: hidden; }
 .set-row > button { justify-self: start; }
 .set-val { font-size: 0.82rem; color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; }
 .set-foot { margin: 0; font-size: 0.82rem; color: var(--muted); max-width: 40rem; line-height: 1.5; }
+.text-link { color: var(--accent-hi); border-radius: var(--r-sm); }
 .fixed-keys p { margin: 0; font-size: 0.8rem; color: var(--muted); line-height: 1.7; }
 .fixed-keys .glyph { color: var(--text); font-size: 0.95em; }
 .pad-status { margin: 0; font-size: 0.8rem; color: var(--muted); line-height: 1.5; }

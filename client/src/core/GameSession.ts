@@ -791,6 +791,9 @@ export class GameSession {
         : name === "You" ? "The hunter picked you up!"
         : `The hunter picked ${name} up — land on the hunter's head to make them drop ${name}!`,
       wriggled_free: hunter ? `${name || "The survivor"} struggled free!` : `${name} struggled free from the hunter!`,
+      put_down: hunter ? `You put ${name || "the survivor"} down`
+        : name === "You" ? "The hunter put you down — you're still down"
+        : `The hunter put ${name} down`,
       gates_powered: hunter ? "The escape gates have power — the survivors can open them" : `The escape gates have power — hold ${this.k("interact")} at a gate's switch to open it`,
       downed: `${name} ${name === "You" ? "are" : "is"} down!`,
       got_up: `${name} got back up`,
@@ -1870,7 +1873,7 @@ export class GameSession {
     const driving = local.form.params.vehicle !== undefined;
     const prompt = !this.inPlay || status === "downed" || status === "carried" ? ""
       : driving ? `${this.usingPad ? `${padTok(bindings.padOf("primary"))} drive  ·  ${padTok(bindings.padOf("sprint"))} brake / reverse  ·  left stick steer` : `${keyTok(bindings.keyLabel("forward"))} drive  ·  ${keyTok(bindings.keyLabel("back"))} brake / reverse  ·  ${keyTok(bindings.keyLabel("left"))} ${keyTok(bindings.keyLabel("right"))} steer`}  ·  fuel ${Math.ceil((me.tractorFuel ?? 0) / 60)} s  ·  ${this.k("interact")} to get off${room.phase === "lobby" || room.phase === "countdown" ? "" : " (you can't get back on)"}`
-      : role === "hunter" && me.carrying && me.action === "" ? `Carrying a survivor  ·  hold ${this.k("interact")} at a prison lock to lock them in`
+      : role === "hunter" && me.carrying && me.action === "" ? `Carrying a survivor  ·  hold ${this.k("interact")} at a prison lock to lock them in  ·  ${this.k("interact")} elsewhere to put them down`
       : interact ? interact
       : local.form.type ? `You are a ${local.form.type.name.toLowerCase()}  ·  ${this.k("revert")} to return to normal${role === "survivor" && room.phase === "active" ? "  ·  machines can only be repaired in normal form" : ""}`
       : role === "hunter" && room.phase === "active" ? `${this.k("primary")} to swing  ·  ${this.k("interact")} next to a downed survivor to pick them up`

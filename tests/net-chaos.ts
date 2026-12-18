@@ -276,7 +276,7 @@ try {
   check("leaks: the hunter never receives survivor-only events or 'hurt'", !H.events.some((x) => survivorOnly.has(x.kind)) && !hunterTypes.has("hurt"), [...hunterTypes].join(","));
   check("leaks: survivors never receive scan results or camping meters", survivors.every((s) => s.received.every((r) => r.type !== "scan" && r.type !== "camp")));
   const positional = H.received.filter((r) => r.type === "event" || r.type === "scan" || r.type === "camp").filter((r) => /"(x|y|z|pos|who)"/.test(JSON.stringify(r.msg)) && !/"who":"/.test(JSON.stringify(r.msg)));
-  const hunterWho = H.events.filter((x) => x.who && !["picked_up", "captured", "rescued", "eliminated", "escaped", "jump_rescue", "wriggled_free"].includes(x.kind));
+  const hunterWho = H.events.filter((x) => x.who && !["picked_up", "captured", "rescued", "eliminated", "escaped", "jump_rescue", "wriggled_free", "put_down"].includes(x.kind));
   check("leaks: no message to the hunter carries a position; 'who' only on public outcomes (captured, rescued...)", positional.length === 0 && hunterWho.length === 0);
 
   // ---- The round ends with effects in flight

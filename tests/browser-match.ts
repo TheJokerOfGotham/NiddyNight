@@ -424,6 +424,17 @@ check("a single E press picks the downed survivor up", carried);
 await sleep(400);
 const carryBanner = await text(victim.page, "#match-banner");
 check("picked up: the survivor is carried on the hunter's shoulder", carried && /carrying you/i.test(carryBanner), carryBanner);
+// Another E press (away from a prison) puts them down: still downed, their get-up time started again.
+await hunter.page.keyboard.press("KeyE");
+const putDown = await waitFor(async () => (await snap(victim.page)).me!.status === "downed", 2000);
+await sleep(500);
+const putHealth = await text(victim.page, "#health-text");
+const upIn = Number(/up in (\d+) s/.exec(putHealth)?.[1] ?? 0);
+check("pressing E again puts the survivor down: still downed, the time to get up restarted", putDown && upIn >= T.downedRecoverTicks / 60 - 2, putHealth);
+await hunter.page.keyboard.press("KeyE");
+const recarried = await waitFor(async () => (await snap(victim.page)).me!.status === "carried", 2000);
+check("and the next press picks them up again", recarried);
+await sleep(400);
 // Carry them to the barn cage's lock and hold E to lock them in.
 await teleport(hunter.page, ...(sites.prisons[0]!.lock.stand as [number, number, number]));
 await sleep(700);

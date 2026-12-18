@@ -8,8 +8,8 @@
  */
 import RAPIER from "@dimforge/rapier3d-compat";
 import {
-  BALANCE, Button, FIXED_DT, HUMAN_FORM, HUNTER_FORM, NO_PROP, PLAYER_SHAPE, POSE, PROP_TYPES, TRACTOR, TRACTOR_FORM,
-  createFormCollider, createMoveState, createPhysicsWorld, findFreeSpot, formSpec, initPhysics, stepMovement,
+  BALANCE, Button, DRIVE_STEPS, FIXED_DT, HUMAN_FORM, HUNTER_FORM, NO_PROP, PLAYER_SHAPE, POSE, PROP_TYPES, TRACTOR, TRACTOR_FORM,
+  createFormCollider, createMoveState, createPhysicsWorld, encodeInputFrame, findFreeSpot, formSpec, initPhysics, parseInputMessage, stepMovement,
   type FormSpec, type MoveInput, type MoveState, type PropInstance,
 } from "@niddynight/shared";
 import { TEST_LEVEL } from "./fixtures/testLevel.js";
@@ -95,7 +95,92 @@ section("Driving (shared step, flat ground)");
   let stopped = -1; k = 0;
   run(IDLE, 60 * 6, () => { k++; if (stopped < 0 && speed(s) < 1e-3) stopped = k; });
   check("let go: it coasts to a stop", stopped > 30 && stopped < 60 * 5, `stopped after ${(stopped / 60).toFixed(1)} s`);
+  // Analog controls (a controller): `drive` replaces the direction buttons.
+  const analog = (throttle: number, steer: number, buttons = 0): MoveInput => ({ ...input(buttons), drive: { throttle: throttle * DRIVE_STEPS, steer: steer * DRIVE_STEPS } });
+  reset(-25, -28, -Math.PI / 2);
+  run(analog(0.5, 0), 60 * 4);
+  check("half a trigger settles at half the top speed", Math.abs(fwd() - T.maxSpeed / 2) < 0.1, `${fwd().toFixed(2)} m/s`);
+  run(analog(0.5, 0.5), 60);
+  const half = s.steer;
+  run(analog(0.5, 1), 60);
+  check("half the stick is half the steering lock", half > 0.05 && Math.abs(half / s.steer - 0.5) < 0.02, `${half.toFixed(2)} of ${s.steer.toFixed(2)} rad`);
+  reset(-25, -28, -Math.PI / 2);
+  run(analog(1, 0), 60);
+  const full = fwd();
+  reset(-25, -28, -Math.PI / 2);
+  run(input(Button.Forward), 60);
+  check("a full trigger drives exactly like W", fwd() === full, `${full.toFixed(2)} m/s`);
+  run(analog(-1, 0), 60 * 3);
+  check("the brake trigger brakes, then reverses", fwd() < -2 && fwd() >= -T.reverseSpeed - 1e-3, `${fwd().toFixed(2)} m/s`);
   check("it stays upright (no tilt, no pose)", s.tiltX === 0 && s.tiltZ === 0 && s.pose === POSE.upright);
+}
+
+// ---------------------------------------------------------------------------
+section("Walls and clutter");
+{
+  // A long wall along X (its face at z = -10) and a low step across x = 20, on flat ground.
+  const box = (x: number, y: number, z: number, w: number, h: number, d: number) => ({ kind: "box" as const, pos: [x, y, z] as [number, number, number], size: [w, h, d] as [number, number, number], color: 0 });
+  const STEP_H = 0.4;
+  const phys = createPhysicsWorld({ ...TEST_LEVEL, props: [], shapes: [box(0, -0.5, 0, 120, 1, 120), box(0, 2, -11, 100, 4, 2), box(20, STEP_H / 2, 20, 0.4, STEP_H, 8)] });
+  const s = createMoveState();
+  const c = createFormCollider(phys, TRACTOR_FORM, 0, 0, 0);
+  const run = (inp: MoveInput, n: number, each?: () => void) => { for (let i = 0; i < n; i++) { stepMovement(phys, c, s, inp, FIXED_DT, TRACTOR_FORM.params); each?.(); } };
+  const place = (x: number, z: number, h: number) => {
+    Object.assign(s, createMoveState(x, -TRACTOR_FORM.centerToBase, z), { heading: h });
+    run(IDLE, 10);
+  };
+  for (const deg of [15, 40]) {
+    // Heading 0 is square at the wall (-Z); turned left until `deg` short of running along it.
+    place(0, 0, ((90 - deg) * Math.PI) / 180);
+    let touched = -1, slowest = Infinity, k = 0;
+    run(input(Button.Forward), 60 * 6, () => { k++; if (touched < 0 && s.z < -8.7) touched = k; if (touched > 0) slowest = Math.min(slowest, speed(s)); });
+    check(`scraping a wall at ${deg}° it carries on along it`, touched > 0 && slowest > 5 && speed(s) > T.maxSpeed * 0.6 && s.x < -10, `slowest ${slowest.toFixed(1)}, then ${speed(s).toFixed(1)} m/s`);
+  }
+  place(0, -4, 0);
+  run(input(Button.Forward), 60 * 3);
+  check("square into a wall it stops, without turning by itself", speed(s) < 0.2 && s.heading === 0);
+  const z0 = s.z;
+  run(IDLE, 60);
+  check("parked against a wall it stays put", s.heading === 0 && Math.abs(s.z - z0) < 0.005, `${((s.z - z0) * 1000).toFixed(1)} mm`);
+  let reached = 0; // (held for good, A then takes it round in a circle)
+  run(input(Button.Forward | Button.Left), 60 * 3, () => { reached = Math.min(reached, s.x); });
+  check("steering away swings it round and off along the wall", reached < -3 && speed(s) > 3, `${speed(s).toFixed(1)} m/s, reached x ${reached.toFixed(1)}`);
+  place(0, -4, 0);
+  run(input(Button.Forward), 60 * 3);
+  run(input(Button.Back), 60 * 2);
+  check("it can always back off a wall", s.z > z0 + 3, `${(s.z - z0).toFixed(1)} m`);
+  // Reversing into the wall at an angle works the same way (tail along the wall).
+  place(0, 0, Math.PI - (50 * Math.PI) / 180);
+  run(input(Button.Back), 60 * 5);
+  check("reversing along a wall doesn't stick either", speed(s) > 2, `${speed(s).toFixed(1)} m/s`);
+  place(26, 20, Math.PI / 2);
+  run(input(Button.Forward), 60 * 3);
+  check(`it rolls over something ${STEP_H} m high instead of stopping at it`, s.x < 17 && speed(s) > 3, `x ${s.x.toFixed(1)}, ${speed(s).toFixed(1)} m/s`);
+  // The physics controller is shared: people keep their own step height.
+  const hs = createMoveState(22, -HUMAN_FORM.centerToBase + 0.02, 20);
+  const hc = createFormCollider(phys, HUMAN_FORM, hs.x, hs.y, hs.z);
+  for (let i = 0; i < 90; i++) stepMovement(phys, hc, hs, input(Button.Forward, Math.PI / 2), FIXED_DT, HUMAN_FORM.params);
+  check("people still can't walk up it", hs.x > 20, `x ${hs.x.toFixed(2)}`);
+
+  // Out of the barn on the real farm: from home, just hold W.
+  const bodies = new PlayerBodies();
+  bodies.spawn("d", 0);
+  const h = TRACTOR.home;
+  bodies.setForm("d", TRACTOR_FORM, { ...createMoveState(h.x, h.y - TRACTOR_FORM.centerToBase, h.z), heading: h.heading, grounded: true }, 0);
+  let jam = 0;
+  for (let i = 0; i < 60 * 4; i++) { bodies.step("d", input(Button.Forward), FIXED_DT); if (i > 30 && speed(bodies.get("d")!.state) < 1) jam++; }
+  check("holding W from home drives out of the barn into the yard without jamming", jam === 0 && bodies.get("d")!.state.x < 0, `x ${bodies.get("d")!.state.x.toFixed(1)}, ${jam} ticks jammed`);
+}
+
+// ---------------------------------------------------------------------------
+section("Analog input on the wire");
+{
+  const f = encodeInputFrame(7, { buttons: 0, yaw: 0, pitch: 0, drive: { throttle: 40, steer: -100 } });
+  const back = parseInputMessage([f]);
+  check("throttle and steering survive the round trip", back?.[0]?.input.drive?.throttle === 40 && back[0].input.drive.steer === -100 && back[0].target === undefined);
+  check("plain and transform frames are unchanged", encodeInputFrame(1, IDLE).length === 4 && encodeInputFrame(1, IDLE, 3).length === 5 && parseInputMessage([[1, 0, 0, 0, 3]])?.[0]?.target === 3);
+  const bad: unknown[][] = [[101, 0], [0, -101], [0.5, 0], [NaN, 0], ["1", 0], [0, null], [0, 0, 0]];
+  check("out-of-range, fractional or non-numeric values are refused", bad.every((d) => parseInputMessage([[1, 0, 0, 0, ...d]]) === null));
 }
 
 // ---------------------------------------------------------------------------

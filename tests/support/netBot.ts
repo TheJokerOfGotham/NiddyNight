@@ -10,8 +10,8 @@ import type { Room } from "@colyseus/sdk";
 import type RAPIER from "@dimforge/rapier3d-compat";
 import {
   Button, ClientMessage, FARM_MAP, FIXED_DT, HUMAN_FORM, NO_PROP, PLAYER_CENTER_HEIGHT, PropColliders, DoorColliders, ServerMessage, TRACTOR, TractorCollider,
-  allowedButtons, insideRect, createFormCollider, createMoveState, createPhysicsWorld, findTransformTarget, formFor, propType, setColliderForm, stepMovement, viewOrigin,
-  type AttackMessage, type FormSpec, type HurtMessage, type InputFrame, type MoveState, type NetRoomState, type NoticeMessage, type PhysicsWorld,
+  allowedButtons, insideRect, createFormCollider, createMoveState, createPhysicsWorld, encodeInputFrame, findTransformTarget, formFor, propType, setColliderForm, stepMovement, viewOrigin,
+  type AttackMessage, type DriveInput, type FormSpec, type HurtMessage, type InputFrame, type MoveState, type NetRoomState, type NoticeMessage, type PhysicsWorld,
   type Role, type RoundEventMessage, type SurvivorStatus, type ScanResultMessage, type SkillCheckMessage, type VoiceSignalIn,
 } from "@niddynight/shared";
 
@@ -90,8 +90,10 @@ export class NetBot {
   readonly voicePeers: string[][] = [];
   readonly voiceSignals: VoiceSignalIn[] = [];
   readonly dread: number[] = [];
+  /** Analog driving controls sent with every frame while set (a controller on the tractor). */
+  drive: DriveInput | undefined;
   private spawnSeq = -1;
-  private pending: Array<{ seq: number; buttons: number; yaw: number; pitch: number }> = [];
+  private pending: Array<{ seq: number; buttons: number; yaw: number; pitch: number; drive?: DriveInput }> = [];
   private lastAck = 0;
   private readonly propCache: string[] = [];
 
@@ -170,7 +172,7 @@ export class NetBot {
     }
     const before = { x: this.state.x, y: this.state.y, z: this.state.z, tiltX: this.state.tiltX, tiltZ: this.state.tiltZ };
     Object.assign(this.state, { x: s.x, y: s.y, z: s.z, vx: s.vx, vy: s.vy, vz: s.vz, grounded: s.grounded, heading: s.heading, tiltX: s.tiltX, tiltZ: s.tiltZ, tiltVX: s.tiltVX, tiltVZ: s.tiltVZ, skillCd: s.skillCd, skillTicks: s.skillTicks, stun: s.stun ?? 0, pose: s.pose ?? 0, poseTicks: s.poseTicks ?? 0, rollHeld: s.rollHeld ?? false, steer: s.steer ?? 0 });
-    for (const p of this.pending) stepMovement(this.phys, this.collider, this.state, { buttons: p.buttons, yaw: p.yaw, pitch: p.pitch }, FIXED_DT, this.form.params);
+    for (const p of this.pending) stepMovement(this.phys, this.collider, this.state, p, FIXED_DT, this.form.params);
     if (formChanged) return; // moving into/out of a prop (or a server teleport) is not a misprediction
     this.maxTiltError = Math.max(this.maxTiltError, Math.abs(before.tiltX - this.state.tiltX), Math.abs(before.tiltZ - this.state.tiltZ));
     const err = Math.hypot(before.x - this.state.x, before.y - this.state.y, before.z - this.state.z);
@@ -202,11 +204,11 @@ export class NetBot {
     for (let k = 0; k < 2; k++) {
       let b = k === 0 ? buttons : buttons & ~Button.Attack; // a swing is one frame
       b = this.answerSkillCheck(b, this.seq + 1);
-      stepMovement(this.phys, this.collider, this.state, { buttons: b, yaw, pitch }, FIXED_DT, this.form.params);
+      stepMovement(this.phys, this.collider, this.state, { buttons: b, yaw, pitch, drive: this.drive }, FIXED_DT, this.form.params);
       const seq = ++this.seq;
-      const frame: InputFrame = k === 0 && target !== undefined ? [seq, b, yaw, pitch, target] : [seq, b, yaw, pitch];
+      const frame: InputFrame = k === 0 && target !== undefined ? [seq, b, yaw, pitch, target] : encodeInputFrame(seq, { buttons: b, yaw, pitch, drive: this.drive });
       frames.push(k === 0 && raw ? [seq, ...raw] : frame);
-      this.pending.push({ seq, buttons: b, yaw, pitch });
+      this.pending.push({ seq, buttons: b, yaw, pitch, drive: this.drive });
     }
     this.room.send(ClientMessage.Input, frames);
     await sleep(1000 / 30);

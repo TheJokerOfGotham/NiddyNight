@@ -107,6 +107,20 @@ check("the public tractor pose stays where she got on while she drives", Math.hy
 check("it drives (her body is the tractor)", moved > 4, `${moved.toFixed(1)} m, top ${top.toFixed(1)} m/s`);
 check("her prediction matches the server while driving", A.maxCorrection < 0.05, `${A.corrections} corrections, max ${(A.maxCorrection * 1000).toFixed(1)} mm`);
 
+// Analog controls, as from a controller: half throttle and part steering, then the brake.
+A.corrections = 0;
+A.maxCorrection = 0;
+const rev0 = A.server.steer;
+A.drive = { throttle: 50, steer: 35 };
+let analogTop = 0, analogSteer = 0;
+for (let i = 0; i < 60; i++) { await A.tick(0, yaw); analogTop = Math.max(analogTop, Math.hypot(A.server.vx, A.server.vz)); analogSteer = Math.max(analogSteer, A.server.steer); }
+A.drive = { throttle: -100, steer: 0 };
+for (let i = 0; i < 15; i++) await A.tick(0, yaw);
+A.drive = undefined;
+await A.settle(10);
+check("analog throttle and steering drive it on the server", analogTop > 1 && analogTop < BALANCE.tractor.maxSpeed * 0.55 && analogSteer > 0.05, `top ${analogTop.toFixed(1)} m/s, steer ${rev0.toFixed(2)} -> ${analogSteer.toFixed(2)}`);
+check("her prediction matches with analog controls too", A.maxCorrection < 0.05, `${A.corrections} corrections, max ${(A.maxCorrection * 1000).toFixed(1)} mm`);
+
 // --- Get off: can't get back on.
 await pressE(A);
 check("E again: she gets off, in normal form", await waitFor(() => A.server.driving === false && !st().tractorDriver && A.form.key === "human", 2000));

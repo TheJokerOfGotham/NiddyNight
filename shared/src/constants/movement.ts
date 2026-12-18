@@ -70,6 +70,9 @@ export interface VehicleParams {
   minSteer: number;
   steerRate: number;
   steerReturn: number;
+  stepHeight: number;
+  wallTurn: number;
+  headOnDeg: number;
 }
 
 /**
@@ -226,6 +229,9 @@ export const TRACTOR_MOVE: MoveParams = {
     minSteer: BALANCE.tractor.minSteer,
     steerRate: BALANCE.tractor.steerRate,
     steerReturn: BALANCE.tractor.steerReturn,
+    stepHeight: BALANCE.tractor.stepHeight,
+    wallTurn: BALANCE.tractor.wallTurn,
+    headOnDeg: BALANCE.tractor.headOnDeg,
   },
 };
 

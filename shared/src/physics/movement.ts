@@ -3,7 +3,7 @@ import { HUMAN_MOVE, MOVEMENT, PLAYER_SHAPE, STAMINA, type MoveParams, type Pose
 import { POSE, ROLLING, TIPPING } from "../constants/props.js";
 import { yawToQuat } from "../map/geometry.js";
 import { normalizeAngle } from "../protocols/messages.js";
-import { Button, type MoveInput, type MoveState } from "../types/player.js";
+import { Button, DRIVE_STEPS, type MoveInput, type MoveState } from "../types/player.js";
 import type { PhysicsWorld } from "./world.js";
 
 /**
@@ -407,39 +407,48 @@ function fits(phys: PhysicsWorld, shape: RAPIER.Shape, x: number, y: number, z: 
 }
 
 /**
- * Driving (the tractor). WASD give a wish direction relative to the camera, as on
- * foot; the vehicle turns toward it at a limited rate (slower at a crawl) and drives
- * along its own heading, picking up speed slowly. Pointing far from where it heads,
- * it slows to a crawl and swings round in an arc. Nothing held: it brakes to a stop.
- * No jumping, sprinting or skills; walls stop it like anything else.
+ * Driving (the tractor): car controls, independent of the camera. W / S are throttle and
+ * brake / reverse, A / D steer (or `input.drive`, the analog version from a controller:
+ * half a trigger is half the speed, half the stick half the lock). It turns in arcs, only
+ * while rolling. Nothing held: it coasts to a stop. Low things are rolled over; a wall met
+ * at an angle turns the nose along it, one met square stops it (steering away swings it
+ * round). No jumping, sprinting or skills.
  */
 function stepVehicle(phys: PhysicsWorld, collider: RAPIER.Collider, state: MoveState, input: MoveInput, dt: number, params: MoveParams, v: VehicleParams): void {
   let b = input.buttons;
+  let drive = input.drive;
   if (state.stun > 0) {
     state.stun--;
     b = 0;
+    drive = undefined;
   }
   if (state.skillCd > 0) state.skillCd--;
   if (state.skillTicks > 0) state.skillTicks--;
   stepStamina(state, params, false);
   const grounded0 = state.grounded;
 
-  // Car controls, independent of where the camera looks: W throttle, S brake then reverse, A/D steer.
-  const throttle = ((b & Button.Forward) !== 0 ? 1 : 0) - ((b & Button.Back) !== 0 ? 1 : 0);
-  const steerIn = ((b & Button.Left) !== 0 ? 1 : 0) - ((b & Button.Right) !== 0 ? 1 : 0);
+  // Throttle (+) / brake and reverse (-), and steering (+ = left), each -1..1.
+  const throttle = drive ? drive.throttle / DRIVE_STEPS : ((b & Button.Forward) !== 0 ? 1 : 0) - ((b & Button.Back) !== 0 ? 1 : 0);
+  const steerIn = drive ? drive.steer / DRIVE_STEPS : ((b & Button.Left) !== 0 ? 1 : 0) - ((b & Button.Right) !== 0 ? 1 : 0);
 
   // Signed speed along the heading (forward for heading h is (-sin h, -cos h)); negative = reversing.
   let hx = -Math.sin(state.heading), hz = -Math.cos(state.heading);
   let speed = state.vx * hx + state.vz * hz;
   if (state.grounded) {
+    // A light touch of the brake still slows it at least as much as coasting.
+    const brakeBy = Math.max(v.coast, v.brake * Math.abs(throttle)) * dt;
     if (throttle > 0) {
       // Forward: brake first if rolling backwards; ease off toward top speed (no hard cap feel).
-      if (speed < 0) speed = Math.min(0, speed + v.brake * dt);
-      else speed = Math.min(v.maxSpeed, speed + v.accel * dt * (1 - 0.55 * (speed / v.maxSpeed)));
+      const top = v.maxSpeed * throttle;
+      if (speed < 0) speed = Math.min(0, speed + brakeBy);
+      else if (speed > top) speed = Math.max(top, speed - v.coast * dt); // eased off the trigger
+      else speed = Math.min(top, speed + v.accel * dt * (1 - 0.55 * (speed / v.maxSpeed)));
     } else if (throttle < 0) {
       // S: brake hard while rolling forward, then reverse (slowly).
-      if (speed > 0.05) speed = Math.max(0, speed - v.brake * dt);
-      else speed = Math.max(-v.reverseSpeed, speed - v.accel * 0.6 * dt);
+      const top = v.reverseSpeed * throttle;
+      if (speed > 0.05) speed = Math.max(0, speed - brakeBy);
+      else if (speed < top) speed = Math.min(top, speed + v.coast * dt);
+      else speed = Math.max(top, speed - v.accel * 0.6 * dt);
     } else {
       speed = speed > 0 ? Math.max(0, speed - v.coast * dt) : Math.min(0, speed + v.coast * dt);
     }
@@ -448,7 +457,7 @@ function stepVehicle(phys: PhysicsWorld, collider: RAPIER.Collider, state: MoveS
   // Steering: the front wheels turn in (and straighten) at a limited rate; less lock at speed.
   const lock = v.maxSteer + (v.minSteer - v.maxSteer) * Math.min(1, Math.abs(speed) / v.maxSpeed);
   const target = steerIn * lock;
-  const rate = (steerIn === 0 || Math.sign(target) !== Math.sign(state.steer) ? v.steerReturn : v.steerRate) * dt;
+  const rate = (steerIn === 0 || Math.sign(target) !== Math.sign(state.steer) || Math.abs(target) < Math.abs(state.steer) ? v.steerReturn : v.steerRate) * dt;
   state.steer = Math.fround(state.steer + Math.max(-rate, Math.min(rate, target - state.steer)));
   if (Math.abs(state.steer) > lock) state.steer = Math.fround(Math.sign(state.steer) * lock);
   // Bicycle model: it turns only while rolling, along an arc of radius wheelbase / tan(steer)
@@ -470,16 +479,22 @@ function stepVehicle(phys: PhysicsWorld, collider: RAPIER.Collider, state: MoveS
   collider.setTranslation({ x: state.x, y: state.y, z: state.z });
   // As on foot: driving on the ground asks for no downward motion (snap-to-ground keeps it down).
   const desired = { x: state.vx * dt, y: grounded0 && Math.abs(speed) > 0.05 ? 0 : state.vy * dt, z: state.vz * dt };
+  // Big wheels: higher steps than on foot (the controller is shared, so put it back).
+  ctrl.enableAutostep(v.stepHeight, PLAYER_SHAPE.minStepWidth, false);
   ctrl.computeColliderMovement(collider, desired, phys.rapier.QueryFilterFlags.EXCLUDE_SENSORS);
+  ctrl.enableAutostep(PLAYER_SHAPE.maxStepHeight, PLAYER_SHAPE.minStepWidth, false);
   const moved = ctrl.computedMovement();
   state.x += moved.x;
   state.y += moved.y;
   state.z += moved.z;
-  if (touchedWall(ctrl)) {
-    state.vx = moved.x / dt;
-    state.vz = moved.z / dt;
-  }
   const groundedNow = ctrl.computedGrounded() && state.vy <= 0;
+  if (touchedWall(ctrl)) {
+    if (groundedNow && grounded0) scrapeWall(ctrl, state, speed, steerIn, Math.hypot(moved.x, moved.z) / dt, dt, v);
+    else {
+      state.vx = moved.x / dt;
+      state.vz = moved.z / dt;
+    }
+  }
   if (groundedNow) state.vy = 0;
   else if (state.vy > 0 && moved.y < desired.y - 1e-4) state.vy = 0;
   state.grounded = groundedNow;
@@ -487,6 +502,50 @@ function stepVehicle(phys: PhysicsWorld, collider: RAPIER.Collider, state: MoveS
   state.pose = state.poseTicks = 0;
   quantizeState(state);
   collider.setTranslation({ x: state.x, y: state.y, z: state.z });
+}
+
+/**
+ * A vehicle rolling at `speed` touched a wall and really moved at `slid` m/s along it. The nose
+ * (the tail, in reverse) swings toward the way along the wall while its speed along the wall
+ * carries on. Keeping only the part of that along the heading, tick after tick, would bleed it
+ * dry and leave it stuck to the wall, too slow to steer off.
+ */
+function scrapeWall(ctrl: RAPIER.KinematicCharacterController, state: MoveState, speed: number, steerIn: number, slid: number, dt: number, v: VehicleParams): void {
+  const dir = speed < 0 ? -1 : 1;
+  const tx = -Math.sin(state.heading) * dir, tz = -Math.cos(state.heading) * dir; // direction of travel
+  // The wall it runs into most squarely.
+  const minUp = Math.cos((PLAYER_SHAPE.maxSlopeClimbDeg * Math.PI) / 180);
+  let into = 0, nx = 0, nz = 0;
+  for (let i = 0, n = ctrl.numComputedCollisions(); i < n; i++) {
+    const normal = ctrl.computedCollision(i)?.normal1;
+    if (!normal || normal.y >= minUp) continue;
+    const len = Math.hypot(normal.x, normal.z);
+    if (len < 1e-6) continue;
+    const d = -(tx * normal.x + tz * normal.z) / len;
+    if (d > into) { into = d; nx = normal.x / len; nz = normal.z / len; }
+  }
+  let kept = Math.min(slid, Math.abs(speed));
+  if (into > 0 && Math.abs(speed) > 0.05) {
+    // Which way round: where it already slides, or, met square, where the driver steers
+    // (+1 turns left, as `heading` grows; reversing, the wheels swing the travel the other way).
+    const side = tz * nx - tx * nz;
+    const headOn = into > Math.cos((v.headOnDeg * Math.PI) / 180);
+    const turn = headOn ? Math.sign(steerIn) * dir : Math.sign(side);
+    let left = Math.asin(Math.min(1, into)); // angle still to go to run along the wall
+    const along = Math.abs(speed) * Math.cos(left);
+    if (turn !== 0) {
+      const by = Math.min(left, v.wallTurn * dt);
+      left -= by;
+      state.heading = normalizeAngle(state.heading + turn * by);
+    }
+    // Rapier refuses a whole move now and then while in contact: one such tick costs a little
+    // speed, only being really blocked (a corner) stops it.
+    const real = slid >= along * 0.5 ? slid : Math.max(slid, along * 0.8);
+    // The speed along the new heading that has this much along the wall (never a gain).
+    kept = Math.min(Math.abs(speed), real / Math.max(Math.cos(left), 0.34));
+  }
+  state.vx = -Math.sin(state.heading) * kept * dir;
+  state.vz = -Math.cos(state.heading) * kept * dir;
 }
 
 /** Collide-and-slide of the controlled collider (already shaped and placed) by v·dt; returns the movement. */

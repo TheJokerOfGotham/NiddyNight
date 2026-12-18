@@ -177,6 +177,14 @@ export const BALANCE = {
     /** How fast the wheels turn in (rad/s) and straighten back when A/D is let go. */
     steerRate: 2.2,
     steerReturn: 3.2,
+    /** Rolls over things this high (m) instead of stopping dead at them (people step 0.35). */
+    stepHeight: 0.45,
+    /**
+     * Scraping a wall: the nose swings round along it at up to this rate (rad/s) and it keeps its
+     * speed along the wall. Within `headOnDeg` of square it just stops, unless steering away.
+     */
+    wallTurn: 2.6,
+    headOnDeg: 20,
     /** Fuel per ride (20 s of driving). */
     fuelTicks: 20 * 60,
     /** A hunter's hit on the tractor throws the driver off with this much damage. */

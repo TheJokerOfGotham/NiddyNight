@@ -89,9 +89,9 @@ export interface PadActionInfo {
 }
 
 export const PAD_ACTIONS: readonly PadActionInfo[] = [
-  { id: "primary", label: "Copy prop / swing", desc: "Survivor: become the prop under the crosshair · Hunter: swing" },
+  { id: "primary", label: "Copy prop / swing", desc: "Survivor: become the prop under the crosshair · Hunter: swing · Tractor: drive" },
   { id: "jump", label: "Jump", desc: "Land on the hunter's head as a prop to stun them", buttons: Button.Jump },
-  { id: "sprint", label: "Sprint / roll", desc: "Sprint in normal form · roll as a round prop", buttons: Button.Sprint | Button.Roll },
+  { id: "sprint", label: "Sprint / roll", desc: "Sprint in normal form · roll as a round prop · Tractor: brake / reverse", buttons: Button.Sprint | Button.Roll },
   { id: "interact", label: "Interact", desc: "Hold: repair, gate switch, rescue, pick up, lock up · Press: doors, lights, skill checks", buttons: Button.Interact },
   { id: "revert", label: "Return to normal form", desc: "Drop your disguise", buttons: Button.Revert },
   { id: "ability1", label: "Ability 1", desc: "Hunter: Prop Scan · Survivor (disguised): Decoy", buttons: Button.Ability1 },

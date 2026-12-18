@@ -1169,8 +1169,10 @@ export class GameSession {
   private tick(local: LocalPlayer): void {
     // The same role/state rules the server applies (held hunter, downed survivor), so prediction agrees.
     // Controller buttons only while playing (not in the lineup or a menu).
-    const padBits = this.lineupShown || this.lastPauseShown ? (this.pad.clear(), 0) : this.pad.sample();
-    let buttons = (this.keyboard.sample() | padBits) & allowedButtons(this.role as Role, this.status, this.room?.phase ?? "lobby", this.me?.carrying ?? false);
+    const padOff = this.lineupShown || this.lastPauseShown === true;
+    const padBits = padOff ? (this.pad.clear(), 0) : this.pad.sample();
+    const keyBits = this.keyboard.sample();
+    let buttons = (keyBits | padBits) & allowedButtons(this.role as Role, this.status, this.room?.phase ?? "lobby", this.me?.carrying ?? false);
     // Stunned by a head-jump: the server ignores these too (movement is frozen by the shared step).
     if (local.state.stun > 0) buttons &= ~(Button.Attack | Button.Ability1 | Button.Ability2 | Button.Interact);
     if (this.pendingSwing) {
@@ -1178,18 +1180,30 @@ export class GameSession {
       buttons |= Button.Attack;
     }
     const input: MoveInput = { buttons, yaw: this.look.yaw, pitch: this.look.pitch };
+    // Driving with the controller is analog; direction keys held on the keyboard win.
+    const vehicle = local.form.params.vehicle !== undefined;
+    if (vehicle && !padOff && (keyBits & (Button.Forward | Button.Back | Button.Left | Button.Right)) === 0) {
+      const drive = this.pad.drive();
+      if (drive) input.drive = drive;
+    }
+    const speedBefore = Math.hypot(local.state.vx, local.state.vz);
     // A click becomes a transform request on this frame, with the target resolved
     // from the same state and view direction the server will validate it with.
     let target: number | undefined;
     if (this.pendingClick) {
       this.pendingClick = false;
-      const t = this.crosshair === "occupied" || local.form.params.vehicle ? null : local.transformTarget(input.yaw, input.pitch);
+      const t = this.crosshair === "occupied" || vehicle ? null : local.transformTarget(input.yaw, input.pitch);
       if (t !== null && t !== local.form.prop && !this.occupied.has(t)) {
         target = t;
         this.actionLockUntil = performance.now() + ACTION_WAIT_MS;
       }
     }
     const seq = local.predict(input);
+    // Ran into something: far more speed gone in one tick than the brake can take.
+    if (vehicle) {
+      const lost = speedBefore - Math.hypot(local.state.vx, local.state.vz);
+      if (lost > 1.5) this.pad.rumble(Math.min(1, lost / 8), 160);
+    }
     this.outbox.push(encodeInputFrame(seq, input, target));
     this.ticks++;
     // Batch 2 ticks per message: ~30 msgs/s instead of 60, same input fidelity.
@@ -1832,7 +1846,7 @@ export class GameSession {
     const interact = this.inPlay && status !== "downed" && status !== "carried" && me.action === "" ? this.interactPrompt() : "";
     const driving = local.form.params.vehicle !== undefined;
     const prompt = !this.inPlay || status === "downed" || status === "carried" ? ""
-      : driving ? `${this.usingPad ? "Left stick: drive and steer" : `${keyTok(bindings.keyLabel("forward"))} drive  ·  ${keyTok(bindings.keyLabel("back"))} brake / reverse  ·  ${keyTok(bindings.keyLabel("left"))} ${keyTok(bindings.keyLabel("right"))} steer`}  ·  fuel ${Math.ceil((me.tractorFuel ?? 0) / 60)} s  ·  ${this.k("interact")} to get off${room.phase === "lobby" || room.phase === "countdown" ? "" : " (you can't get back on)"}`
+      : driving ? `${this.usingPad ? `${padTok(bindings.padOf("primary"))} drive  ·  ${padTok(bindings.padOf("sprint"))} brake / reverse  ·  left stick steer` : `${keyTok(bindings.keyLabel("forward"))} drive  ·  ${keyTok(bindings.keyLabel("back"))} brake / reverse  ·  ${keyTok(bindings.keyLabel("left"))} ${keyTok(bindings.keyLabel("right"))} steer`}  ·  fuel ${Math.ceil((me.tractorFuel ?? 0) / 60)} s  ·  ${this.k("interact")} to get off${room.phase === "lobby" || room.phase === "countdown" ? "" : " (you can't get back on)"}`
       : role === "hunter" && me.carrying && me.action === "" ? `Carrying a survivor  ·  hold ${this.k("interact")} at a prison lock to lock them in`
       : interact ? interact
       : local.form.type ? `You are a ${local.form.type.name.toLowerCase()}  ·  ${this.k("revert")} to return to normal${role === "survivor" && room.phase === "active" ? "  ·  machines can only be repaired in normal form" : ""}`
@@ -2139,7 +2153,8 @@ export class GameSession {
     if (pad.pressed(PAD.Start)) { this.padOpenMenu(); return; }
     if (this.lastPauseShown) return;
     pad.applyLook(this.look, dt);
-    if (pad.pressed(bindings.padOf("primary"))) this.primaryAction();
+    // On the tractor this button is the gas pedal.
+    if (pad.pressed(bindings.padOf("primary")) && !this.local?.form.params.vehicle) this.primaryAction();
     if (pad.pressed(bindings.padOf("ready"))) this.toggleReady();
     if (pad.pressed(bindings.padOf("mic"))) this.toggleMic();
     if (pad.pressed(bindings.padOf("global"))) this.toggleGlobalVoice();
@@ -2171,7 +2186,7 @@ export class GameSession {
 
   /** Tests: controller state. */
   debugPad() {
-    return { connected: this.pad.connected, padPlay: this.padPlay, menu: this.lastPauseShown === true, usingPad: this.usingPad, yaw: this.look.yaw, pitch: this.look.pitch, layout: this.pad.layout, held: this.pad.heldNames() };
+    return { connected: this.pad.connected, padPlay: this.padPlay, menu: this.lastPauseShown === true, usingPad: this.usingPad, yaw: this.look.yaw, pitch: this.look.pitch, layout: this.pad.layout, drive: this.pad.drive(), held: this.pad.heldNames() };
   }
 
   /** Everyone in the room, in a stable order (by colour slot), for the lineup. */

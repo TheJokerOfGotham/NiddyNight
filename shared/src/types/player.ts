@@ -49,7 +49,18 @@ export interface MoveInput {
   yaw: number;
   /** Radians, clamped to +/- MOVEMENT.pitchLimit. */
   pitch: number;
+  /** Analog driving controls (a controller on the tractor); absent: the direction buttons drive. Ignored on foot. */
+  drive?: DriveInput;
 }
+
+/** Analog driving controls in whole steps of 1 / DRIVE_STEPS, so client and server read exactly the same value. */
+export interface DriveInput {
+  /** -DRIVE_STEPS (full brake / reverse) .. DRIVE_STEPS (full throttle). */
+  throttle: number;
+  /** -DRIVE_STEPS (full right) .. DRIVE_STEPS (full left), like the steering angle. */
+  steer: number;
+}
+export const DRIVE_STEPS = 100;
 
 /** The physical state the movement step reads and writes. Position is the capsule centre. */
 export interface MoveState {

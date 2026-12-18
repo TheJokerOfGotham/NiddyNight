@@ -1,6 +1,6 @@
 import { MOVEMENT } from "../constants/movement.js";
 import { PLAYER_NAME_MAX_LENGTH, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH } from "../constants/game.js";
-import { ALL_BUTTONS_MASK, type MoveInput } from "../types/player.js";
+import { ALL_BUTTONS_MASK, DRIVE_STEPS, type MoveInput } from "../types/player.js";
 import { MIC_STATES, VOICE, type MicState } from "../social.js";
 
 /** Client -> server message types. */
@@ -242,7 +242,9 @@ export interface JoinOptions {
 
 /**
  * One input frame on the wire: [seq, buttons, yaw, pitch] or, on the tick the
- * player clicks a prop, [seq, buttons, yaw, pitch, targetPropId].
+ * player clicks a prop, [seq, buttons, yaw, pitch, targetPropId]. Driving with
+ * a controller: [seq, buttons, yaw, pitch, throttle, steer] (see DriveInput; a
+ * driver can't transform, so a frame never needs both).
  * A tuple keeps msgpack payloads small (no repeated keys).
  *
  * Carrying actions inside the input stream means the server applies them at
@@ -251,7 +253,8 @@ export interface JoinOptions {
  */
 export type InputFrame =
   | [seq: number, buttons: number, yaw: number, pitch: number]
-  | [seq: number, buttons: number, yaw: number, pitch: number, target: number];
+  | [seq: number, buttons: number, yaw: number, pitch: number, target: number]
+  | [seq: number, buttons: number, yaw: number, pitch: number, throttle: number, steer: number];
 
 /** Payload of ClientMessage.Input: frames in ascending seq order. */
 export type InputMessage = InputFrame[];
@@ -266,8 +269,11 @@ export const MAX_FRAMES_PER_MESSAGE = 8;
 export const MAX_PROP_ID = 4095;
 
 export function encodeInputFrame(seq: number, input: MoveInput, target?: number): InputFrame {
+  if (input.drive && target === undefined) return [seq, input.buttons, input.yaw, input.pitch, input.drive.throttle, input.drive.steer];
   return target === undefined ? [seq, input.buttons, input.yaw, input.pitch] : [seq, input.buttons, input.yaw, input.pitch, target];
 }
+
+const isDriveAxis = (v: unknown): v is number => Number.isInteger(v) && Math.abs(v as number) <= DRIVE_STEPS;
 
 /** `target` is present only on a frame where the player asked to transform into that prop. */
 export type ParsedFrame = { seq: number; input: MoveInput; target?: number };
@@ -281,8 +287,8 @@ export function parseInputMessage(raw: unknown): ParsedFrame[] | null {
   const out: ParsedFrame[] = [];
   let prevSeq = -Infinity;
   for (const frame of raw) {
-    if (!Array.isArray(frame) || (frame.length !== 4 && frame.length !== 5)) return null;
-    const [seq, buttons, yaw, pitch, target] = frame as unknown[];
+    if (!Array.isArray(frame) || frame.length < 4 || frame.length > 6) return null;
+    const [seq, buttons, yaw, pitch, target, steer] = frame as unknown[];
     if (!Number.isSafeInteger(seq) || (seq as number) < 0) return null;
     if (!Number.isInteger(buttons) || (buttons as number) < 0 || ((buttons as number) & ~ALL_BUTTONS_MASK) !== 0) {
       return null;
@@ -290,6 +296,7 @@ export function parseInputMessage(raw: unknown): ParsedFrame[] | null {
     if (typeof yaw !== "number" || !Number.isFinite(yaw)) return null;
     if (typeof pitch !== "number" || !Number.isFinite(pitch)) return null;
     if (frame.length === 5 && (!Number.isInteger(target) || (target as number) < 0 || (target as number) > MAX_PROP_ID)) return null;
+    if (frame.length === 6 && (!isDriveAxis(target) || !isDriveAxis(steer))) return null;
     if ((seq as number) <= prevSeq) return null; // must be strictly ascending within a message
     prevSeq = seq as number;
     const parsed: ParsedFrame = {
@@ -301,6 +308,7 @@ export function parseInputMessage(raw: unknown): ParsedFrame[] | null {
       },
     };
     if (frame.length === 5) parsed.target = target as number;
+    if (frame.length === 6) parsed.input.drive = { throttle: target as number, steer: steer as number };
     out.push(parsed);
   }
   return out;

@@ -30,7 +30,7 @@ non-zero on failure. What each suite asserts, in detail: [README › Automated](
 | Schema, messages, visibility | `test:net-security` plus the feature's `net-*` suite |
 | Voice, proximity | `test:social`, `test:net-lobby`, `test:browser-voice` |
 | Menus, HUD | `test:browser-ui` |
-| Controller | `test:gamepad` |
+| Controller | `test:gamepad`; `test:tractor` if driving changed |
 | Rendering | `test:browser-visual`; `test:perf-m7` if it could cost frame time |
 | Docs only | `node scripts/check-docs.mjs` |
 

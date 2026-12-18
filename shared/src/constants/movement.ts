@@ -197,6 +197,19 @@ export const HUMAN_MOVE: MoveParams = {
   stamina: true,
 };
 
+/**
+ * A downed survivor crawling: the human body at BALANCE.downed.crawlSpeed, no sprint
+ * (allowedButtons also masks sprint and jump), no stamina use. Chosen by moveParams().
+ */
+export const CRAWL_MOVE: MoveParams = {
+  ...HUMAN_MOVE,
+  walkSpeed: BALANCE.downed.crawlSpeed,
+  sprintSpeed: BALANCE.downed.crawlSpeed,
+  groundAccel: 12,
+  groundDecel: 14,
+  stamina: false,
+};
+
 /** The hunter: same body as a human, tuned to chase (see BALANCE.hunter); unlimited sprint. */
 export const HUNTER_MOVE: MoveParams = {
   ...HUMAN_MOVE,

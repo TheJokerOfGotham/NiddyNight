@@ -8,7 +8,8 @@ import { PLAYER_CENTER_HEIGHT } from "./constants/movement.js";
  * server (authoritative) and by client prediction, so a held hunter or a
  * downed survivor never mispredicts.
  *  - The hunter is held at the spawn during the preparation phase (no moving, no swinging).
- *  - A downed survivor can't move, jump, transform, interact, attack or use abilities; they still fall if mid-air.
+ *  - A downed survivor can only crawl (the four movement keys, at CRAWL_MOVE's speed): no sprint, jump,
+ *    roll, transform, interact, attack or abilities; they still fall if mid-air.
  *  - A carried survivor does nothing at all (the server holds their body on the hunter's shoulder),
  *    and the hunter carrying them can't sprint.
  *  - Abilities: the hunter's only while the round is active; survivors' in the head start and the
@@ -16,7 +17,8 @@ import { PLAYER_CENTER_HEIGHT } from "./constants/movement.js";
  */
 export function allowedButtons(role: Role, status: SurvivorStatus, phase: MatchPhase, carrying = false): number {
   if (role === "hunter" && (phase === "preparation" || phase === "countdown")) return 0;
-  if (status === "downed" || status === "carried") return 0;
+  if (status === "downed") return Button.Forward | Button.Back | Button.Left | Button.Right;
+  if (status === "carried") return 0;
   if (role === "hunter") {
     const abilities = phase === "active" ? 0 : Button.Ability1 | Button.Ability2;
     return ALL_BUTTONS_MASK & ~Button.Revert & ~abilities & ~(carrying ? Button.Sprint : 0);

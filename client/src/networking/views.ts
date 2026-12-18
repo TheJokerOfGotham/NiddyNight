@@ -41,7 +41,7 @@ export function makeMe(p: NetPlayer, team: NetTeam | undefined, body: NetBody | 
     ...copyPublic(p),
     health: team?.health ?? 100, status: team?.status ?? "none", captures: team?.captures ?? 0, action: team?.action ?? "",
     actionProgress: team?.actionProgress ?? 0, protectedUntil: team?.protectedUntil ?? 0, abilityReadyTick: team?.abilityReadyTick ?? 0,
-    decoysLeft: team?.decoysLeft ?? 0, propHealth: team?.propHealth ?? 0, carrying: team?.carrying ?? false, tractorUsed: team?.tractorUsed ?? false, tractorFuel: team?.tractorFuel ?? 0, scanTick: body?.scanTick ?? 0, prop: body?.prop ?? NO_PROP,
+    decoysLeft: team?.decoysLeft ?? 0, propHealth: team?.propHealth ?? 0, carrying: team?.carrying ?? false, tractorUsed: team?.tractorUsed ?? false, tractorFuel: team?.tractorFuel ?? 0, downedTick: team?.downedTick ?? 0, recoverTick: team?.recoverTick ?? 0, scanTick: body?.scanTick ?? 0, prop: body?.prop ?? NO_PROP,
   };
 }
 

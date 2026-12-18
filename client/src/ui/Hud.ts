@@ -104,6 +104,7 @@ export class Hud {
   private readonly health = el("health");
   private readonly healthFill = el("health-fill");
   private readonly healthText = el("health-text");
+  private readonly healthDown = el("health-down");
   private readonly stamina = el("stamina");
   private readonly staminaFill = el("stamina-fill");
   private lastStamina = -2;
@@ -151,7 +152,7 @@ export class Hud {
   private lastBlind: string | null | undefined = undefined;
   private lastResultsKey = "";
   private lastMatchKey = "";
-  private lastHealth = -1;
+  private lastHealth = "";
   private lastCooldown = -1;
   private noticeTimer = 0;
   private crosshairState: CrosshairState = "none";
@@ -884,10 +885,14 @@ export class Hud {
     el("results-foot").textContent = r.foot;
   }
 
-  /** Survivor's own health (null hides the bar). */
-  setHealth(health: number | null, max: number): void {
-    if (health === this.lastHealth) return;
-    this.lastHealth = health ?? -1;
+  /**
+   * Survivor's own health (null hides the bar). `down`: downed, with how far the wait
+   * to get back up has gone (0..1) and the seconds left; the bar fills with red as it runs out.
+   */
+  setHealth(health: number | null, max: number, down: { frac: number; secs: number } | null = null): void {
+    const key = health === null ? "" : `${health}|${down ? `${down.frac.toFixed(3)}|${down.secs}` : ""}`;
+    if (key === this.lastHealth) return;
+    this.lastHealth = key;
     this.health.hidden = health === null;
     if (health === null) {
       this.vignette.classList.remove("injured");
@@ -895,7 +900,9 @@ export class Hud {
     }
     const f = Math.max(0, health) / max;
     this.healthFill.style.width = `${(f * 100).toFixed(0)}%`;
-    this.healthText.textContent = `${Math.max(0, health)} / ${max}`;
+    this.health.classList.toggle("down", !!down);
+    this.healthDown.style.width = down ? `${(Math.min(1, Math.max(0, down.frac)) * 100).toFixed(1)}%` : "0";
+    this.healthText.textContent = down ? `Down · up in ${down.secs} s` : `${Math.max(0, health)} / ${max}`;
     this.health.classList.toggle("injured", f < 1 && f > 0.34);
     this.health.classList.toggle("critical", f <= 0.34);
     this.vignette.classList.toggle("injured", f < 1 && health > 0);

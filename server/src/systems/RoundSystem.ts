@@ -222,6 +222,17 @@ export class RoundSystem {
     this.needsRelease.clear();
   }
 
+  /** The tick a survivor went down (0 if not down). Sent to them and their team only. */
+  downedTickOf(id: string): number {
+    return this.downedAt.get(id) ?? 0;
+  }
+
+  /** The tick a downed survivor gets up by themselves (0 if not down). Sent to them and their team only. */
+  recoverTickOf(id: string): number {
+    const at = this.downedAt.get(id);
+    return at === undefined ? 0 : at + this.timing.downedRecoverTicks;
+  }
+
   /** A survivor's health reached zero: downed (frozen in place; the room drops a disguise to human form). */
   down(id: string, p: RoundPlayer, tick: number, fx: RoundEffects): void {
     p.status = "downed";

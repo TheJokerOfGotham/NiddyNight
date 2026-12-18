@@ -1,5 +1,5 @@
 import RAPIER from "@dimforge/rapier3d-compat";
-import { HUMAN_MOVE, HUNTER_MOVE, HUNTER_MOVE_QUICK, PLAYER_CENTER_HEIGHT, PLAYER_SHAPE, TRACTOR_MOVE, type MoveParams } from "../constants/movement.js";
+import { CRAWL_MOVE, HUMAN_MOVE, HUNTER_MOVE, HUNTER_MOVE_QUICK, PLAYER_CENTER_HEIGHT, PLAYER_SHAPE, TRACTOR_MOVE, type MoveParams } from "../constants/movement.js";
 import type { Role } from "../types/player.js";
 import { NO_PROP, POSE, PROP_RULES } from "../constants/props.js";
 import type { PhysicsWorld } from "../physics/world.js";
@@ -104,6 +104,14 @@ export const TRACTOR_FORM: FormSpec = {
   centerToBase: -(TRACTOR_HALF_HEIGHT + PLAYER_SHAPE.skin),
   cameraDistance: 5.5,
 };
+
+/**
+ * The movement parameters a body steps with: its form's, except a downed survivor
+ * (always in human form) crawls. Server and client prediction both choose through here.
+ */
+export function moveParams(form: FormSpec, downed: boolean): MoveParams {
+  return downed && !form.type && !form.params.vehicle ? CRAWL_MOVE : form.params;
+}
 
 /** A player's form from their networked role, prop and whether they are driving the tractor (`quick`: testing branch, Short timers). */
 export function formFor(props: readonly PropInstance[], prop: number, role: Role, driving = false, quick = false): FormSpec {

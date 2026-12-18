@@ -8,6 +8,7 @@ import {
   createPhysicsWorld,
   findTransformTarget,
   formFor,
+  moveParams,
   TractorCollider,
   setColliderForm,
   stepMovement,
@@ -70,6 +71,8 @@ export class LocalPlayer {
   /** State before the latest tick, for render interpolation between ticks. */
   private readonly prev: MoveState;
   private pending: PendingInput[] = [];
+  /** The server's body flag: down (crawling) or carried. */
+  private downed = false;
   private nextSeq = 1;
   private lastAck = 0;
   /** Render-only correction offset (metres). */
@@ -91,6 +94,7 @@ export class LocalPlayer {
     this.prev = copyMoveState(spawn, createMoveState());
     this._form = formFor(FARM_MAP.props, spawn.prop, spawn.role, spawn.driving ?? false, spawn.quick ?? false);
     this.spawnSeq = spawn.spawnSeq;
+    this.downed = spawn.downed ?? false;
     this.collider = createFormCollider(this.phys, this._form, spawn.x, spawn.y, spawn.z);
   }
 
@@ -128,7 +132,7 @@ export class LocalPlayer {
     this.pending.push({ seq, input });
     if (this.pending.length > MAX_PENDING) this.pending.shift();
     copyMoveState(this.state, this.prev);
-    stepMovement(this.phys, this.collider, this.state, input, FIXED_DT, this._form.params);
+    stepMovement(this.phys, this.collider, this.state, input, FIXED_DT, moveParams(this._form, this.downed));
     return seq;
   }
 
@@ -157,6 +161,8 @@ export class LocalPlayer {
     // A server teleport (match start / back to the lobby) is a reset, like a form change.
     const teleported = server.spawnSeq !== this.spawnSeq;
     this.spawnSeq = server.spawnSeq;
+    // Down (or carried): a downed survivor crawls, so prediction steps with the same parameters as the server.
+    this.downed = server.downed ?? false;
 
     const beforeX = this.state.x, beforeY = this.state.y, beforeZ = this.state.z;
 
@@ -182,7 +188,7 @@ export class LocalPlayer {
     this.state.poseTicks = server.poseTicks ?? 0;
     this.state.rollHeld = server.rollHeld ?? false;
     this.state.steer = server.steer ?? 0;
-    for (const p of this.pending) stepMovement(this.phys, this.collider, this.state, p.input, FIXED_DT, this._form.params);
+    for (const p of this.pending) stepMovement(this.phys, this.collider, this.state, p.input, FIXED_DT, moveParams(this._form, this.downed));
 
     if (formChanged || teleported) {
       // A form change moves the player to the prop (or out of it): not a misprediction.

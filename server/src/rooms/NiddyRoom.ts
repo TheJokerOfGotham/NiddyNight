@@ -555,6 +555,9 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
       set(t, "decoysLeft", r.decoysLeft); set(t, "propHealth", r.propHealth);
       set(t, "carrying", r.role === "hunter" && this.roundSys.carriedBy(id) !== null);
       set(t, "tractorUsed", r.tractorUsed); set(t, "tractorFuel", r.tractorFuel);
+      const down = r.status === "downed";
+      set(t, "downedTick", down ? this.roundSys.downedTickOf(id) : 0);
+      set(t, "recoverTick", down ? this.roundSys.recoverTickOf(id) : 0);
       r.flags = this.propActions.flagsFor(id, r.prop);
       for (const k of BODY_FIELDS) set(b, k, r[k]);
     }
@@ -1159,7 +1162,7 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
 
   private stepBody(id: string, input: { buttons: number; yaw: number; pitch: number }): MoveState | undefined {
     const before = this.bodies.get(id)?.state.skillTicks ?? 0;
-    const move = this.bodies.step(id, input, FIXED_DT);
+    const move = this.bodies.step(id, input, FIXED_DT, this.players.get(id)?.status === "downed");
     // The slam's wind-up just ended: resolve the shockwave (the movement step owns the timing).
     const impactAt = SLAM_SKILL.ticks - (SLAM_SKILL as { windupTicks: number }).windupTicks;
     if (move && this.bodies.get(id)?.form.params.skill?.kind === "slam" && before === impactAt + 1 && move.skillTicks === impactAt) this.slam(id);

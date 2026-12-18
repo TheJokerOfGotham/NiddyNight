@@ -187,6 +187,11 @@ export class RemotePlayer {
   }
 
   /** In play: not eliminated or spectating (their copy, if any, is gone too). */
+  /** Down or carried (the body flag; a downed survivor crawls silently). */
+  get downed(): boolean {
+    return this.bodyDowned;
+  }
+
   get inPlay(): boolean {
     return this.alive && this.present;
   }

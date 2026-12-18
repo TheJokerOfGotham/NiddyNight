@@ -13,6 +13,7 @@ import {
   FIXED_DT,
   FIXED_DT_MS,
   NO_PROP,
+  PLAYER_COLORS,
   PROP_RULES,
   allowedButtons,
   SIM_TICKS_PER_INPUT_SEND,
@@ -82,6 +83,7 @@ import type { PropView } from "../world/PropView.js";
 import { PropFx } from "../world/PropFx.js";
 import { CollisionDebug, type DebugBody } from "../world/CollisionDebug.js";
 import { IdLabels } from "../world/IdLabels.js";
+import { CrawlHands } from "../player/CrawlHands.js";
 import type { Renderer } from "./Renderer.js";
 
 /** Testing branch: saved on/off state of the red collision outlines. */
@@ -91,6 +93,8 @@ const COLLIDERS_KEY = "niddynight.debug.colliders";
 const MAX_FRAME_DT = 0.25;
 /** Camera glide between first person (human) and third person (prop) when changing form. */
 const CAMERA_BLEND_S = 0.45;
+/** Downed: eye height above the ground while lying face down (m). */
+const DOWNED_EYE_HEIGHT = 0.35;
 /** Third-person camera: pulls in instantly in front of a wall, eases back out at this rate (1/s). */
 const CAMERA_EASE_OUT = 5;
 /** Spectator camera distance behind the watched player. */
@@ -226,6 +230,10 @@ export class GameSession {
   private readonly propView: PropView;
   /** Testing branch: red collision outlines (off by default; the Collision outlines key toggles and remembers it). */
   private readonly collisionDebug: CollisionDebug;
+  /** Downed: our hands on the ground at the sides of the view, crawling. */
+  private readonly crawlHands: CrawlHands;
+  /** 0..1: how far the first-person eye has sunk toward the ground (downed). */
+  private downEye = 0;
   /** Testing branch: object ids floating over the map, toggled with the collision outlines. */
   private readonly idLabels: IdLabels;
   private readonly debugBodies: DebugBody[] = [];
@@ -285,6 +293,7 @@ export class GameSession {
     this.effects = new Effects(renderer.scene);
     this.propFx = new PropFx(this.propView, this.effects);
     this.collisionDebug = new CollisionDebug(renderer.scene, localStorage.getItem(COLLIDERS_KEY) === "1");
+    this.crawlHands = new CrawlHands(renderer.scene);
     this.idLabels = new IdLabels(FARM_MAP);
     this.idLabels.enabled = this.collisionDebug.enabled;
     renderer.scene.add(this.abilityFx.group);
@@ -1035,6 +1044,12 @@ export class GameSession {
         this.eye.set(view.camera.x, view.camera.y, view.camera.z);
       }
     }
+    // Downed: the eye sinks with the collapse to just above the ground (face down, crawling),
+    // and rises again on getting up.
+    const lpe = this.local;
+    const downView = this.inPlay && this.status === "downed" && !!lpe && lpe.form.cameraDistance <= 0 && !lpe.form.type;
+    this.downEye += ((downView ? 1 : 0) - this.downEye) * Math.min(1, dt * (downView ? 2.4 : 3.5));
+    if (this.downEye > 0.001 && lpe && lpe.form.cameraDistance <= 0) this.eye.y -= (lpe.form.centerToEye - lpe.form.centerToBase - DOWNED_EYE_HEIGHT) * this.downEye;
     if (this.camBlend) {
       this.camBlend.t = Math.min(1, this.camBlend.t + dt / CAMERA_BLEND_S);
       const k = this.camBlend.t * this.camBlend.t * (3 - 2 * this.camBlend.t);
@@ -1073,6 +1088,9 @@ export class GameSession {
     }
     cam.rotation.order = "YXZ";
     cam.rotation.set(pitch + nod, yaw, roll);
+    cam.updateMatrixWorld();
+    if (this.me) this.crawlHands.setColor(PLAYER_COLORS[this.me.colorIndex] ?? 0xffffff);
+    this.crawlHands.update(dt, cam, downView && this.downEye > 0.5, lpe ? Math.hypot(lpe.state.vx, lpe.state.vz) : 0, BALANCE.downed.crawlSpeed);
   }
 
   /**
@@ -1460,7 +1478,8 @@ export class GameSession {
     const local = this.local;
     if (local && this.inPlay) {
       const feet = this.renderPos.y + local.form.centerToBase;
-      if (!local.form.type && !local.form.params.vehicle && local.state.grounded) step(this.selfId, this.renderPos.x, feet, this.renderPos.z, Math.hypot(local.state.vx, local.state.vz) > 5.2, this.role === "hunter");
+      // Crawling (downed) is silent.
+      if (!local.form.type && !local.form.params.vehicle && local.state.grounded && this.status !== "downed") step(this.selfId, this.renderPos.x, feet, this.renderPos.z, Math.hypot(local.state.vx, local.state.vz) > 5.2, this.role === "hunter");
       if (local.form.type && local.state.grounded && !this.wasGrounded && local.state.vy <= 0) this.effects.footstep(this.renderPos.x, feet, this.renderPos.z, surface(feet, this.renderPos.x, this.renderPos.z), true);
       this.wasGrounded = local.state.grounded;
     }
@@ -1468,7 +1487,7 @@ export class GameSession {
       const prev = this.lastRemoteProp.get(id);
       this.lastRemoteProp.set(id, r.renderProp);
       if (prev !== undefined && prev !== r.renderProp && r.inPlay) this.effects.transformPop(r.renderPos.x, r.renderPos.y - 0.6, r.renderPos.z);
-      if (!r.inPlay || r.renderProp !== NO_PROP || !r.root.visible) { this.stride.delete(id); continue; }
+      if (!r.inPlay || r.renderProp !== NO_PROP || !r.root.visible || r.downed) { this.stride.delete(id); continue; }
       step(id, r.renderPos.x, r.renderPos.y - 0.9, r.renderPos.z, false, r.role === "hunter");
     }
   }
@@ -1726,7 +1745,7 @@ export class GameSession {
     } else if (room.phase === "preparation" && role === "survivor") {
       banner = `Hide! The hunter is released in <strong>${secondsTo(room.phaseEndsTick)}</strong>`;
     } else if (inRound && status === "downed") {
-      banner = "You are down — wait for help or get up in a moment";
+      banner = "You are down — crawl to cover; you get back up when the red bar fills";
     } else if (inRound && status === "carried") {
       banner = "The hunter is carrying you to a prison — a teammate landing on the hunter's head makes them drop you";
     } else if (inRound && status === "captured") {
@@ -1800,7 +1819,11 @@ export class GameSession {
     // Channel progress (objective work shows the station's total progress).
     this.hud.setAction(me.action ? ACTION_TEXT[me.action] ?? me.action : null, me.actionProgress);
 
-    this.hud.setHealth(role === "survivor" && me.alive && status !== "captured" && room.phase !== "lobby" ? me.health : null, BALANCE.survivor.maxHealth);
+    // Down: the bar fills with red as the wait to get back up runs out.
+    const downFor = (me.recoverTick ?? 0) - (me.downedTick ?? 0);
+    const downBar = status === "downed" && (me.recoverTick ?? 0) > 0 && downFor > 0
+      ? { frac: (tickNow - me.downedTick!) / downFor, secs: secondsTo(me.recoverTick!) } : null;
+    this.hud.setHealth(role === "survivor" && me.alive && status !== "captured" && room.phase !== "lobby" ? me.health : null, BALANCE.survivor.maxHealth, downBar);
     const disguise = this.local?.form.type;
     // Sprint stamina (predicted with movement): only for forms that use it (survivors in human form).
     const lp = this.local;
@@ -2322,6 +2345,7 @@ export class GameSession {
     this.disposed = true;
     this.collisionDebug.dispose();
     this.idLabels.dispose();
+    this.crawlHands.dispose();
     window.clearInterval(this.pingTimer);
     this.renderer.canvas.removeEventListener("click", this.requestLock);
     window.removeEventListener("blur", this.onFocusLost);

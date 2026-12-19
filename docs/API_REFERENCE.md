@@ -36,7 +36,7 @@ message size (`server/src/index.ts`, sized for a WebRTC SDP).
 |---|---|---|
 | `notice` | `NoticeMessage` (a refusal code) | the requester |
 | `attack` | `AttackMessage` | clients that can see or hear the swing |
-| `hurt` | `HurtMessage` | the survivor who was hit |
+| `hurt` | `HurtMessage` (`by: "dog"` for a bite) | the survivor who was hit |
 | `event` | `RoundEventMessage` | per `kind`; recipients are documented on each kind in `messages.ts` |
 | `scan` | `ScanResultMessage` | the hunter |
 | `skill_check` | `SkillCheckMessage` | the survivor doing the check |
@@ -47,7 +47,7 @@ message size (`server/src/index.ts`, sized for a WebRTC SDP).
 
 ## Synchronised state
 
-Schema: `server/src/schemas/RoomState.ts` (`NiddyRoomState`). `bodies`, `teams` and `entities` are
+Schema: `server/src/schemas/RoomState.ts` (`NiddyRoomState`). `bodies`, `teams`, `entities` and `dogs` are
 filtered per client; everything else is public to the room. Who receives what, and why:
 [network security audit](milestone-7-network-security.md). Client-side shapes: the `Net*` types in
 `shared/src/types/player.ts`.

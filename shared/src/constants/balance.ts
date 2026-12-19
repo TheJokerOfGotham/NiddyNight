@@ -251,6 +251,46 @@ export const BALANCE = {
     /** The engine is heard this far (m), so the driver's body is sent this far too. */
     earshot: 120,
   },
+  /** The farm dog (DogSystem). It bothers survivors only, one at a time, and never downs anyone. */
+  dog: {
+    /** Chasing: between a survivor's walk (4.5) and sprint (7.5), so sprinting always gets away. */
+    chaseSpeed: 5.6,
+    walkSpeed: 1.3,
+    /** Trotting home after a chase. */
+    returnSpeed: 2.2,
+    accel: 14,
+    /** How fast it turns (rad/s). */
+    turnRate: 8,
+    /** It roams within this of the yard's middle (m). */
+    roamRadius: 12,
+    /** It notices a survivor this close with nothing solid between them (m)... */
+    noticeRange: 8,
+    /** ...but a disguised one only while they move faster than this (m/s). */
+    noticePropSpeed: 0.5,
+    /** It stands and growls this long before it runs (0.6 s): the warning. */
+    alertTicks: 36,
+    /** It gives up on a survivor this far from it (m), or this far from the yard's middle. */
+    loseRange: 14,
+    leash: 26,
+    /** It also gives up on a disguised survivor who holds still this long (1.5 s), */
+    loseStillTicks: 90,
+    /** on one it can't get at (up on something, indoors) for this long (4 s), */
+    unreachableTicks: 4 * 60,
+    /** and gets tired after this long whatever happens (25 s). */
+    maxChaseTicks: 25 * 60,
+    /** After a chase it ignores everyone for this long (6 s). */
+    calmTicks: 6 * 60,
+    biteDamage: 8,
+    /** Between bites (1.5 s); it stands still for the first part, which is the chance to run. */
+    biteEveryTicks: 90,
+    biteRecoverTicks: 36,
+    /** From the survivor's surface (m). */
+    biteReach: 0.8,
+    /** Bites never take health below this, and the dog loses interest in anyone at it. */
+    minHealth: 10,
+    /** How far its barking carries (m): the hunter is sent the dog this far away, or in plain sight. */
+    earshot: 40,
+  },
   downed: {
     /** A downed survivor nobody captures gets up again after this long (30 s)... */
     recoverTicks: 30 * 60,

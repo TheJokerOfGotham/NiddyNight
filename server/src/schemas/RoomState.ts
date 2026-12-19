@@ -158,6 +158,21 @@ export const EntityState = schema(
 );
 export type EntityState = SchemaType<typeof EntityState>;
 
+/** The farm dog: see NetDog. */
+export const DogState = schema(
+  {
+    x: t.float32().default(0),
+    y: t.float32().default(0),
+    z: t.float32().default(0),
+    heading: t.float32().default(0),
+    mode: t.uint8().default(0),
+    barks: t.uint8().default(0),
+    bites: t.uint8().default(0),
+  },
+  "DogState",
+);
+export type DogState = SchemaType<typeof DogState>;
+
 /** One objective station: progress 0..1, done, and whether someone is working on it right now. */
 export const ObjectiveState = schema(
   {
@@ -224,6 +239,8 @@ export const NiddyRoomState = schema(
     props: t.array(PropState),
     /** Copies and decoys; each entry is sent only to clients whose view holds it. */
     entities: t.map(EntityState).view(),
+    /** The farm dog (one entry). Gated: a chase far away would tell the hunter where a survivor is. */
+    dogs: t.map(DogState).view(),
     doors: t.array(DoorState),
     lights: t.array(LightState),
     devices: t.array(DeviceState),

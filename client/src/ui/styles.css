@@ -477,6 +477,22 @@ input[type="range"].nav-focus { outline-offset: 0; border-radius: 1rem; }
   animation: downed-pulse 0.75s ease-in-out infinite;
 }
 @keyframes downed-pulse { 0%, 100% { opacity: 0.8; } 45% { opacity: 1; } }
+/* A dog bite: a red edge, heaviest toward the dog (--bx, --by), and the marks of two rows of teeth (--mx, --my). */
+#bite {
+  --bx: 50%; --by: 95%; --mx: 50%; --my: 50%;
+  position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 700ms ease-out; overflow: hidden;
+  background:
+    radial-gradient(circle at var(--bx) var(--by), rgba(190, 14, 14, 0.5), transparent 45%),
+    radial-gradient(ellipse at center, transparent 45%, rgba(190, 14, 14, 0.7) 100%);
+}
+#bite.on { opacity: 1; transition: none; }
+#bite i {
+  position: absolute; left: var(--mx); top: var(--my); width: 17rem; height: 15rem; margin: -7.5rem 0 0 -8.5rem; opacity: 0.8;
+  background: radial-gradient(ellipse at center, rgba(214, 34, 28, 0.95) 25%, rgba(96, 0, 0, 0.9) 75%);
+  clip-path: polygon(4.6% 28.7%, 9.5% 38.5%, 9.9% 20.7%, 12.0% 18.4%, 17.9% 45.0%, 20.2% 12.0%, 23.1% 10.4%, 29.4% 23.1%, 33.4% 6.3%, 36.8% 5.4%, 42.9% 17.5%, 48.2% 4.0%, 51.8% 4.0%, 57.1% 17.5%, 63.2% 5.4%, 66.6% 6.3%, 70.6% 23.1%, 76.9% 10.4%, 79.8% 12.0%, 82.1% 45.0%, 88.0% 18.4%, 90.1% 20.7%, 90.5% 38.5%, 95.4% 28.7%, 96.0% 28.8%, 89.1% 18.3%, 78.4% 10.0%, 64.9% 4.6%, 50.0% 2.8%, 35.1% 4.6%, 21.6% 10.0%, 10.9% 18.3%, 4.0% 28.8%, 4.6% 28.7%, 4.6% 71.3%, 9.5% 61.5%, 9.9% 79.3%, 12.0% 81.6%, 17.9% 55.0%, 20.2% 88.0%, 23.1% 89.6%, 29.4% 76.9%, 33.4% 93.7%, 36.8% 94.6%, 42.9% 82.5%, 48.2% 96.0%, 51.8% 96.0%, 57.1% 82.5%, 63.2% 94.6%, 66.6% 93.7%, 70.6% 76.9%, 76.9% 89.6%, 79.8% 88.0%, 82.1% 55.0%, 88.0% 81.6%, 90.1% 79.3%, 90.5% 61.5%, 95.4% 71.3%, 96.0% 71.2%, 89.1% 81.7%, 78.4% 90.0%, 64.9% 95.4%, 50.0% 97.2%, 35.1% 95.4%, 21.6% 90.0%, 10.9% 81.7%, 4.0% 71.2%, 4.6% 71.3%, 4.6% 28.7%);
+}
+#bite.on i { animation: bite-snap 160ms ease-out; }
+@keyframes bite-snap { from { transform: scale(1.35, 1.8); } to { transform: none; } }
 /* Hunter proximity: dark edges, the centre always clear. Opacity is set per frame (no transition). */
 #dread {
   position: absolute; inset: 0; pointer-events: none; opacity: 0; will-change: opacity;

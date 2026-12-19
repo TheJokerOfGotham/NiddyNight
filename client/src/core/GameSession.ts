@@ -55,6 +55,8 @@ import {
   type VoiceSignalIn,
   TRACTOR,
   TRACTOR_FORM,
+  BARN,
+  DOG,
   TRUCK,
   TRUCK_FORM,
   type TractorPose,
@@ -335,6 +337,7 @@ export class GameSession {
       },
       running: (d) => this.effects.tractorChug(d.point[0] + 0.3, d.point[1] + 1.4, d.point[2] - 0.4),
     };
+    this.wireDog();
     env.truck.onBackfire = (x, y, z) => this.effects.truckBackfire(x, y, z);
     renderer.canvas.addEventListener("click", this.requestLock);
     window.addEventListener("blur", this.onFocusLost);
@@ -580,6 +583,11 @@ export class GameSession {
     this.minimap.update(v);
   }
 
+  /** The dog as drawn here, and its sounds so far (tests). */
+  debugDog() {
+    return { ...this.env.dog.debug(), sounds: { ...this.effects.dogSounds } };
+  }
+
   /** Tests: what the minimap shows. */
   debugMinimap() {
     return this.minimap.debug();
@@ -714,12 +722,18 @@ export class GameSession {
       }
     }
 
+    // The farm dog (absent: too far off and out of sight for us to know).
+    const dog = state.dogs?.get(DOG.key);
+    if (!dog) this.env.dog.setAbsent();
+    else if (newTick) this.env.dog.push(t, dog);
+
     this.hud.updateRoster(state, this.selfId, pub?.role === "hunter");
   }
 
   /** Graphics quality changed: characters cast real shadows unless shadows are static-only. */
   applyQuality(q: QualitySettings): void {
     for (const r of this.remotes.values()) r.setCastShadow(q.dynamicShadows !== "none");
+    this.env.dog.setCastShadow(q.dynamicShadows !== "none");
   }
 
   /** Hunter only: the Prop Scan result. */
@@ -845,6 +859,8 @@ export class GameSession {
         : e.reason === "fuel" ? "The old pickup's engine died"
         : e.reason === "left" ? `${name === "You" ? "You" : name || "The driver"} got off and the pickup's engine died`
         : "",
+      dog_chase: "The farm dog is after you — sprint, or hide as a prop and hold still",
+      dog_lost: "The farm dog gave up on you",
       room_setting: `${name || "Someone"} turned ${e.setting === "short_timers" ? "short timers" : e.setting === "team_map" ? "teammates on the map" : "the round time limit"} ${e.on ? "on" : "off"} (from the next round)`,
       voice_mode: e.global ? `${name || "Someone"} turned Global Voice on — everyone can hear everyone` : `${name || "Someone"} turned Global Voice off — team voice only`,
     };
@@ -863,6 +879,10 @@ export class GameSession {
     if (e.kind === "truck_off" && e.at) {
       this.effects.truckDie(e.at[0], e.at[1] + 1, e.at[2]);
       this.env.truck.die();
+    }
+    if (e.kind === "dog_chase") {
+      this.hud.flashNotice("The farm dog is after you!");
+      this.pad.rumble(0.35, 200);
     }
     if (e.kind === "cupboard" && e.at) this.effects.cupboard(e.at[0], e.at[1], e.at[2], e.open === true);
     if (text[e.kind]) this.hud.feed(text[e.kind]);
@@ -905,6 +925,16 @@ export class GameSession {
   /** We were hit (sent only to the survivor who was struck). */
   onHurt(msg: HurtMessage): void {
     this.pad.rumble(msg.disguiseBroken ? 0.75 : 0.5, msg.disguiseBroken ? 260 : 150);
+    if (msg.by === "dog") {
+      this.kick(0.035, 0, 0);
+      // Where the dog is on our screen: 0 = ahead, positive = to the right.
+      const dx = msg.fromX - this.renderPos.x, dz = msg.fromZ - this.renderPos.z;
+      const yaw = this.look.yaw;
+      this.hud.flashBite(Math.atan2(dx * Math.cos(yaw) - dz * Math.sin(yaw), -dx * Math.sin(yaw) - dz * Math.cos(yaw)));
+      this.effects.hurt();
+      if (msg.disguiseBroken) this.hud.flashNotice("Your disguise broke!");
+      return;
+    }
     // A jolt of the view as the blow lands (the red edge and the push away from the hunter follow).
     this.kick(0.05, 0, 0);
     this.hud.flashDamage();
@@ -1015,6 +1045,7 @@ export class GameSession {
     this.updateProps(alpha, frameDt);
     this.updateTractor(alpha, frameDt);
     this.updateTruck(alpha, frameDt);
+    this.env.dog.update(renderTime, frameDt);
     if (!document.hidden) this.updateCollisionDebug();
     this.updateRoundWorld(now, frameDt);
     this.updateChaosWorld(now, frameDt);
@@ -1359,6 +1390,7 @@ export class GameSession {
     // The vehicles move, so they never cast into the (static) shadow map: always blobs.
     if (this.env.tractor.root.visible) blobs.add(this.tractorPose.x, this.tractorPose.y, this.tractorPose.z, 1.55);
     if (this.env.truck.root.visible) blobs.add(this.truckPose.x, this.truckPose.y, this.truckPose.z, 1.9);
+    if (q.dynamicShadows === "none" && this.env.dog.root.visible) blobs.add(this.env.dog.root.position.x, 0, this.env.dog.root.position.z, 0.42);
     if (q.dynamicShadows !== "all") {
       for (let id = 0; id < this.propState.length; id++) {
         const p = this.propState[id];
@@ -1514,6 +1546,17 @@ export class GameSession {
     view.root.visible = shown;
     view.update(t, color, this.tractorLast.speed, dt);
     this.effects.setEngine(driver && shown ? { x: t.x, y: t.y + 1, z: t.z } : null, this.tractorLast.speed);
+  }
+
+  /** What the farm dog does, heard and felt. */
+  private wireDog(): void {
+    const { dog } = this.env, fx = this.effects;
+    dog.onSound = (sound, x, y, z) => fx.dog(sound, x, y, z);
+    dog.onStep = (x, y, z, running) => fx.paws(x, y, z, x > BARN.area.minX && x < BARN.area.maxX && z > BARN.area.minZ && z < BARN.area.maxZ ? "wood" : "grass", running);
+    dog.onPee = (x, y, z, puddle) => {
+      if (puddle) fx.wetPatch(x, 0, z, 0.45);
+      else fx.dogPee(x, y, z);
+    };
   }
 
   /** The broken pickup: the same, plus its wheels, its backfires and its dead, smoking engine. */

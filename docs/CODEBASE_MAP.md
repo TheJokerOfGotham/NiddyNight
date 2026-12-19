@@ -43,6 +43,7 @@ Where things live. Important files only; paths are from the repository root.
 | `shared/src/physics/doors.ts` | Door leaf colliders | `DoorColliders` |
 | `shared/src/physics/tractor.ts` | Tractor dimensions and parked collider | `TRACTOR`, `TractorCollider` |
 | `shared/src/physics/truck.ts`, `shared/src/map/truck.ts` | Broken pickup: parked collider and home; its model | `TRUCK`, `brokenTruck` |
+| `shared/src/dog.ts` | Farm dog: home, yard, what it can be doing | `DOG`, `DogMode` |
 | `shared/src/props/catalog.ts` | Prop type definitions | `PROP_TYPES`, `propType` |
 | `shared/src/props/physics.ts` | Forms, prop colliders, targeting, fit tests | `formFor`, `PropColliders`, `findTransformTarget`, `findFreeSpot` |
 | `shared/src/props/placement.ts` | Seeded per-match layout | `generatePropLayout` |
@@ -73,7 +74,7 @@ Where things live. Important files only; paths are from the repository root.
 | `client/src/input/` | Rebindable actions (`bindings.ts`), active input device (`device.ts`) |
 | `client/src/camera/FirstPersonLook.ts` | Pointer lock and look |
 | `client/src/ui/` | HUD, lobby, lineup, settings, dialogs, menu navigation, minimap, tutorial |
-| `client/src/world/` | Environment and one view class per world feature (props, doors, lights, round, tractor, pickup) |
+| `client/src/world/` | Environment and one view class per world feature (props, doors, lights, round, tractor, pickup, dog) |
 | `client/src/render/` | Detail textures, height fog, post-processing |
 | `client/src/fx/` | Particles, audio (recorded sounds), ability effects |
 | `client/src/assets/` | glTF loader with procedural fallbacks |

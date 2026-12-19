@@ -31,6 +31,7 @@ sequenceDiagram
 | Prop layout | seed chosen by the server during countdown | server props; `state.props` + `layoutSeed` | one match |
 | Player rules state | server systems | `PlayerRecord` | while in the room (10 s reconnect grace) |
 | Objectives, doors, lights, tractor, pickup | server systems | root schema state | reset each round |
+| Farm dog | `DogSystem` | gated `dogs` map | reset each round |
 | One-off happenings (hit, thunder, birds) | server | messages only, not state | instant |
 | Voice audio | microphones | peer-to-peer WebRTC | never on the server |
 | Player preferences | the player | browser `localStorage` | persistent |

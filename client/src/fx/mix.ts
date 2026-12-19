@@ -25,6 +25,8 @@ export const LEVELS: Record<SoundName, number> = {
   cage: -14, unlock: -18, gate: -13, whoosh: -18, work: -25, bang: -11, bonk: -14, stun: -25,
   tick: -26, success: -25, fail: -25, chime_up: -26, chime_down: -28,
   sonar: -24, windup: -19, slam: -11, burst: -20, decoy: -23,
+  // The farm dog: a bark carries as far as BALANCE.dog.earshot, so it is loud up close; its idle noises are only for those next to it.
+  dog_bark: -14, dog_growl: -19, dog_bite: -15, dog_sniff: -27, dog_whine: -23, dog_pant: -27, dog_pee: -31,
   // Farm
   door_open: -17, door_close: -16, switch: -21, bell: -15, crash: -13, truck_start: -11, truck_die: -10,
 };

@@ -85,7 +85,10 @@ export interface RoundEventMessage {
     | "tractor_off" // to everyone: `who` got off / was thrown off (`reason`) the tractor, parked `at`
     // The broken pickup
     | "truck_on" // to everyone: `who` got the pickup going (heard across the farm)
-    | "truck_off"; // to everyone: the ride ended (`reason`) and its engine died, parked `at`
+    | "truck_off" // to everyone: the ride ended (`reason`) and its engine died, parked `at`
+    // The farm dog
+    | "dog_chase" // to the survivor it picked: the dog is coming for you
+    | "dog_lost"; // to that survivor: it gave up
   /** Player concerned (session id), if any. */
   who?: string;
   /** Objective station index, for objective_done. */
@@ -158,6 +161,8 @@ export interface HurtMessage {
   propHealth: number;
   /** This hit broke the disguise: the survivor is forced back to human form. */
   disguiseBroken: boolean;
+  /** Absent: the hunter. */
+  by?: "dog";
 }
 
 /** Why the server refused a prop action. Clients map these to short HUD hints. */

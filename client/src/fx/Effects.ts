@@ -451,6 +451,27 @@ export class Effects {
     this.play(name, v);
   }
 
+  /** The farm dog. A bark reaches as far as the hunter may hear it (BALANCE.dog.earshot), the rest only across the yard. */
+  dog(sound: "bark" | "growl" | "bite" | "sniff" | "whine" | "pant" | "pee", x: number, y: number, z: number): void {
+    this.dogSounds[sound]++;
+    const far = sound === "bark" ? BALANCE.dog.earshot + 5 : 18;
+    const d = Math.hypot(x - this.listener.x, y - this.listener.y, z - this.listener.z);
+    if (d >= far) return;
+    this.play(`dog_${sound}`, this.at(x, y, z, sound === "bark" ? 0.06 : 0.2) * Math.min(1, (far - d) / 4));
+  }
+  /** Dog sounds so far, by kind (tests; counted even while audio is locked). */
+  readonly dogSounds = { bark: 0, growl: 0, bite: 0, sniff: 0, whine: 0, pant: 0, pee: 0 };
+
+  /** A dog relieving itself: a few drops. */
+  dogPee(x: number, y: number, z: number): void {
+    this.emit("water", x, y, z, 0.35, 0.2, 0.35, 5, 0.035);
+  }
+
+  /** A dog's paws on the ground: the footstep recordings, light and quick. */
+  paws(x: number, y: number, z: number, surface: "grass" | "wood", running: boolean): void {
+    this.play(`step_${surface}`, this.at(x, y, z, 0.35) * (running ? 0.7 : 0.35), { rate: 1.5 });
+  }
+
   /** A footstep (grass, dirt, wooden floor, stone). `loud` for a sprint or the hunter's heavy boots. */
   footstep(x: number, y: number, z: number, surface: "grass" | "wood" | "stone", loud = false): void {
     // Several recorded steps per surface, each a little different in pitch and level, so walking never sounds looped.

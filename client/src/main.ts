@@ -173,6 +173,7 @@ async function main(): Promise<void> {
         assets: async () => { await env.assetsReady; return { ...env.assets.stats, decor: renderer.scene.getObjectByName("decor-assets")!.children.length }; },
         setLook: (yaw: number, pitch?: number) => session?.debugSetLook(yaw, pitch),
         minimap: () => session?.debugMinimap() ?? null,
+        dog: () => session?.debugDog() ?? null,
         /** Hash of all collision inputs; must equal the server's (tests/browser-props.ts). */
         collisionFingerprint: () => collisionFingerprint(FARM_MAP, (t) => propType(t).collision),
         freezeCamera: (frozen: boolean) => session?.debugFreezeCamera(frozen),

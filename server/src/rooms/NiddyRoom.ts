@@ -359,6 +359,7 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     this.flushProps();
     this.match.forget(client.sessionId);
     this.roundSys.forget(client.sessionId);
+    this.combat.forget(client.sessionId);
     this.roundSys.dropCaptive(client.sessionId);
     this.headJump.forget(client.sessionId);
     if (this.tractor.driver === client.sessionId) {
@@ -466,6 +467,8 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     }
     this.flushProps();
     const tick = this.state.tick;
+    // Where everyone is at the end of this tick, for the swept melee test (BALANCE.melee.sweepTicks).
+    this.combat.record(tick, this.runtime.keys());
     // Decoys: prop bodies with no input (they settle, and react to hits and slams like a disguised player).
     for (const id of this.abilities.decoys.keys()) {
       const move = this.bodies.step(id, { buttons: 0, yaw: 0, pitch: 0 }, FIXED_DT);

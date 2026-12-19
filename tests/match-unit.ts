@@ -355,6 +355,109 @@ for (const type of ["barrel", "drum", "ladder", "round_bale", "crate", "rocking_
   check("a just-rescued survivor can't be hurt during the recovery period", r.ok && r.victim === null && a.ps.get("S")!.health === BALANCE.survivor.maxHealth);
 }
 
+// ---------------------------------------------------------- melee feel: sweep, padding, assist
+section("Melee: swept hits, forgiveness and aim assist");
+const MEL = BALANCE.melee;
+/** Puts a body at feet (x, y, z), standing still, and lets it settle. */
+function moveTo(a: ReturnType<typeof arena>, id: string, x: number, y: number, z: number) {
+  const b = a.bodies.get(id)!;
+  a.bodies.placeAt(id, [x, y, z], 0);
+  b.state.vx = b.state.vy = b.state.vz = 0;
+  for (let k = 0; k < 10; k++) a.bodies.step(id, { buttons: 0, yaw: 0, pitch: 0 }, FIXED_DT);
+}
+/** Remembers `id` where it is now for the ticks [from, to] (what the room does every tick). */
+function remember(a: ReturnType<typeof arena>, id: string, from: number, to: number) {
+  for (let t = from; t <= to; t++) a.combat.record(t, [id]);
+}
+{
+  // A survivor dashes out of reach: within the sweep window the swing still lands where the hunter saw them.
+  const a = arena();
+  a.human("H", "hunter", -1, 0, -6);
+  a.disguised("S", "barrel", -1, 0, -7.8);
+  const look = a.aimAt("H", "S");
+  remember(a, "S", 1000 - MEL.sweepTicks, 999);
+  moveTo(a, "S", -1, 0, -6 - (MEL.range + 0.9)); // now out of reach, in plain sight
+  const r = a.combat.swing("H", look, 1000, a.ps, true);
+  check(`swept: a survivor who was in reach within the last ${MEL.sweepTicks} ticks is hit (no slipping between ticks)`, r.ok && r.victim === "S", r.ok ? `victim ${r.victim}` : "");
+}
+{
+  // The same dash, but longer ago than the window: a clean dodge.
+  const a = arena();
+  a.human("H", "hunter", -1, 0, -6);
+  a.disguised("S", "barrel", -1, 0, -7.8);
+  const look = a.aimAt("H", "S");
+  remember(a, "S", 1000 - MEL.sweepTicks - 12, 1000 - MEL.sweepTicks - 1);
+  moveTo(a, "S", -1, 0, -6 - (MEL.range + 0.9));
+  remember(a, "S", 1000 - MEL.sweepTicks, 999);
+  const r = a.combat.swing("H", look, 1000, a.ps, true);
+  check("a survivor who got out of reach before the window is not hit (dodging works)", r.ok && r.victim === null && a.ps.get("S")!.health === BALANCE.survivor.maxHealth);
+}
+{
+  // Was in sight a moment ago, now behind the farmhouse wall: no hit through the wall.
+  const c = arena();
+  c.human("H", "hunter", -5.6, 0, 8.8);
+  c.disguised("S", "drum", -7.1, 0, 8.0);
+  const control = c.combat.swing("H", c.aimAt("H", "S"), 1000, c.ps, true);
+  check("(control) out by the wall, the survivor is hit", control.ok && control.victim === "S");
+  const a = arena();
+  a.human("H", "hunter", -5.6, 0, 8.8);
+  a.disguised("S", "drum", -7.1, 0, 8.0);
+  const look = a.aimAt("H", "S");
+  remember(a, "S", 1000 - MEL.sweepTicks, 999);
+  moveTo(a, "S", -8.6, F, 8.8); // inside the kitchen, the wall in between
+  const r = a.combat.swing("H", look, 1000, a.ps, true);
+  check("swept hits need the survivor in sight now: ducking behind a wall saves them", r.ok && r.victim === null && a.ps.get("S")!.health === BALANCE.survivor.maxHealth);
+}
+{
+  // A teleport (respawn, release) is never swept across.
+  const a = arena();
+  a.human("H", "hunter", -1, 0, -6);
+  a.disguised("S", "barrel", -1, 0, -7.8);
+  const look = a.aimAt("H", "S");
+  remember(a, "S", 1000 - MEL.sweepTicks, 999);
+  moveTo(a, "S", -1, 0, -14);
+  const r = a.combat.swing("H", look, 1000, a.ps, true);
+  check("no sweep across a teleport", r.ok && r.victim === null);
+}
+{
+  // Aim assist: a survivor close by, a little outside the normal cone, is hit; the same angle further away is not.
+  const offAt = (d: number) => {
+    const a = arena();
+    a.human("H", "hunter", -1, 0, -6);
+    a.disguised("S", "barrel", -1, 0, -6 - d);
+    const look = a.aimAt("H", "S");
+    // Turn away from the body until it is between the normal cone and the assist cone.
+    const edge = (MEL.coneHalfAngleDeg + MEL.assistConeHalfAngleDeg) / 2;
+    return a.combat.swing("H", { ...look, yaw: look.yaw + (edge * Math.PI) / 180 }, 1000, a.ps, true);
+  };
+  const near = offAt(1.4), far = offAt(MEL.assistRange + 0.9); // (assist range is measured to the near side of the body)
+  check(`aim assist: within ${MEL.assistRange} m a survivor just outside the ${MEL.coneHalfAngleDeg}° cone is hit`, near.ok && near.victim === "S", near.ok ? `victim ${near.victim}` : "");
+  check("no assist further away: the same miss stays a miss", far.ok && far.victim === null, far.ok ? `victim ${far.victim}` : "");
+}
+{
+  // Two survivors in reach: one swing, one victim, the one nearest the crosshair (not simply the nearest).
+  const a = arena();
+  a.human("H", "hunter", -1, 0, -6);
+  a.disguised("A", "barrel", -0.2, 0, -7.2); // close, off to the side
+  a.disguised("B", "barrel", -1, 0, -8.1); // further, dead ahead
+  const r = a.combat.swing("H", a.aimAt("H", "B"), 1000, a.ps, true);
+  const hurt = ["A", "B"].filter((id) => a.ps.get(id)!.health < BALANCE.survivor.maxHealth);
+  check("one swing hurts one survivor: the one nearest the aim", r.ok && r.victim === "B" && hurt.length === 1, `victim ${r.ok ? r.victim : "-"}, hurt ${hurt.join(",")}`);
+}
+{
+  // Padding: a body whose surface is just past the reach still counts, by no more than the padding.
+  const a = arena();
+  a.human("H", "hunter", -1, 0, -6);
+  const r0 = propType("barrel").collision.radius;
+  a.disguised("S", "barrel", -1, 0, -6 - (MEL.range + r0 + MEL.reachPadding * 0.5));
+  const near = a.combat.swing("H", a.aimAt("H", "S"), 1000, a.ps, true);
+  const b = arena();
+  b.human("H", "hunter", -1, 0, -6);
+  b.disguised("S", "barrel", -1, 0, -6 - (MEL.range + r0 + MEL.reachPadding + 0.25));
+  const far = b.combat.swing("H", b.aimAt("H", "S"), 1000, b.ps, true);
+  check(`reach padding: ${MEL.reachPadding * 100} cm of grace past the body, no more`, near.ok && near.victim === "S" && far.ok && far.victim === null, `near ${near.ok ? near.victim : "-"}, far ${far.ok ? far.victim : "-"}`);
+}
+
 console.log(failures === 0 ? "\nAll match and combat checks passed." : `\n${failures} match/combat check(s) FAILED.`);
 process.exit(failures === 0 ? 0 : 1);
 

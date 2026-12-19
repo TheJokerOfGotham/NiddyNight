@@ -77,6 +77,23 @@ export const BALANCE = {
     knockbackTilt: 3.0,
     /** Whether survivors in human form can be hit (full damage, like a disguised survivor). */
     canHitHumanSurvivors: true,
+    /**
+     * Forgiveness: the target's body counts as this much wider (m) and this much taller at
+     * the top and bottom (m) when judging reach and angle. Line of sight is still tested to
+     * the real body, so the padding never reaches through a wall or a door.
+     */
+    reachPadding: 0.12,
+    verticalTolerance: 0.15,
+    /** Aim assist: within this distance (m) the swing angle widens to this half-angle. No camera movement. */
+    assistRange: 1.8,
+    assistConeHalfAngleDeg: 42,
+    /**
+     * Swept hit test: a swing is checked against where each survivor was over the last
+     * this-many server ticks (100 ms), not only on this tick, so a fast mover can't slip
+     * through between ticks and what the hunter saw (others are drawn ~100 ms in the past)
+     * still counts. Fixed by the server, never claimed by the client. 0 = this tick only.
+     */
+    sweepTicks: 6,
   },
   match: {
     /** One hunter and one survivor are enough to play. */

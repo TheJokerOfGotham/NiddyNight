@@ -753,6 +753,9 @@ export class GameSession {
     if (msg.impact) {
       const [x, y, z] = msg.impact;
       this.effects.impact(x, y, z);
+      // Our own swing connected with something: a short kick of the view and the pad. The same for a
+      // wall, a prop or a disguised player (the server tells us no more), so it confirms contact only.
+      if (msg.by === this.selfId) this.kick(0.022, 0.35, 90);
       // Struck a prop (original or copy alike): it sounds like what it is made of and its loose parts jump.
       const hit = this.propView.nearestAt(x, y, z, 0.6);
       if (hit) {
@@ -863,9 +866,22 @@ export class GameSession {
   /** We were hit (sent only to the survivor who was struck). */
   onHurt(msg: HurtMessage): void {
     this.pad.rumble(msg.disguiseBroken ? 0.75 : 0.5, msg.disguiseBroken ? 260 : 150);
+    // A jolt of the view as the blow lands (the red edge and the push away from the hunter follow).
+    this.kick(0.05, 0, 0);
     this.hud.flashDamage();
     this.effects.hurt();
     if (msg.disguiseBroken) this.hud.flashNotice("Your disguise broke!");
+  }
+
+  /** A brief view shake (stronger wins over one already running), with an optional rumble. */
+  private kick(amp: number, rumble: number, rumbleMs: number): void {
+    // "Reduce motion" (Settings): no view shake, the rumble alone.
+    const still = document.documentElement.classList.contains("reduce-motion");
+    if (!still && (this.shakeT >= 0.35 || amp > this.shakeAmp * (1 - this.shakeT / 0.35))) {
+      this.shakeT = 0;
+      this.shakeAmp = amp;
+    }
+    if (rumble > 0) this.pad.rumble(rumble, rumbleMs);
   }
 
   onDrop(): void {

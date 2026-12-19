@@ -764,10 +764,21 @@ rescue) is used only by test rooms on a `TEST_HOOKS=1` server.
 - **Server validation** (`server/src/systems/CombatSystem.ts`):
   - the attacker is the hunter, the match is active, the hunter is alive, and the 0.75 s cooldown
     has passed (clicks are also rate-limited locally, but the server is the authority);
-  - a target must be a living survivor who is a prop copy, with some point of the copy within
-    2.4 m of the hunter's eye, inside a 32° cone around the view, and visible from the eye (no
-    wall, furniture or ordinary prop in between);
-  - the nearest such survivor is hit.
+  - a target must be a living, active survivor, with some point of their body within 2.4 m of
+    the hunter's eye, inside a 32° cone around the view, and visible from the eye (no wall,
+    furniture, door or ordinary prop in between);
+  - **forgiveness** (`BALANCE.melee`): the body counts as 12 cm wider (`reachPadding`) and 15 cm
+    taller at both ends (`verticalTolerance`) for reach and angle, but line of sight is tested to
+    the real body, so the padding never reaches through a wall or a door;
+  - **aim assist:** within 1.8 m of the body (`assistRange`) the cone widens to 42°
+    (`assistConeHalfAngleDeg`). Nothing moves the camera, and no one further away is picked;
+  - **swept:** the body is tested where it is now and where it was over the last 6 server ticks
+    (`sweepTicks`, 100 ms), including halfway between ticks. So a fast mover (a rolling tyre) can't
+    slip through between ticks, and what the hunter saw (others are drawn about 100 ms late)
+    counts. The window is fixed by the server and never claimed by the client. A hit from an
+    earlier position also needs the survivor to be in sight now (ducking behind cover saves them),
+    and a teleport or a change of form is never swept across;
+  - one victim per swing: the survivor closest to the aim (then the nearest).
 - **On a hit:**
   - 34 damage (three hits down a survivor);
   - knockback of 4.5 m/s away from the hunter plus a small hop;
@@ -777,6 +788,9 @@ rescue) is used only by test rooms on a `TEST_HOOKS=1` server.
   same dust puff and thump at the impact point. Only the struck survivor receives a `hurt` message
   (red screen edge and health bar).
   - The hunter gets no hit marker and no damage numbers; their HUD is tested to stay unchanged.
+    When their own swing lands on anything (wall, prop or player alike, so nothing is revealed),
+    the view gives a short kick and a controller rumbles. The struck survivor's view jolts as the
+    red edge flashes. Both kicks are skipped with "Reduce motion".
   - What gives a disguise away is the copy being knocked back, as it would in reality.
 - **Disguise health:** a disguise has its own pool, smaller than a human's 100: small 60, medium
   80, large 90 (`BALANCE.propHealth`). A hit on a disguised survivor costs human health as before
@@ -1468,9 +1482,11 @@ Hunter and combat (Milestone 4):
 - ~~A modified client could read who is disguised~~: fixed in Milestone 7 by per-client
   filtering.
 - **Spectators can only watch.**
-- **Swing hits are not lag-compensated.** The server judges the swing at the tick it arrives, using
-  everyone's current positions, while the hunter sees survivors 100 ms in the past. A fast-moving
-  copy can be missed by a hair.
+- **Swing hits are only lightly lag-compensated.** The swept test covers 100 ms of each
+  survivor's past (about the interpolation delay), not the hunter's network latency. On a slow
+  connection a fast copy can still be missed by a hair, and a survivor's dodge must beat the swing
+  by more than 100 ms to count. There is no wind-up: a swing is judged the moment it arrives, so
+  the swing animation others see starts after the hit was decided.
 - **Tipping is visual only.** The collider stays upright, so a tipped copy can dip a corner into a
   wall for a moment.
 - **Effects are simple:** square dust particles.

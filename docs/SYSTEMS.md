@@ -53,7 +53,8 @@ Read the one section you need. Behaviour is described at length in the linked RE
 - **State:** swing cooldown, human and disguise health pools, stun (in the hunter's `MoveState.stun`).
 - **Constraints:** a swing's broadcast is identical for a wall, a prop, a decoy or a survivor;
   health never refills by transforming; head-jump is a crossing test because colliders are
-  sensors; hits are not lag-compensated.
+  sensors; a swing is swept over the target's last `BALANCE.melee.sweepTicks` server ticks (a
+  fixed window, never client-claimed) and still needs the target in sight now.
 - **Tests:** `test:match`, `test:headjump`, `test:prop-physics`; `test:net-match`
 - **More:** [README › Hunter and combat](../README.md#hunter-and-combat), [Head-jump](../README.md#head-jump)
 

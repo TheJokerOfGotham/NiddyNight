@@ -19,7 +19,7 @@ non-zero on failure. What each suite asserts, in detail: [README › Automated](
 
 | You changed | Run at least |
 |---|---|
-| Movement or anything predicted | `test:physics`, `test:prop-physics`, `test:net-props` |
+| Movement or anything predicted | `test:physics`, `test:prop-physics`, `test:separation`, `test:net-props` |
 | Round rules | `test:round`, `test:net-round` |
 | Match phases, roles, lobby | `test:match`, `test:net-match`, `test:net-lobby` |
 | Props, catalogue | `test:props`, `test:prop-variety`, `test:net-props` |

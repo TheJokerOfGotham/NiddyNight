@@ -467,6 +467,7 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
       player.sprinting = prop === NO_PROP && !player.driving && (allowed & Button.Sprint) !== 0 && isSprinting(q.lastInput) && q.starvedTicks <= STARVATION_TICKS && (!body || canSprint(body.state, body.form.params));
       player.ack = q.lastProcessedSeq;
     }
+    this.separateBodies();
     this.flushProps();
     const tick = this.state.tick;
     // Where everyone is at the end of this tick, for the swept melee test (BALANCE.melee.sweepTicks).
@@ -1329,6 +1330,30 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     set(st, "truckDriver", this.truck.driver ?? "");
     set(st, "truckDead", this.truck.dead);
   }
+
+  /**
+   * Bodies don't overlap (BALANCE.bodyPush): players on the farm in human or prop
+   * form and decoys are pushed apart after everyone has moved. Not the downed,
+   * carried, caged or out of play, tractor drivers, players in the lineup or
+   * frozen (disconnected) ones. Pushes happen only at touching range, where both
+   * sides already receive each other's bodies, so nothing hidden is revealed.
+   */
+  private separateBodies(): void {
+    const ids = this.pushIds;
+    ids.length = 0;
+    for (const [id, p] of this.players) {
+      if (!p.connected || !p.alive || p.lineup || p.driving) continue;
+      if (p.status === "downed" || p.status === "carried" || p.status === "captured" || p.status === "escaped" || p.status === "eliminated") continue;
+      ids.push(id);
+    }
+    for (const id of this.abilities.decoys.keys()) ids.push(id);
+    for (const id of this.bodies.separate(ids)) {
+      const p = this.players.get(id);
+      const body = this.bodies.get(id);
+      if (p && body) this.writeMove(p, body.state);
+    }
+  }
+  private readonly pushIds: string[] = [];
 
   private writeMove(player: PlayerRecord, m: MoveState): void {
     player.x = m.x;

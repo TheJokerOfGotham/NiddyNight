@@ -13,6 +13,11 @@ import {
   TractorCollider,
   setColliderForm,
   stepMovement,
+  addPush,
+  applyPush,
+  capPush,
+  pushBodyAt,
+  type PushBody,
   FARM_MAP,
   PropColliders,
   STAMINA,
@@ -34,6 +39,9 @@ export type LocalSource = NetBody & { role: Role; spawnSeq: number; quick?: bool
 interface PendingInput {
   seq: number;
   input: MoveInput;
+  /** The body push predicted after this input (BALANCE.bodyPush), repeated on replay. */
+  pushX: number;
+  pushZ: number;
 }
 
 /** ~2 s of unacknowledged input. Beyond that we are badly out of sync anyway. */
@@ -130,13 +138,38 @@ export class LocalPlayer {
     return t ? t.prop : null;
   }
 
+  /**
+   * The other bodies we may be pushed by (BALANCE.bodyPush), where they are drawn;
+   * the session refills the first `obstacleCount` each frame. `pushable` is false
+   * whenever the server wouldn't push us (down, carried, driving, in the lineup...).
+   */
+  readonly obstacles: PushBody[] = [];
+  obstacleCount = 0;
+  pushable = false;
+  private readonly selfBody: PushBody = { x: 0, z: 0, bottom: 0, top: 0, radius: 0 };
+  private readonly pushAcc = { x: 0, z: 0 };
+
   /** Runs one predicted tick and returns the sequence number assigned to the input. */
   predict(input: MoveInput): number {
     const seq = this.nextSeq++;
-    this.pending.push({ seq, input });
+    const entry: PendingInput = { seq, input, pushX: 0, pushZ: 0 };
+    this.pending.push(entry);
     if (this.pending.length > MAX_PENDING) this.pending.shift();
     copyMoveState(this.state, this.prev);
     stepMovement(this.phys, this.collider, this.state, input, FIXED_DT, moveParams(this._form, this.downed));
+    // Our share of the push from anyone we now overlap (the server pushes both of us).
+    if (this.pushable && this.obstacleCount > 0) {
+      const self = pushBodyAt(this._form, this.state.x, this.state.y, this.state.z, this.selfBody);
+      const acc = this.pushAcc;
+      acc.x = acc.z = 0;
+      for (let i = 0; i < this.obstacleCount; i++) addPush(self, this.obstacles[i]!, acc);
+      if (acc.x !== 0 || acc.z !== 0) {
+        capPush(acc);
+        entry.pushX = acc.x;
+        entry.pushZ = acc.z;
+        applyPush(this.phys, this.collider, this.state, acc.x, acc.z);
+      }
+    }
     return seq;
   }
 
@@ -192,7 +225,10 @@ export class LocalPlayer {
     this.state.poseTicks = server.poseTicks ?? 0;
     this.state.rollHeld = server.rollHeld ?? false;
     this.state.steer = server.steer ?? 0;
-    for (const p of this.pending) stepMovement(this.phys, this.collider, this.state, p.input, FIXED_DT, moveParams(this._form, this.downed));
+    for (const p of this.pending) {
+      stepMovement(this.phys, this.collider, this.state, p.input, FIXED_DT, moveParams(this._form, this.downed));
+      if (p.pushX !== 0 || p.pushZ !== 0) applyPush(this.phys, this.collider, this.state, p.pushX, p.pushZ);
+    }
 
     if (formChanged || teleported) {
       // A form change moves the player to the prop (or out of it): not a misprediction.

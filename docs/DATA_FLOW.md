@@ -11,15 +11,15 @@ sequenceDiagram
   participant V as VisibilitySystem
   participant O as Other clients
   I->>S: button bits + yaw/pitch
-  S->>S: stepMovement() now (prediction), keep the input as pending
+  S->>S: stepMovement() now (prediction), plus its own body push, keep both as pending
   S->>R: "input" (2 frames per message, ~30 msg/s)
   R->>R: parseInputMessage → InputQueue → allowedButtons
-  R->>Y: stepMovement, then rules (props, combat, round, ...)
+  R->>Y: stepMovement, push overlapping bodies apart, then rules (props, combat, round, ...)
   Y-->>R: mutated PlayerRecords + events
   R->>V: copy records to schema, recompute each StateView
   R-->>S: filtered patch (30 Hz) with ack
   R-->>O: their own filtered patch
-  S->>S: reconcile: reset to server state, replay inputs after ack
+  S->>S: reconcile: reset to server state, replay inputs (and their pushes) after ack
   O->>O: RemotePlayer interpolates 100 ms in the past
 ```
 

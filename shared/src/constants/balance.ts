@@ -61,6 +61,19 @@ export const BALANCE = {
     /** After a disguise breaks, no new disguise for this long (5 s): no instant re-disguise. */
     breakLockoutTicks: 5 * 60,
   },
+  /**
+   * Bodies don't overlap (see physics/separation.ts): two players, disguised or not, and decoys
+   * that touch are pushed apart a little each tick, so walking into someone shoves both of you,
+   * and against a wall you only squeeze past slowly. Soft, so nobody can wall off a doorway.
+   */
+  bodyPush: {
+    /** Share of the overlap removed per tick, split between the two bodies. */
+    stiffness: 0.8,
+    /** Most one body is pushed in a tick (metres): 3.6 m/s, under walking pace (4.5 m/s), so a body pinned against a wall can still be squeezed past. */
+    maxPerTick: 0.06,
+    /** Bodies must overlap vertically by more than this (metres): a prop on the hunter's head (head-jump) isn't pushed off. */
+    minVerticalOverlap: 0.35,
+  },
   melee: {
     /** Reach from the hunter's eye to the target's surface (metres). */
     range: 2.4,

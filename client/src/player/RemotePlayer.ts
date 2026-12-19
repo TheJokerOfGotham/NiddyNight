@@ -186,6 +186,32 @@ export class RemotePlayer {
     this.applyVisibility();
   }
 
+  /**
+   * Where the newest snapshot puts them, carried on by `aheadMs` at the speed
+   * between the last two snapshots (body push prediction: our own body runs
+   * ahead of the server, while the drawn pose is ~100 ms behind it). Returns
+   * the form's prop, or null with no snapshot.
+   */
+  latestPose(aheadMs: number, out: { x: number; y: number; z: number }): number | null {
+    const n = this.snapshots.length;
+    if (n === 0) return null;
+    const b = this.snapshots[n - 1]!;
+    out.x = b.x;
+    out.y = b.y;
+    out.z = b.z;
+    const a = n > 1 ? this.snapshots[n - 2]! : null;
+    if (a && b.t > a.t && aheadMs > 0) {
+      const k = Math.min(aheadMs, 250) / (b.t - a.t);
+      out.x += (b.x - a.x) * k;
+      out.z += (b.z - a.z) * k;
+    }
+    return b.prop;
+  }
+
+  get isConnected(): boolean {
+    return this.connected;
+  }
+
   /** Whether the name label would be drawn (it is a child of root). */
   get labelVisible(): boolean {
     return this.root.visible && this.label.visible;

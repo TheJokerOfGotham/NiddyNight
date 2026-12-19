@@ -18,6 +18,7 @@ export * from "./physics/movement.js";
 export * from "./physics/doors.js";
 export * from "./physics/tractor.js";
 export * from "./physics/truck.js";
+export * from "./physics/separation.js";
 export * from "./props/types.js";
 export * from "./props/bounds.js";
 export * from "./props/catalog.js";

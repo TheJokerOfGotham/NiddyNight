@@ -10,9 +10,11 @@ Read the one section you need. Behaviour is described at length in the linked RE
 - **In → out:** input frame + `MoveState` + form → next `MoveState`.
 - **Constraints:** deterministic on both sides; new state must be added to the full loop
   ([DATA_FLOW](DATA_FLOW.md#adding-predicted-movement-state)); the server simulates at most one
-  input per tick on average (anti-speedhack budget in `InputQueue`); player colliders are sensors.
+  input per tick on average (anti-speedhack budget in `InputQueue`); player colliders are sensors,
+  so bodies are kept apart by a separate soft push after movement (`shared/src/physics/separation.ts`,
+  `BALANCE.bodyPush`; the server pushes every pair, the client predicts its own share and replays it).
 - **Extend:** a new way of moving is a form (`formFor` in `shared/src/props/physics.ts`) with its own `MoveParams`.
-- **Tests:** `test:physics`, `test:prop-physics`, `test:clock`; with a server, `test:net`.
+- **Tests:** `test:physics`, `test:prop-physics`, `test:clock`, `test:separation`; with a server, `test:net`.
 - **More:** [README › Multiplayer synchronisation](../README.md#multiplayer-synchronisation)
 
 ## Match lifecycle and roles

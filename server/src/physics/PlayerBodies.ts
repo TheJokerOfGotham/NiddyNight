@@ -8,6 +8,10 @@ import {
   removePlayerCollider,
   setColliderForm,
   stepMovement,
+  addPush,
+  applyPush,
+  capPush,
+  pushBodyAt,
   FARM_MAP,
   PLAYER_CENTER_HEIGHT,
   PLAYER_SHAPE,
@@ -18,6 +22,7 @@ import {
   type MoveInput,
   type MoveState,
   type PhysicsWorld,
+  type PushBody,
 } from "@niddynight/shared";
 
 export interface Body {
@@ -105,6 +110,39 @@ export class PlayerBodies {
     stepMovement(this.phys, body.collider, body.state, input, dt, moveParams(body.form, downed));
     return body.state;
   }
+
+  /**
+   * Soft separation (BALANCE.bodyPush) of the given bodies, after they have all
+   * moved this tick: every overlapping pair is pushed apart. Returns the ids that
+   * moved. The order of `ids` only breaks exact ties, so it is deterministic.
+   */
+  separate(ids: readonly string[]): string[] {
+    const list: Body[] = [];
+    const keep: string[] = [];
+    for (const id of ids) {
+      const b = this.bodies.get(id);
+      if (b) { list.push(b); keep.push(id); }
+    }
+    if (list.length < 2) return [];
+    while (this.scratch.length < list.length) this.scratch.push({ x: 0, z: 0, bottom: 0, top: 0, radius: 0 });
+    for (let i = 0; i < list.length; i++) {
+      const s = list[i]!.state;
+      pushBodyAt(list[i]!.form, s.x, s.y, s.z, this.scratch[i]!);
+    }
+    const moved: string[] = [];
+    const acc = { x: 0, z: 0 };
+    for (let i = 0; i < list.length; i++) {
+      acc.x = acc.z = 0;
+      for (let j = 0; j < list.length; j++) if (j !== i) addPush(this.scratch[i]!, this.scratch[j]!, acc, i < j ? 1 : -1);
+      if (acc.x === 0 && acc.z === 0) continue;
+      capPush(acc);
+      const b = list[i]!;
+      applyPush(this.phys, b.collider, b.state, acc.x, acc.z);
+      moved.push(keep[i]!);
+    }
+    return moved;
+  }
+  private readonly scratch: PushBody[] = [];
 
   /** Puts a body at one of the map's spawn points for a role (feet position given). */
   placeAt(id: string, feet: readonly [number, number, number], heading: number): void {

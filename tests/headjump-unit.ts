@@ -1,7 +1,7 @@
 /**
  * Head-jump stun, offline: real Rapier bodies and the shared movement step,
  * the server's HeadJumpSystem and RoundSystem, wired the way NiddyRoom wires
- * them (every body moves, then head-jumps, then the round).
+ * them (every body moves, bodies are pushed apart, then head-jumps, then the round).
  *
  * Covers: a jump from beside the hunter for every prop size, a fall from
  * above, the exact 7 s stun (frozen: no walking, jumping or slam), the
@@ -92,6 +92,8 @@ function world() {
       if ((bodies.get(id)?.state.stun ?? 0) > 0) inp = { ...inp, buttons: inp.buttons & ~(Button.Attack | Button.Ability1 | Button.Ability2 | Button.Interact) };
       bodies.step(id, inp, FIXED_DT);
     }
+    // Soft separation, as NiddyRoom.separateBodies runs it (head-jumps must still land with it on).
+    bodies.separate([...players.keys()].filter((id) => { const p = players.get(id)!; return p.alive && p.status !== "downed" && p.status !== "carried" && p.status !== "captured"; }));
     for (const o of hj.update(tick, players, active)) {
       outcomes.push(o);
       if (o.kind === "stun") {
@@ -151,13 +153,18 @@ for (const [label, prop] of [["small", SMALL], ["medium", MEDIUM], ["large", LAR
   check("a prop dropping onto the hunter's head from above stuns them", stunAt > 0 && h0.stun === HJ.stunTicks - 0 || h0.stun === HJ.stunTicks, `stun ${h0.stun}`);
   const freed = w.events.filter((e) => e.kind === "jump_rescue").map((e) => e.who);
   check("only the survivor being carried is freed; prisoners stay locked up", freed.length === 1 && freed[0] === "K" && w.players.get("K")!.status === "active" && w.players.get("C")!.status === "captured" && w.players.get("D")!.status === "captured");
+  // The jumper and the freed survivor land beside the hunter and would push them a little (BALANCE.bodyPush):
+  // move them clear, so this measures only what the hunter's own input does.
+  w.bodies.placeAt("J", [YARD[0] + 8, 0, YARD[2]], 0);
+  w.bodies.placeAt("K", [YARD[0] - 8, 0, YARD[2]], 0);
+  const h1 = { ...hunterAt(w) };
   let frames = 0, moved = 0, rose = 0, slam = 0;
   while (hunterAt(w).stun > 0 && frames < 1000) {
     w.step();
     frames++;
     const s = hunterAt(w);
-    moved = Math.max(moved, Math.hypot(s.x - h0.x, s.z - h0.z));
-    rose = Math.max(rose, s.y - h0.y);
+    moved = Math.max(moved, Math.hypot(s.x - h1.x, s.z - h1.z));
+    rose = Math.max(rose, s.y - h1.y);
     slam = Math.max(slam, s.skillTicks);
   }
   check(`the stun lasts exactly ${HJ.stunTicks / 60} s (${HJ.stunTicks} ticks)`, frames === HJ.stunTicks, `${frames} ticks`);

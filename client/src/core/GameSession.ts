@@ -10,6 +10,7 @@ import {
   normalizeAngle,
   FARM_MAP,
   formFor,
+  pushBodyAt,
   FIXED_DT,
   FIXED_DT_MS,
   NO_PROP,
@@ -1007,6 +1008,7 @@ export class GameSession {
       remote.update(renderTime, frameDt);
     }
     for (const track of this.entityTracks.values()) track.update(renderTime, frameDt);
+    this.updatePushObstacles(local);
     if (this.status === "carried") this.holdOnHunter();
 
     this.updateCamera(frameDt);
@@ -2419,6 +2421,41 @@ export class GameSession {
     this.look.yaw = yaw;
     this.look.pitch = pitch;
   }
+
+  /**
+   * Bodies that push ours (BALANCE.bodyPush), for the next predicted ticks: the
+   * same rules as the server's separateBodies, for the remote players and the
+   * copies / decoys we can see.
+   */
+  private updatePushObstacles(local: LocalPlayer): void {
+    const st = this.status;
+    local.pushable = !!this.me?.alive && !this.lineupShown && local.form.params.vehicle === undefined
+      && st !== "downed" && st !== "carried" && st !== "captured" && st !== "escaped" && st !== "eliminated";
+    let n = 0;
+    if (local.pushable) {
+      const players = this.room?.players;
+      // Their newest known position, moved on by about one round trip (our body runs ahead of the server):
+      // the pose drawn ~100 ms in the past would put someone being shoved away from us too close.
+      const ahead = this.latestPing;
+      const p = this.pushPose;
+      const add = (r: RemotePlayer) => {
+        const prop = r.latestPose(ahead, p);
+        if (prop === null) return;
+        const o = local.obstacles[n] ?? (local.obstacles[n] = { x: 0, z: 0, bottom: 0, top: 0, radius: 0 });
+        pushBodyAt(formFor(FARM_MAP.props, prop, r.role, false, false), p.x, p.y, p.z, o);
+        n++;
+      };
+      for (const [id, r] of this.remotes) {
+        if (!r.inPlay || !r.isConnected || r.driving || r.downed || r.status === "captured" || r.status === "escaped" || r.status === "eliminated") continue;
+        if (players?.get(id)?.lineup) continue;
+        add(r);
+      }
+      for (const t of this.entityTracks.values()) if (t.inPlay) add(t);
+    }
+    local.obstacleCount = n;
+  }
+
+  private readonly pushPose = { x: 0, y: 0, z: 0 };
 
   /** Red outlines: the local physics world, plus remote players and prop copies (not in that world). */
   private updateCollisionDebug(): void {

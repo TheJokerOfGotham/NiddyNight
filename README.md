@@ -1235,6 +1235,7 @@ needs real rendering or input.
 | `npm run test:match` | nothing | unit | Match rules (start needs 2 ready players, countdown/cancel, exactly one hunter (the player who picked it), role selection (exclusive Hunter slot, switching, simultaneous requests, leaving frees the slot, invalid requests, two-hunter guard, changes cancel the countdown, locked during a match, picks kept between matches), fixed roles, spectators, end conditions, back to lobby) and combat rules in the real farm (valid hit, damage, knockback and tip, cooldown incl. same-tick swings, survivors can't attack, inactive match, range, cone, walls, ordinary props, human-form survivors take full damage, health floor and downing, downed/protected survivors can't be hit), round phases (head start, hunter held, timer, time-up, results and their numbers, every win condition) |
 | `npm run test:round` | nothing | unit | Round rules in the real farm: objectives (range, floor, line of sight, persistent progress, interruption by movement / damage / leaving / release, two workers per machine, all 7 machines and all 21 five-of-seven combinations, both doors after 5), **skill checks** (start, success, miss, no press, mashing, frame-exact timing, interruptions, two workers, difficulty), **prisons** (nearest, overflow, rescue at each, simultaneous captures, timeouts), downing (frozen, recovery), capture (range, LOS, interruptions, cage slot, second capture permanent, cage timeout), rescue (interruptions, longest-caged first, health, protection), escape (closed gate, hold time, leaving the zone), disconnects while working / downed / captured / channelling |
 | `npm run test:headjump` | nothing | unit | Milestone 8 head-jump in the real farm physics: a landing on the crown stuns for exactly 6 s (360 ticks), movement / attack / abilities / interact masked, capture interrupted, the longest-held captive freed; misses (beside, sliding off, too slow, from below); one trigger per landing; immunity; per-survivor cooldown; nobody captured gives only a bonk; two jumpers at once; human-form survivors can't |
+| `npm run test:separation` | nothing | unit | Soft body separation (`BALANCE.bodyPush`) in the real farm physics: overlapping bodies pushed apart symmetrically, a walker can't pass through someone in the open, a body pinned against a wall gives way without entering it, hunter / disguised survivor / decoy pairs collide, a prop on the hunter's crown isn't pushed off, the client's predicted share matches the server |
 | `npm run test:placement` | nothing | unit | Milestone 8 seeded placement over hundreds of seeds: deterministic, every prop supported and overlap-free, machines, prison locks, escape zones, door swings, switches, spawns, keep-outs and walking routes clear, fallbacks valid, quantised poses; time per layout |
 | `npm run test:chaos` | nothing | unit | Milestone 6 in the real farm physics: **scan** (only active disguised survivors in range; not ordinary props, decoys, human-form, downed or far ones; quarters relative to facing; result shape; cooldown; roles; phase; mid-slam), **slam** (held during wind-up, recovery, cooldown, air, radius, knockback and tip, damage floor, walls shield, protection, human form hit too, evadable by a large prop 3.2 m out, decoys hit), **decoys** (disguise needed, placement beside you, no overlap, rests on the ground, cooldown, limits, expiry, allowance reset, keep-out at objectives / door swings / escape zone, a swing hits it like a player, three hits down it silently, capture reveals it, never escapes), **burst** (per size: capped speed, distance vs walking; facing; cooldown kept across transforms; walls; air; human form; input rules), **doors** (toggle, blocks movement, cooldown, reopen, anti-trap, range, both sides, reset), **lights** (toggle, groups independent, cooldown, auto-restore with flicker, switch back on, event flicker, groups near a spot), **distractions** (hunter can't, delay, never names who, cooldowns, use limit), **no anti-camping** (Milestone 8: a hunter waiting at a prison or door changes nothing) |
 | `npm run test:props` | nothing | unit | Prop catalogue and forms; server prop rules: valid/invalid/out-of-range/obstructed/occupied targets, the copy appears beside the original and can't walk into it, the original still blocks others; **where a copy appears** (open ground for small/medium/large, on the side facing the player, resting exactly on the ground; a wall on the preferred side; both sides blocked by a wall and a player; a narrow corridor; a pen with no room beside, so the copy appears where the player stands; refused when nowhere fits; the farmhouse kitchen; three transforms in one tick; every farm prop over 3 layouts), simultaneous claims, repeated clicks, cooldown, switching from third person; return to normal (copy gone, nearest spot that fits, no space, mid-jump); originals never move; leaving; third-person camera in the open and against a wall; prop movement by size, doors, under-table gaps, walls, stairs, determinism |
@@ -1519,8 +1520,10 @@ Hunter and combat (Milestone 4):
 
 Props (Milestone 3):
 
-- **Copies don't block anyone.** Like all players, a copy's collider is a sensor, so a human can
-  walk through a copy while the original blocks.
+- **Copies are pushed, not solid.** A copy (and a decoy) pushes and is pushed like any player
+  (`BALANCE.bodyPush`), so walking into it no longer gives it away. But its collider is still a
+  sensor: you can stand on top of the original prop, while on a copy you sink in and get pushed
+  off the side.
 - **One copier per original.** Two players can't copy the same prop at the same time.
 - **Collision is a bounding cylinder.** Props turn freely without rotating into walls, and their
   visuals never clip. Long props like the hay bale (1.2 × 0.6 m, radius 0.69 m) stop a little
@@ -1544,8 +1547,13 @@ Props (Milestone 3):
 Carried over from Milestones 1–2:
 
 - ~~**Doors are static openings.**~~ Milestone 6 added five doors that open and close.
-- **Players pass through each other.** Player colliders are sensors, because blocking would make
-  prediction depend on other players' past positions.
+- ~~**Players pass through each other.**~~ Bodies are now pushed apart after they move
+  (`shared/src/physics/separation.ts`, `BALANCE.bodyPush`): walking into someone shoves you both,
+  and a body pinned against a wall slides aside rather than blocking a door. The colliders stay
+  sensors (rays, swings and the head-jump test ignore players). Downed, carried, caged and
+  out-of-play players, tractor drivers and players in the lineup aren't pushed. The client
+  predicts only its own share against where it draws the others, so a contact can cause a small
+  correction.
 - **Point lights are unshadowed**, so interior lamps also faintly light the outside of nearby
   walls. It reads as light spill, but it isn't physically accurate.
 - **Static shadows.** The moon's shadow map is rendered once; since M7 moving things get blob

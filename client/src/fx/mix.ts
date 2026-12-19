@@ -1,0 +1,37 @@
+import { FILE_LOUDNESS } from "./loudness.js";
+import type { SoundName } from "./SoundBank.js";
+
+/**
+ * The mix: how loud each sound is at its source (no distance attenuation), in LUFS before the volume
+ * sliders. This is the one place to make a sound louder or quieter. Recordings differ by 20 dB in
+ * loudness even at the same peak, so each file is brought to the level here from its measured
+ * loudness (`loudness.ts`, written by `npm run audio:levels`).
+ *
+ * What a player hears is lower by the distance falloff in `Effects`: the music sits at -30, our own
+ * footsteps a few dB over it, and a door or a rolling prop near the camera a few dB over those.
+ */
+export const LEVELS: Record<SoundName, number> = {
+  // Loops (ambience bus). Continuous tension sounds stay under the music they replace: they wear the ear out fastest.
+  music: -30, chase: -37, downed: -33, wind: -31, crickets: -38, generator: -30, tractor: -21, truck: -20,
+  // Ambience
+  owl: -23, dog: -23, cow: -24, creak: -21, thunder: -20, heartbeat: -31, clock: -30,
+  // People
+  step_grass: -26, step_wood: -25, step_stone: -25, hurt: -19, swing: -20, thud: -15, poof: -21,
+  // Props
+  roll_metal: -11, roll_wood: -12, roll_soft: -13,
+  hit_metal: -16, hit_hollow: -15, hit_hay: -18, hit_cloth: -17, hit_ceramic: -17, hit_rubber: -16, hit_wood: -15,
+  squeak: -24, rattle: -20, birds: -18, splash: -19, cupboard_open: -18, cupboard_close: -17,
+  // Round and abilities
+  cage: -14, unlock: -18, gate: -13, whoosh: -18, work: -25, bang: -11, bonk: -14, stun: -25,
+  tick: -26, success: -25, fail: -25, chime_up: -26, chime_down: -28,
+  sonar: -24, windup: -19, slam: -11, burst: -20, decoy: -23,
+  // Farm
+  door_open: -17, door_close: -16, switch: -21, bell: -15, crash: -13, truck_start: -11, truck_die: -10,
+};
+
+/** Gain that plays recording `file` (`<name>_<n>`) at its sound's level. */
+export function levelGain(name: SoundName, file: string): number {
+  const measured = FILE_LOUDNESS[file];
+  // A file added without measuring it plays as if it were at its level already.
+  return measured === undefined ? 1 : Math.pow(10, (LEVELS[name] - measured) / 20);
+}

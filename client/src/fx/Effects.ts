@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { BALANCE, heartbeat, type PropMaterial } from "@niddynight/shared";
+import { BALANCE, heartbeat, PROXIMITY, type PropMaterial } from "@niddynight/shared";
 import { LOOP_SECONDS, SoundBank, type LoopName, type SoundName } from "./SoundBank.js";
 
 /** Pre-allocated bursts; the oldest is reused when all are busy. */
@@ -15,8 +15,8 @@ type BurstKind = "dust" | "spark" | "smoke" | "ring" | "birds" | "water" | "stra
 const BURST_COLOR: Record<BurstKind, number> = { dust: 0xc8b48a, spark: 0xffd166, smoke: 0x8a8f96, ring: 0xb9a27a, birds: 0x2b2622, water: 0x7fb2d9, straw: 0xd8bf6a };
 /** Music lowpass cutoff when no hunter is near (wide open). */
 const MUSIC_OPEN_HZ = 16000;
-/** A looping recording and its level. */
-interface Loop { src: AudioBufferSourceNode; gain: GainNode }
+/** A looping recording, its gain, and the gain at which it plays at its level in `mix.ts`. */
+interface Loop { src: AudioBufferSourceNode; gain: GainNode; unit: number }
 /** Pooled wet patches (watering-can trail and spills): one instanced draw, oldest reused. */
 const PUDDLES = 32;
 const PUDDLE_SECONDS = 6;
@@ -32,7 +32,8 @@ export type PropSoundKind = "impact" | "roll" | "squeak" | "rattle" | "creak" | 
  *    mute, remembered per browser): combat, abilities, doors, switches,
  *    devices, the background music, a quiet wind bed with crickets, distant
  *    thunder and a low machinery hum near finished generators. Volume falls
- *    off with distance from the camera.
+ *    off with distance from the camera. How loud each sound is at its source
+ *    is in `mix.ts`; the gains here only say "nearer", "softer", "faster".
  *
  * A swing that hits a disguised player looks and sounds exactly like one that
  * hits a wall, an ordinary prop or a decoy: the effect itself reveals nothing.
@@ -95,10 +96,6 @@ export class Effects {
   readonly propSounds: Record<PropSoundKind, number> = { impact: 0, roll: 0, squeak: 0, rattle: 0, creak: 0, tick: 0, birds: 0, cupboard: 0, spill: 0 };
   /** Bird flocks released so far (tests). */
   flocks = 0;
-  /** Levels of the loops (gain on the ambience bus; the recordings are all at -20 LUFS). */
-  private static readonly MUSIC_LEVEL = 0.35;
-  private static readonly DOWNED_LEVEL = 0.5;
-  private static readonly CHASE_LEVEL = 0.6;
 
   constructor(scene: THREE.Scene) {
     for (let i = 0; i < BURSTS; i++) {
@@ -315,8 +312,8 @@ export class Effects {
     const rnd = () => ((Math.sin(this.time * 12.9898 + this.emitted) * 43758.5453) % 1 + 1) % 1;
     // Ambience: insects, wind in gusts (hushed indoors), a distant animal now and then, creaks indoors.
     const gust = 0.5 + 0.5 * Math.sin(this.time * 0.37) * Math.sin(this.time * 0.11 + 1.7);
-    this.setBed("wind", (this.indoors ? 0.05 : 0.12) + gust * (this.indoors ? 0.04 : 0.16), 0.4);
-    this.setBed("crickets", this.indoors ? 0.06 : 0.16, 0.6);
+    this.setBed("wind", (this.indoors ? 0.18 : 0.43) + gust * (this.indoors ? 0.14 : 0.57), 0.4);
+    this.setBed("crickets", this.indoors ? 0.35 : 1, 0.6);
     if (this.time > this.animalAt) {
       this.animalAt = this.time + 18 + rnd() * 35;
       const a = rnd() * Math.PI * 2, d = 70 + rnd() * 50;
@@ -327,7 +324,7 @@ export class Effects {
     if (this.indoors && this.time > this.creakAt) {
       this.creakAt = this.time + 6 + rnd() * 12;
       this.ambience();
-      this.play("creak", 0.1, { rate: 0.8 + rnd() * 0.3 });
+      this.play("creak", 0.25, { rate: 0.8 + rnd() * 0.3 });
     }
   }
 
@@ -376,7 +373,7 @@ export class Effects {
     this.wetPatch(x, y, z, 1.1);
     this.wetPatch(x + 0.35, y, z - 0.2, 0.7);
     const v = this.at(x, y, z, 0.2);
-    this.play("splash", v * 0.5);
+    this.play("splash", v);
   }
 
   /** A prop hitting the ground or being struck: the sound of what it is made of. `strength` 0..1. */
@@ -386,38 +383,39 @@ export class Effects {
     // Straw and dust fly where the material has any.
     if (material === "hay") this.emit("straw", x, y + 0.2, z, 1.2, 1.1, 0.6, 4, 0.06);
     else if (material === "wood") this.emit("dust", x, y + 0.1, z, 1.0, 0.9, 0.45, 5, 0.05);
-    this.play(`hit_${material}`, v * 0.8);
+    this.play(`hit_${material}`, v);
   }
 
   /** One grain of rolling noise (called a few times a second while something rolls). `speed` in m/s. */
   propRoll(x: number, y: number, z: number, material: PropMaterial, speed: number): void {
     this.propSounds.roll++;
-    const v = this.at(x, y, z, 0.25) * Math.min(1, speed / 4);
-    // A short random piece of a rolling recording each time; hay and rubber roll softly.
+    // Square root: a slow roll is softer but still there.
+    const v = this.at(x, y, z, 0.25) * Math.sqrt(Math.min(1, speed / 4));
+    // A short random piece of a rolling recording each time, overlapping the one before it.
     const metal = material === "metal" || material === "hollow";
     const soft = material === "hay" || material === "rubber" || material === "cloth";
-    this.play("roll", v * (soft ? 0.35 : 0.9), { rate: metal ? 1.15 : soft ? 0.6 : 0.85, slice: 0.35 });
+    this.play(metal ? "roll_metal" : soft ? "roll_soft" : "roll_wood", v, { rate: 0.9 + 0.2 * Math.min(1, speed / 4), slice: 0.42 });
   }
 
   /** A wheelbarrow's dry wheel. */
   squeak(x: number, y: number, z: number): void {
     this.propSounds.squeak++;
     const v = this.at(x, y, z, 0.2);
-    this.play("squeak", v * 0.22);
+    this.play("squeak", v);
   }
 
   /** A toolbox lid and its contents rattling. */
   rattle(x: number, y: number, z: number, strength = 1): void {
     this.propSounds.rattle++;
     const v = this.at(x, y, z, 0.25) * Math.min(1, strength);
-    this.play("rattle", v * 0.35);
+    this.play("rattle", v);
   }
 
   /** A rocker settling: one creak of old wood. */
   creak(x: number, y: number, z: number, strength = 1): void {
     this.propSounds.creak++;
     const v = this.at(x, y, z, 0.3) * Math.min(1, strength);
-    this.play("creak", v * 0.18);
+    this.play("creak", v);
   }
 
   /** A clock tick (or tock). */
@@ -425,7 +423,7 @@ export class Effects {
     this.propSounds.tick++;
     const v = this.at(x, y, z, 0.5);
     this.ambience();
-    this.play("clock", v * 0.2, { rate: tock ? 0.88 : 1 });
+    this.play("clock", v, { rate: tock ? 0.88 : 1 });
   }
 
   /** Birds bursting out of a birdhouse: a dark flutter rising away, chirps and wingbeats. */
@@ -441,7 +439,7 @@ export class Effects {
   cupboard(x: number, y: number, z: number, open: boolean): void {
     this.propSounds.cupboard++;
     const v = this.at(x, y, z, 0.2);
-    this.play(open ? "cupboard_open" : "cupboard_close", v * 0.4);
+    this.play(open ? "cupboard_open" : "cupboard_close", v);
   }
 
   // ------------------------------------------------------------------ ambience and gameplay sounds
@@ -450,7 +448,7 @@ export class Effects {
   private animal(name: "owl" | "dog" | "cow", x: number, z: number): void {
     const v = this.at(x, 1.5, z, 0.012);
     this.ambience();
-    this.play(name, v * 0.16);
+    this.play(name, v);
   }
 
   /** A footstep (grass, dirt, wooden floor, stone). `loud` for a sprint or the hunter's heavy boots. */
@@ -470,35 +468,35 @@ export class Effects {
   /** Becoming a prop, or returning to normal: a soft whoosh and pop. */
   transformPop(x: number, y: number, z: number): void {
     this.emit("dust", x, y + 0.3, z, 0.9, 1.0, 0.4, 3, 0.06);
-    this.play("poof", this.at(x, y, z, 0.2) * 0.4);
+    this.play("poof", this.at(x, y, z, 0.2));
   }
 
   /** The cage shutting on a captured survivor. */
   captureClank(x: number, y: number, z: number): void {
-    this.play("cage", this.at(x, y, z, 0.06) * 0.7);
+    this.play("cage", this.at(x, y, z, 0.06));
   }
 
   /** The cage lock opening (a rescue). */
   rescueUnlock(x: number, y: number, z: number): void {
-    this.play("unlock", this.at(x, y, z, 0.06) * 0.6);
+    this.play("unlock", this.at(x, y, z, 0.06));
   }
 
   /** The escape gate swinging open (heard across the farm). */
   gateCreak(x: number, y: number, z: number): void {
-    this.play("gate", this.at(x, y, z, 0.03) * 0.6);
+    this.play("gate", this.at(x, y, z, 0.03));
   }
 
   /** Milestone 8: a skill check starts (only the survivor doing it hears this): a sharp double tick. */
   skillCheckStart(): void {
     this.nextPan = 0;
-    this.play("tick", 0.45, { vary: 0 });
-    this.play("tick", 0.45, { vary: 0, rate: 1.25, delay: 0.09 });
+    this.play("tick", 1, { vary: 0 });
+    this.play("tick", 1, { vary: 0, rate: 1.25, delay: 0.09 });
   }
 
   /** Skill check result for the survivor doing it: a bright click, or a dull buzz. */
   skillCheckResult(ok: boolean): void {
     this.nextPan = 0;
-    this.play(ok ? "success" : "fail", 0.4, { vary: 0 });
+    this.play(ok ? "success" : "fail", 1, { vary: 0 });
   }
 
   /** A machine bangs after a failed skill check: a loud backfire and a metal clatter, heard far (it's meant to be). */
@@ -512,14 +510,14 @@ export class Effects {
   headBonk(x: number, y: number, z: number, stun = true): void {
     this.emit("dust", x, y, z, 1.2, 1.4, 0.6, stun ? 3 : 1, 0.07);
     const v = this.at(x, y, z, 0.05);
-    this.play("bonk", v * 0.8);
+    this.play("bonk", v);
     // Stunned: "seeing stars".
-    if (stun) this.play("stun", v * 0.3, { delay: 0.2 });
+    if (stun) this.play("stun", v, { delay: 0.2 });
   }
 
   /** Someone escaped through a door: a whoosh past the gate. */
   escapeWhoosh(x: number, y: number, z: number): void {
-    this.play("whoosh", this.at(x, y, z, 0.04) * 0.5);
+    this.play("whoosh", this.at(x, y, z, 0.04));
   }
 
   /** Sounds playing right now (tests). */
@@ -530,41 +528,41 @@ export class Effects {
   /** Small sparks and a quiet rattle at an objective someone is working on (everyone sees and hears it). */
   work(x: number, y: number, z: number): void {
     this.emit("spark", x, y, z, 0.8, 1.6, BURST_SECONDS, 6);
-    this.play("work", this.volumeAt(x, y, z) * 0.5);
+    this.play("work", this.volumeAt(x, y, z));
   }
 
   /** A short chime for round events (objective done, gate open, rescue). */
   chime(up = true): void {
     this.nextPan = 0;
-    this.play(up ? "chime_up" : "chime_down", 0.35, { vary: 0 });
+    this.play(up ? "chime_up" : "chime_down", 1, { vary: 0 });
   }
 
   /** Whoosh of a club swing at a world position. */
   swing(x: number, y: number, z: number): void {
-    this.play("swing", this.volumeAt(x, y, z) * 0.5);
+    this.play("swing", this.volumeAt(x, y, z));
   }
 
   /** Dull thump of a blow landing. */
   private thud(x: number, y: number, z: number): void {
-    this.play("thud", this.volumeAt(x, y, z) * 0.8);
+    this.play("thud", this.volumeAt(x, y, z));
   }
 
   /** You were hit (local player only). */
   hurt(): void {
     this.nextPan = 0;
-    this.play("hurt", 0.5);
+    this.play("hurt", 1);
   }
 
   // ------------------------------------------------------------------ abilities
 
   /** Prop Scan: a sonar ping from the hunter. */
   scanPing(x: number, y: number, z: number): void {
-    this.play("sonar", this.volumeAt(x, y, z) * 0.45, { vary: 0 });
+    this.play("sonar", this.volumeAt(x, y, z), { vary: 0 });
   }
 
   /** Ground Slam wind-up: a short riser. */
   slamWindup(x: number, y: number, z: number): void {
-    this.play("windup", this.volumeAt(x, y, z) * 0.5, { vary: 0 });
+    this.play("windup", this.volumeAt(x, y, z), { vary: 0 });
   }
 
   /** Ground Slam impact: a heavy thump and a ring of dust. */
@@ -577,13 +575,13 @@ export class Effects {
   /** Burst: a puff at the prop's base and a short whoosh. */
   burst(x: number, y: number, z: number): void {
     this.emit("dust", x, y + 0.05, z, 1.4, 0.6, 0.45, 3, 0.06);
-    this.play("burst", this.volumeAt(x, y, z) * 0.4);
+    this.play("burst", this.volumeAt(x, y, z));
   }
 
   /** You placed a decoy (heard by you only). */
   decoyPlaced(): void {
     this.nextPan = 0;
-    this.play("decoy", 0.4);
+    this.play("decoy", 1);
   }
 
   /** A decoy crumbles (the hunter found it). */
@@ -599,29 +597,29 @@ export class Effects {
   // ------------------------------------------------------------------ environment
 
   door(x: number, y: number, z: number, open: boolean): void {
-    this.play(open ? "door_open" : "door_close", this.volumeAt(x, y, z) * 0.55);
+    this.play(open ? "door_open" : "door_close", this.volumeAt(x, y, z));
   }
 
   switchClick(x: number, y: number, z: number): void {
-    this.play("switch", this.volumeAt(x, y, z) * 0.5);
+    this.play("switch", this.volumeAt(x, y, z));
   }
 
   /** The farm bell: three strikes. */
   bell(x: number, y: number, z: number): void {
     const v = this.volumeAt(x, y, z, 0.05);
-    for (let k = 0; k < 3; k++) this.play("bell", v * 0.6, { vary: 0, delay: k * 0.9 });
+    for (let k = 0; k < 3; k++) this.play("bell", v, { vary: 0, delay: k * 0.9 });
   }
 
   /** Tractor engine sputter (called repeatedly while it runs). */
   tractorChug(x: number, y: number, z: number): void {
     this.emit("smoke", x, y, z, 0.25, 1.2, 1.2, -0.3, 0.12);
-    this.play("tractor", this.volumeAt(x, y, z, 0.08) * 0.8, { slice: 0.35, rate: 0.85 });
+    this.play("tractor", this.volumeAt(x, y, z, 0.08), { slice: 0.35, rate: 0.85 });
   }
 
   /** A crate stack toppling. */
   crash(x: number, y: number, z: number): void {
     this.emit("dust", x, y, z, 1.8, 1.4, 0.7, 5, 0.09);
-    this.play("crash", this.volumeAt(x, y, z, 0.08) * 0.9);
+    this.play("crash", this.volumeAt(x, y, z, 0.08));
   }
 
   /** Distant thunder: a long low rumble, 0.6–1.8 s after the flash. */
@@ -631,7 +629,7 @@ export class Effects {
     const a = ((seed % 360) * Math.PI) / 180;
     this.at(this.listener.x + Math.cos(a) * 60, 40, this.listener.z + Math.sin(a) * 60, 0);
     this.ambience();
-    this.play("thunder", 0.5, { delay });
+    this.play("thunder", 1, { delay });
   }
 
   /**
@@ -651,7 +649,7 @@ export class Effects {
       if (!h) return; // not loaded yet
     }
     const d = Math.hypot(at.x - this.listener.x, at.y - this.listener.y, at.z - this.listener.z);
-    h.gain.gain.setTargetAtTime(d > 25 ? 0 : 0.35 * (1 - d / 25), ctx.currentTime, 0.2);
+    h.gain.gain.setTargetAtTime(d > 25 ? 0 : h.unit * (1 - d / 25), ctx.currentTime, 0.2);
   }
 
   /**
@@ -672,7 +670,7 @@ export class Effects {
     }
     e.src.playbackRate.setTargetAtTime(0.85 + 0.6 * Math.min(1, speed / 8.5), ctx.currentTime, 0.15);
     const d = Math.hypot(at.x - this.listener.x, at.y - this.listener.y, at.z - this.listener.z);
-    e.gain.gain.setTargetAtTime(d > 60 ? 0 : 0.9 * Math.pow(1 - d / 60, 1.6), ctx.currentTime, 0.15);
+    e.gain.gain.setTargetAtTime(d > 60 ? 0 : e.unit * Math.pow(1 - d / 60, 1.6), ctx.currentTime, 0.15);
   }
 
   /**
@@ -694,7 +692,7 @@ export class Effects {
     e.src.playbackRate.setTargetAtTime(0.85 + 0.45 * Math.min(1, speed / BALANCE.truck.maxSpeed), ctx.currentTime, 0.25);
     const d = Math.hypot(at.x - this.listener.x, at.y - this.listener.y, at.z - this.listener.z);
     const far = BALANCE.truck.earshot + 10;
-    e.gain.gain.setTargetAtTime(d > far ? 0 : Math.pow(1 - d / far, 1.3), ctx.currentTime, 0.15);
+    e.gain.gain.setTargetAtTime(d > far ? 0 : e.unit * Math.pow(1 - d / far, 1.3), ctx.currentTime, 0.15);
   }
 
   /** The pickup's starter grinding, a bang and a honk. It carries as far as the engine, like the two below. */
@@ -715,10 +713,10 @@ export class Effects {
   /** A recording looping silently into `out`; the caller raises its gain. Null until it has loaded. */
   private startLoop(name: LoopName, out: AudioNode, rate = 1): Loop | null {
     const ctx = this.audio;
-    const buffer = ctx && this.bank.pick(name, 0);
-    if (!ctx || !buffer) return null;
+    const take = ctx && this.bank.pick(name, 0);
+    if (!ctx || !take) return null;
     const src = ctx.createBufferSource();
-    src.buffer = buffer;
+    src.buffer = take.buffer;
     src.loop = true;
     // Any window of one period is seamless (see LOOP_SECONDS); start past the decoder's padding.
     src.loopStart = 0.1;
@@ -728,7 +726,7 @@ export class Effects {
     gain.gain.value = 0;
     src.connect(gain).connect(out);
     src.start(0, 0.1);
-    return { src, gain };
+    return { src, gain, unit: take.gain };
   }
 
   /** Starts a background loop as soon as its recording is there (others are started when needed). */
@@ -748,9 +746,10 @@ export class Effects {
     if (loop) this.beds.set(name, loop);
   }
 
-  /** Glides a background loop to a level. */
+  /** Glides a background loop to a fraction of its level in the mix. */
   private setBed(name: LoopName, level: number, seconds: number): void {
-    if (this.audio) this.beds.get(name)?.gain.gain.setTargetAtTime(level, this.audio.currentTime, seconds);
+    const bed = this.beds.get(name);
+    if (this.audio && bed) bed.gain.gain.setTargetAtTime(level * bed.unit, this.audio.currentTime, seconds);
   }
 
   private bedGain(name: LoopName): number {
@@ -763,13 +762,13 @@ export class Effects {
     if (!ctx || !this.beatBus || ctx.state !== "running") return;
     const h = heartbeat(this.downed ? 1 : this.dread);
     const now = ctx.currentTime;
-    this.setBed("music", Effects.MUSIC_LEVEL * h.music, 0.8);
+    this.setBed("music", h.music, 0.8);
     // The music darkens as the dread grows.
     this.musicFilter?.frequency.setTargetAtTime(MUSIC_OPEN_HZ * Math.pow(0.05, this.dread), now, 0.8);
     // The chase layer follows the dread (silent while downed: the downed drone takes over).
-    this.setBed("chase", this.downed ? 0 : Effects.CHASE_LEVEL * Math.pow(this.dread, 1.3), 0.5);
+    this.setBed("chase", this.downed ? 0 : Math.pow(this.dread, 1.3), 0.5);
     // The downed drone comes in quickly and leaves slowly.
-    this.setBed("downed", this.downed ? Effects.DOWNED_LEVEL : 0, this.downed ? 0.4 : 1.2);
+    this.setBed("downed", this.downed ? 1 : 0, this.downed ? 0.4 : 1.2);
     if (h.bpm <= 0) { this.nextBeat = 0; return; }
     const period = 60 / h.bpm;
     if (this.nextBeat < now) this.nextBeat = now + 0.05;
@@ -789,13 +788,13 @@ export class Effects {
   /** One recorded heart thump at an exact time on the audio clock. */
   private beat(t0: number, gain: number, rate: number): void {
     const ctx = this.audio!;
-    const buffer = this.bank.pick("heartbeat", 0);
-    if (!buffer) return;
+    const take = this.bank.pick("heartbeat", 0);
+    if (!take) return;
     const src = ctx.createBufferSource();
-    src.buffer = buffer;
+    src.buffer = take.buffer;
     src.playbackRate.value = rate;
     const g = ctx.createGain();
-    g.gain.value = gain * 1.4; // the recording peaks at -3 dB
+    g.gain.value = (gain / PROXIMITY.maxBeatGain) * take.gain; // at its level when the hunter is closest
     src.connect(g).connect(this.beatBus!);
     src.start(t0);
   }
@@ -845,20 +844,22 @@ export class Effects {
   }
 
   /**
-   * Plays a recording once, panned and routed by the `at()` / `ambience()` before it.
+   * Plays a recording once at `gain` times its level in `mix.ts`, panned and routed by the `at()` / `ambience()` before it.
    * `vary`: random pitch spread, so repeats don't sound identical. `slice`: only this many
    * seconds from a random place in the recording, faded at both ends.
    */
   private play(name: SoundName, gain: number, opts: { delay?: number; rate?: number; vary?: number; slice?: number } = {}): void {
     const ctx = this.audio;
-    const buffer = this.bank.pick(name, this.rand());
-    if (!ctx || !buffer || !this.master || ctx.state !== "running" || gain < 0.003) { this.nextBus = "fx"; return; }
+    const take = this.bank.pick(name, this.rand());
+    if (!ctx || !take || !this.master || ctx.state !== "running" || gain < 0.003) { this.nextBus = "fx"; return; }
+    const { buffer } = take;
+    const level = gain * take.gain;
     const t0 = ctx.currentTime + (opts.delay ?? 0);
     const src = ctx.createBufferSource();
     src.buffer = buffer;
     src.playbackRate.value = (opts.rate ?? 1) * (1 + (opts.vary ?? 0.08) * (this.rand() - 0.5));
     const g = ctx.createGain();
-    g.gain.value = gain;
+    g.gain.value = level;
     src.connect(g);
     if (!this.route(src, g)) return;
     if (opts.slice === undefined) {
@@ -867,8 +868,8 @@ export class Effects {
     }
     const fade = opts.slice * 0.3;
     g.gain.setValueAtTime(0, t0);
-    g.gain.linearRampToValueAtTime(gain, t0 + fade);
-    g.gain.setValueAtTime(gain, t0 + opts.slice - fade);
+    g.gain.linearRampToValueAtTime(level, t0 + fade);
+    g.gain.setValueAtTime(level, t0 + opts.slice - fade);
     g.gain.linearRampToValueAtTime(0, t0 + opts.slice);
     src.start(t0, this.rand() * Math.max(0, buffer.duration - opts.slice * src.playbackRate.value));
     src.stop(t0 + opts.slice);

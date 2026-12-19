@@ -897,12 +897,15 @@ when "guarded") is gone. Survivors answer a camping hunter differently now:
 
 ### Atmosphere and audio
 
-- **Recorded sound:** every sound is a real recording (MP3, about 3 MB in all, in
+- **Recorded sound:** every sound is a real recording (MP3, about 4 MB in all, in
   `client/public/assets/audio/`, credits in `CREDITS.txt` there), loaded by
   `client/src/fx/SoundBank.ts` on the first click and played through WebAudio. It goes
   through a master bus with separate **ambience** and **effects** buses, so the Audio tab has
   master / ambience / effects sliders. They and **M** (mute) are remembered per browser
   (`localStorage` key `niddynight.audio`; the old single volume is migrated).
+- **Mix:** `client/src/fx/mix.ts` lists how loud every sound is at its source, in LUFS. Recordings at the
+  same peak differ by 20 dB in loudness, so each file is brought to that level from its measured loudness
+  (`client/src/fx/loudness.ts`, written by `npm run audio:levels`; `-- --check` verifies it).
 - **Spatial:** positional sounds are attenuated with distance and **panned left/right** relative
   to the listener's view. At most 24 voices play at once, through a limiter; past that, a new sound is
   dropped.

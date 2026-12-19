@@ -9,7 +9,7 @@ classes and tokens are specified in [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) and are
 |---|---|---|
 | May this player press this now? | `allowedButtons(role, status, phase)` | `shared/src/rules.ts` |
 | Find a spot where a body fits | `findFreeSpot`, `formFitsAt`, `findCopySpot` | `shared/src/props/physics.ts` |
-| Collider, size and tuning for a form | `formFor`, `formSpec`, `HUMAN_FORM`, `HUNTER_FORM`, `TRACTOR_FORM` | `shared/src/props/physics.ts` |
+| Collider, size and tuning for a form | `formFor`, `formSpec`, `HUMAN_FORM`, `HUNTER_FORM`, `TRACTOR_FORM`, `TRUCK_FORM` | `shared/src/props/physics.ts` |
 | What is under the crosshair | `crosshairHit`, `findTransformTarget`, `viewRayHit` | `shared/src/props/physics.ts` |
 | Look up a prop type | `propType`, `PROP_TYPES` | `shared/src/props/catalog.ts` |
 | Reproducible randomness | `seededRandom` | `shared/src/props/placement.ts` |

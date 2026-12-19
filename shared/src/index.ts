@@ -11,11 +11,13 @@ export { CORN_GRID, cornCellCenter, cornCellRect } from "./map/farm/cornfield.js
 export { FARM_MAP } from "./map/farm/farmMap.js";
 export { doorCenter, doorLeafBox } from "./map/farm/interactives.js";
 export { drivableTractor } from "./map/furniture.js";
+export { brokenTruck } from "./map/truck.js";
 export * from "./rules.js";
 export * from "./physics/world.js";
 export * from "./physics/movement.js";
 export * from "./physics/doors.js";
 export * from "./physics/tractor.js";
+export * from "./physics/truck.js";
 export * from "./props/types.js";
 export * from "./props/bounds.js";
 export * from "./props/catalog.js";

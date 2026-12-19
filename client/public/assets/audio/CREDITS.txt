@@ -12,6 +12,14 @@ music_1.mp3
   https://creativecommons.org/licenses/by/4.0/
 
 
+THE BROKEN PICKUP
+-----------------
+truck_1.mp3, truck_start_1.mp3, truck_die_1.mp3
+  Mixed for the game from recordings credited below, re-pitched, cut and layered: tractor_1, bang_1,
+  burst_1 (CC BY 3.0), cow_1, squeak_1, squeak_2, rattle_1 (CC BY 4.0), rattle_2 (CC BY 3.0), roll_1,
+  hit_hollow_1 and hit_hollow_2 (CC BY 4.0), hit_metal_2 (CC BY 4.0), work_1, work_2.
+
+
 SOUNDS UNDER CREATIVE COMMONS ATTRIBUTION (CC BY)
 -------------------------------------------------
 birds_1.mp3

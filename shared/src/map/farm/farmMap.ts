@@ -31,6 +31,7 @@ const PLACEMENT_KEEP_OUT: MapDefinition["placementKeepOut"] = [
   { rect: rect(-9.4, -6.4, 5.6, 7.4), y: F }, { rect: rect(-9.4, -6.4, 5.6, 7.4), y: 0 }, // east archway
   { rect: rect(11.5, 20.6, -16, -14.4), y: 0 }, { rect: rect(19.6, 21.6, -16, -14.4), y: BARN.loftY }, // barn stairs
   { rect: rect(4.5, 8.5, -8.6, -2.4), y: 0 }, // barn big doors
+  { rect: rect(-5.4, -1.6, 14.4, 20.4), y: 0 }, // the broken pickup (TRUCK.home)
   ...CELLAR_SHAFTS.flatMap((r) => [{ rect: rect(r.minX - 0.6, r.maxX + 0.6, r.minZ - 0.6, r.maxZ + 0.6), y: 0 }, { rect: rect(r.minX - 0.6, r.maxX + 0.6, r.minZ - 0.6, r.maxZ + 0.6), y: CELLAR.floorY }]),
   { rect: rect(59.0, 64.8, -7.9, -6.2), y: 0 }, { rect: rect(63.6, 65.6, -7.9, -6.2), y: STABLE.loftY }, // stable stairs
   { rect: rect(50.5, 54.0, -2.8, 2.8), y: 0 }, { rect: rect(68.6, 71.4, 2.8, 6.8), y: 0 }, // stable big doors

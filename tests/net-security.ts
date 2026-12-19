@@ -22,7 +22,8 @@
  *  - reconnection mid-round restores the right view: while disguised, during
  *    objective work, after doors and lights changed, while captured;
  *  - a driven tractor's position reaches the hunter only with the driver's body
- *    (in sight or in earshot), never through the public room state;
+ *    (in sight or in earshot), never through the public room state; the same for the
+ *    broken pickup, whose earshot is much longer;
  *  - cupboard and birdhouse events from a copy reach the hunter only if the
  *    hunter is being sent that copy.
  */
@@ -30,7 +31,7 @@ import { Client, type Room } from "@colyseus/sdk";
 import { ENGINE_EARSHOT } from "../server/src/systems/VisibilitySystem.js";
 import { spawn, type ChildProcess } from "node:child_process";
 import {
-  BALANCE, Button, ClientMessage, FARM_MAP, FAST_TEST_TIMING, HUMAN_FORM, NO_PROP, ROOM_NAME, TRACTOR, doorCenter, findFreeSpot, initPhysics, type NetRoomState, type Vec3,
+  BALANCE, Button, ClientMessage, FARM_MAP, FAST_TEST_TIMING, HUMAN_FORM, NO_PROP, ROOM_NAME, TRACTOR, TRUCK, doorCenter, findFreeSpot, initPhysics, type NetRoomState, type Vec3,
 } from "@niddynight/shared";
 import { NetBot, sleep } from "./support/netBot.js";
 
@@ -182,6 +183,38 @@ async function laterFeatures(URL: string): Promise<void> {
   await press(D, Button.Interact);
   const parked = await waitFor(() => !H.room.state.tractorDriver && Math.hypot((H.room.state.tractorX ?? 0) - home.x, (H.room.state.tractorZ ?? 0) - home.z) > 2, 2500);
   check("once it is parked again, its new position is public", parked);
+
+  section("The broken pickup");
+  // Nearly the whole farm hears it (BALANCE.truck.earshot): only the far corner of the pasture is out of range.
+  const corner: Vec3 = [84, 0, -80];
+  await tp(H, corner, -1.0, 0.5);
+  const tk = TRUCK.home;
+  let by: Vec3 | null = null;
+  for (let a = 0; a < Math.PI * 2 && !by; a += 0.15) {
+    const c = findFreeSpot(D.phys, HUMAN_FORM, { x: tk.x + Math.cos(a) * 2.4, y: tk.y - HUMAN_FORM.centerToBase + 0.2, z: tk.z + Math.sin(a) * 2.4 }, 0);
+    if (c && Math.hypot(c.x - tk.x, c.z - tk.z) <= BALANCE.truck.mountRange - 0.15) by = [c.x, c.y + HUMAN_FORM.centerToBase, c.z];
+  }
+  await tp(D, by!);
+  await wait(1500);
+  const truckSeen: Array<{ x: number; z: number; body: boolean }> = [];
+  let watchingTruck = true;
+  H.room.onStateChange((st: NetRoomState) => {
+    if (watchingTruck && st.truckDriver === D.id) truckSeen.push({ x: st.truckX ?? 0, z: st.truckZ ?? 0, body: !!st.bodies?.get(D.id) });
+  });
+  await press(D, Button.Interact);
+  const inTruck = await waitFor(() => D.room.state.truckDriver === D.id, 2500);
+  for (let i = 0; i < 65; i++) await D.tick(Button.Forward, tk.heading);
+  await D.settle(10);
+  watchingTruck = false;
+  const apart = Math.hypot(H.server.x - D.server.x, H.server.z - D.server.z);
+  check(`(setup) it is driven beyond its earshot (${BALANCE.truck.earshot} m) of the hunter`, inTruck && apart > BALANCE.truck.earshot + 2 && Math.hypot(D.server.x - tk.x, D.server.z - tk.z) > 3, `${apart.toFixed(0)} m`);
+  check("hunter out of earshot: not sent the driver's body", truckSeen.length > 0 && truckSeen.every((r) => !r.body), `${truckSeen.length} patches`);
+  check("...and its public position doesn't follow the driver", truckSeen.length > 0 && truckSeen.every((r) => Math.hypot(r.x - tk.x, r.z - tk.z) < 0.05));
+  await tp(H, far, -1.0, 0.5);
+  const heardAt = Math.hypot(H.server.x - D.server.x, H.server.z - D.server.z);
+  check("hunter in its earshot, out of sight: sent the driver's body (to hear where it is)", heardAt > ENGINE_EARSHOT && heardAt < BALANCE.truck.earshot && await waitFor(() => !!H.room.state.bodies?.get(D.id), 3000), `${heardAt.toFixed(0)} m`);
+  await press(D, Button.Interact);
+  check("once its engine is dead, the hunter stops being sent the driver", await waitFor(() => H.room.state.truckDead === true && !H.room.state.bodies?.get(D.id), 4000));
 
   for (const kind of ["cupboard", "birdhouse"] as const) {
     const event = kind === "cupboard" ? "cupboard" : "birds";

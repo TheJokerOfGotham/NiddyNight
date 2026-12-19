@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { heartbeat, type PropMaterial } from "@niddynight/shared";
+import { BALANCE, heartbeat, type PropMaterial } from "@niddynight/shared";
 import { LOOP_SECONDS, SoundBank, type LoopName, type SoundName } from "./SoundBank.js";
 
 /** Pre-allocated bursts; the oldest is reused when all are busy. */
@@ -66,6 +66,7 @@ export class Effects {
   private readonly beds = new Map<LoopName, Loop>();
   private readonly hums: Array<Loop | null> = [null, null];
   private engine: Loop | null = null;
+  private truckEngine: Loop | null = null;
   private time = 0;
   /** The music bed runs through this: it darkens as the hunter closes in. */
   private musicFilter: BiquadFilterNode | null = null;
@@ -672,6 +673,43 @@ export class Effects {
     e.src.playbackRate.setTargetAtTime(0.85 + 0.6 * Math.min(1, speed / 8.5), ctx.currentTime, 0.15);
     const d = Math.hypot(at.x - this.listener.x, at.y - this.listener.y, at.z - this.listener.z);
     e.gain.gain.setTargetAtTime(d > 60 ? 0 : 0.9 * Math.pow(1 - d / 60, 1.6), ctx.currentTime, 0.15);
+  }
+
+  /**
+   * The broken pickup's engine: a limping, squeaking rattle that nearly the whole farm hears
+   * (BALANCE.truck.earshot; null: engine off).
+   */
+  setTruckEngine(at: { x: number; y: number; z: number } | null, speed: number): void {
+    const ctx = this.audio;
+    if (!ctx || !this.master || ctx.state !== "running") return;
+    let e = this.truckEngine;
+    if (!at) {
+      if (e) e.gain.gain.setTargetAtTime(0, ctx.currentTime, 0.06);
+      return;
+    }
+    if (!e) {
+      e = this.truckEngine = this.startLoop("truck", this.ambBus ?? this.master);
+      if (!e) return; // not loaded yet
+    }
+    e.src.playbackRate.setTargetAtTime(0.85 + 0.45 * Math.min(1, speed / BALANCE.truck.maxSpeed), ctx.currentTime, 0.25);
+    const d = Math.hypot(at.x - this.listener.x, at.y - this.listener.y, at.z - this.listener.z);
+    const far = BALANCE.truck.earshot + 10;
+    e.gain.gain.setTargetAtTime(d > far ? 0 : Math.pow(1 - d / far, 1.3), ctx.currentTime, 0.15);
+  }
+
+  /** The pickup's starter grinding, a bang and a honk. It carries as far as the engine, like the two below. */
+  truckStart(x: number, y: number, z: number): void {
+    this.play("truck_start", this.volumeAt(x, y, z, 0.015), { vary: 0 });
+  }
+
+  /** The pickup backfires. */
+  truckBackfire(x: number, y: number, z: number): void {
+    this.play("bang", this.volumeAt(x, y, z, 0.02) * 0.8, { vary: 0.35 });
+  }
+
+  /** The pickup's engine dies: bangs, a wheeze, a falling hubcap and a sorry honk (TruckView keeps time with it). */
+  truckDie(x: number, y: number, z: number): void {
+    this.play("truck_die", this.volumeAt(x, y, z, 0.015), { vary: 0 });
   }
 
   /** A recording looping silently into `out`; the caller raises its gain. Null until it has loaded. */

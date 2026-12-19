@@ -60,9 +60,10 @@ export class PlayerRecord implements MoveState {
   sprinting = false;
   ack = 0;
   prop: number = NO_PROP;
-  /** Driving the tractor (body field). */
+  /** Driving (body field), and whether it is the pickup rather than the tractor (body field). */
   driving = false;
-  /** Had their tractor ride this round (team field), and fuel left while driving. */
+  truck = false;
+  /** Had their tractor ride this round (team field), and fuel left while driving either vehicle. */
   tractorUsed = false;
   tractorFuel = 0;
   heading = 0;

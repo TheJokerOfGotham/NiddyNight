@@ -9,6 +9,7 @@ import {
   findTransformTarget,
   formFor,
   moveParams,
+  TRUCK,
   TractorCollider,
   setColliderForm,
   stepMovement,
@@ -64,6 +65,8 @@ export class LocalPlayer {
   readonly doors: DoorColliders;
   /** The parked tractor (a solid box), or nothing while someone drives it. */
   readonly tractor: TractorCollider;
+  /** The broken pickup, likewise. */
+  readonly truck: TractorCollider;
   /** Public for the testing branch's collision outlines (CollisionDebug). */
   readonly collider: RAPIER.Collider;
   /** Predicted state after the latest tick. */
@@ -90,9 +93,10 @@ export class LocalPlayer {
     this.props = new PropColliders(this.phys, FARM_MAP.props);
     this.doors = new DoorColliders(this.phys, FARM_MAP.interactives.doors);
     this.tractor = new TractorCollider(this.phys);
+    this.truck = new TractorCollider(this.phys, TRUCK.boxes);
     this.state = copyMoveState(spawn, createMoveState());
     this.prev = copyMoveState(spawn, createMoveState());
-    this._form = formFor(FARM_MAP.props, spawn.prop, spawn.role, spawn.driving ?? false, spawn.quick ?? false);
+    this._form = formFor(FARM_MAP.props, spawn.prop, spawn.role, spawn.driving ?? false, spawn.quick ?? false, spawn.truck ?? false);
     this.spawnSeq = spawn.spawnSeq;
     this.downed = spawn.downed ?? false;
     this.collider = createFormCollider(this.phys, this._form, spawn.x, spawn.y, spawn.z);
@@ -149,7 +153,7 @@ export class LocalPlayer {
     while (i < this.pending.length && this.pending[i]!.seq <= server.ack) i++;
     if (i > 0) this.pending = this.pending.slice(i);
 
-    const next = formFor(FARM_MAP.props, server.prop, server.role, server.driving ?? false, server.quick ?? false);
+    const next = formFor(FARM_MAP.props, server.prop, server.role, server.driving ?? false, server.quick ?? false, server.truck ?? false);
     const formChanged = next.key !== this._form.key;
     if (formChanged) {
       this._form = next;

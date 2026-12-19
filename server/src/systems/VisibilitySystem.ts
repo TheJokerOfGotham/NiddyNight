@@ -1,6 +1,6 @@
 import RAPIER from "@dimforge/rapier3d-compat";
 import type { StateView } from "@colyseus/schema";
-import { NO_PROP, type MatchPhase, eyePoint } from "@niddynight/shared";
+import { BALANCE, NO_PROP, type MatchPhase, eyePoint } from "@niddynight/shared";
 import type { Body, PlayerBodies } from "../physics/PlayerBodies.js";
 import type { PlayerRecord } from "../rooms/PlayerRecord.js";
 
@@ -13,7 +13,7 @@ const KEEP_TICKS = 60;
 /** How often line of sight is re-evaluated (ticks). Membership changes are applied every tick. */
 const PVS_EVERY = 10;
 
-/** A driven tractor is loud: its driver's body is sent this far regardless of walls (as far as a swing is heard). */
+/** A driven tractor is loud: its driver's body is sent this far regardless of walls (as far as a swing is heard). The pickup: BALANCE.truck.earshot. */
 export const ENGINE_EARSHOT = 40;
 
 /** What a client is allowed to receive (keys of the gated maps). */
@@ -45,7 +45,7 @@ export interface GatedRefs {
  *  - outside a round (lobby, countdown, results) everyone sees everything;
  *  - the hunter: their own body and team; survivors' bodies only while in
  *    human form and potentially visible; copies and decoys (identical
- *    anonymous entities) only while potentially visible; a tractor driver's body
+ *    anonymous entities) only while potentially visible; a vehicle driver's body
  *    also while within earshot of the engine; no team details;
  *  - survivors: themselves and every teammate in full; decoys; the hunter's
  *    body only while potentially visible (from themselves, or, once out of
@@ -123,7 +123,7 @@ export class VisibilitySystem {
         if (eyes) {
           for (const [id, p] of players) {
             if (p.role !== "survivor" || !p.alive || p.prop !== NO_PROP) continue;
-            if (this.pvs(tick, eyes, id) || (p.driving && this.within(eyes, id, ENGINE_EARSHOT))) want.bodies.add(id);
+            if (this.pvs(tick, eyes, id) || (p.driving && this.within(eyes, id, p.truck ? BALANCE.truck.earshot : ENGINE_EARSHOT))) want.bodies.add(id);
           }
           for (const e of entities) if (this.pvs(tick, eyes, e.bodyId)) want.entities.add(e.key);
         }

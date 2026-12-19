@@ -164,8 +164,10 @@ export interface NetBody extends MoveState {
   flags: number;
   /** Down or being carried: the body collapses for everyone who can see it (always in human form). */
   downed?: boolean;
-  /** Driving the tractor: the body moves as the tractor (form TRACTOR_FORM), drawn with its driver. */
+  /** Driving: the body moves as the vehicle (form TRACTOR_FORM, or TRUCK_FORM with `truck`), drawn with its driver. */
   driving?: boolean;
+  /** What they drive is the broken pickup. */
+  truck?: boolean;
 }
 
 /** Round details only the player and their team receive (state.teams, keyed by session id). */
@@ -189,7 +191,7 @@ export interface NetTeam {
   carrying?: boolean;
   /** Survivor: already had their tractor ride this round. */
   tractorUsed?: boolean;
-  /** Survivor driving the tractor: fuel left (ticks). */
+  /** Driving (the tractor or the pickup): fuel left (ticks). */
   tractorFuel?: number;
   /** Downed survivor: the server tick they went down, and the tick they get up by themselves (0 = not down). */
   downedTick?: number;
@@ -297,6 +299,13 @@ export interface NetRoomState {
   tractorZ?: number;
   tractorHeading?: number;
   tractorDriver?: string;
+  /** The broken pickup: the same, and whether its engine has died. */
+  truckX?: number;
+  truckY?: number;
+  truckZ?: number;
+  truckHeading?: number;
+  truckDriver?: string;
+  truckDead?: boolean;
   /** Milestone 8: how many captives each prison holds (public: the cages are in plain sight). */
   prisons: { at(i: number): NetPrison | undefined; forEach(cb: (p: NetPrison, i: number) => void): void; readonly length: number };
   objectives: {

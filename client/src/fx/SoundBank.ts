@@ -5,7 +5,7 @@
  */
 const SOUNDS = {
   // Loops (see `LOOP_SECONDS`)
-  music: 1, chase: 1, downed: 1, wind: 1, crickets: 1, generator: 1, tractor: 1,
+  music: 1, chase: 1, downed: 1, wind: 1, crickets: 1, generator: 1, tractor: 1, truck: 1,
   // Ambience
   owl: 2, dog: 1, cow: 1, creak: 3, thunder: 2, heartbeat: 1, clock: 2,
   // People
@@ -18,7 +18,7 @@ const SOUNDS = {
   tick: 1, success: 1, fail: 1, chime_up: 1, chime_down: 1,
   sonar: 1, windup: 1, slam: 1, burst: 1, decoy: 1,
   // Farm
-  door_open: 1, door_close: 1, switch: 1, bell: 1, crash: 1,
+  door_open: 1, door_close: 1, switch: 1, bell: 1, crash: 1, truck_start: 1, truck_die: 1,
 } as const;
 
 export type SoundName = keyof typeof SOUNDS;
@@ -29,7 +29,7 @@ export type SoundName = keyof typeof SOUNDS;
  * the MP3 decoder adds. This is that period, in seconds.
  */
 export const LOOP_SECONDS = {
-  music: 76.57, chase: 10, downed: 18, wind: 24, crickets: 30, generator: 6, tractor: 6,
+  music: 76.57, chase: 10, downed: 18, wind: 24, crickets: 30, generator: 6, tractor: 6, truck: 6,
 } as const satisfies Partial<Record<SoundName, number>>;
 
 export type LoopName = keyof typeof LOOP_SECONDS;

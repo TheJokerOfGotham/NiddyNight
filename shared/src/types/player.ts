@@ -289,6 +289,8 @@ export interface NetRoomState {
   /** Testing branch: the room switches (lobby), applied from the next round. Short timers: TESTING_SHORT_TIMERS. */
   shortTimers: boolean;
   timeLimit: boolean;
+  /** Room switch (lobby): survivors see their teammates (position and facing) on the minimap. */
+  teamMap: boolean;
   /** The barn tractor: base point and heading (parked, or where the server has it while driven); driver ("" = parked). */
   tractorX?: number;
   tractorY?: number;

@@ -439,6 +439,9 @@ input[type="range"].nav-focus { outline-offset: 0; border-radius: 1rem; }
 .mm-gate.open .mm-gate-plate { fill: #0f4a5a; stroke: #5fe3ff; }
 .mm-gate.open .mm-gate-bars { stroke: #b8f4ff; }
 .mm-player path { fill: #ffffff; stroke: #0a1020; stroke-width: 1.1; stroke-linejoin: round; }
+.mm-mate path { fill: var(--mate, var(--survivor)); stroke: #0a1020; stroke-width: 1; stroke-linejoin: round; }
+/* Down, carried or caged: a red outline, so a survivor can see who needs help. */
+.mm-mate.hurt path { stroke: var(--danger); stroke-width: 1.6; }
 .mm-count {
   position: absolute; left: 50%; bottom: -9px; transform: translateX(-50%);
   padding: 1px 8px; border-radius: 9px; background: rgba(8, 12, 28, 0.88); border: 1px solid rgba(255, 255, 255, 0.2);
@@ -649,7 +652,7 @@ body.in-lineup #hud > :not(#notice) { visibility: hidden; }
   margin: auto; width: min(80rem, 100%); display: grid; grid-template-columns: 17rem minmax(0, 1fr); gap: 1.5rem; align-items: stretch;
   height: min(46rem, calc(100vh - 2 * var(--edge) - 3rem));
 }
-.pause-side { display: flex; flex-direction: column; gap: 1.2rem; padding: 0.5rem 0; min-height: 0; }
+.pause-side { display: flex; flex-direction: column; gap: 1.2rem; padding: 0.5rem 0; min-height: 0; overflow-y: auto; }
 .pause-title { display: flex; flex-direction: column; gap: 0.1rem; }
 .pt-room { font-family: var(--font-display); font-size: 2.2rem; letter-spacing: 0.08em; color: #e3e8fb; }
 .pt-title { font-family: var(--font-ui); font-size: 0.75rem; font-weight: 700; letter-spacing: 0.2em; text-transform: uppercase; color: var(--accent); }

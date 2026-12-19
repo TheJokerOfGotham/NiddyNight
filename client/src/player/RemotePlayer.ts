@@ -55,6 +55,8 @@ export class RemotePlayer {
   /** Interpolated state at the current render time. */
   readonly renderPos = { x: 0, y: 0, z: 0 };
   renderHeading = 0;
+  /** Interpolated look yaw (the body's facing; the minimap's teammate arrows). */
+  renderYaw = 0;
   renderProp = NO_PROP;
   /** Interpolated tip (pitch/roll) of a transformed player's copy. */
   renderTiltX = 0;
@@ -104,7 +106,7 @@ export class RemotePlayer {
 
   constructor(
     readonly sessionId: string,
-    colorIndex: number,
+    readonly colorIndex: number,
     name: string,
   ) {
     const color = PLAYER_COLORS[colorIndex % PLAYER_COLORS.length] ?? 0xffffff;
@@ -278,6 +280,7 @@ export class RemotePlayer {
     this.renderPos.y = y;
     this.renderPos.z = z;
     this.renderHeading = heading;
+    this.renderYaw = yaw;
     this.renderTiltX = tiltX;
     this.renderTiltZ = tiltZ;
     this.renderSkillTicks = skillTicks;

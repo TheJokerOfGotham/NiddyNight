@@ -196,6 +196,7 @@ export class Hud {
     el("voice-global").addEventListener("click", () => this.globalHandler?.());
     el("short-timers-btn").addEventListener("click", () => this.switchHandlers?.short());
     el("time-limit-btn").addEventListener("click", () => this.switchHandlers?.limit());
+    el("team-map-btn").addEventListener("click", () => this.switchHandlers?.teamMap());
     // Per-player mute buttons (roster and voice widget): one delegated listener each.
     for (const list of ["lp-roster", "voice-peers"]) {
       el(list).addEventListener("click", (e) => {
@@ -388,24 +389,26 @@ export class Hud {
   }
 
   /** Testing branch: the menu's room switches (clicked: ask the server to flip them). */
-  onRoomSwitches(h: { short(): void; limit(): void }): void {
+  onRoomSwitches(h: { short(): void; limit(): void; teamMap(): void }): void {
     this.switchHandlers = h;
   }
-  private switchHandlers: { short(): void; limit(): void } | null = null;
+  private switchHandlers: { short(): void; limit(): void; teamMap(): void } | null = null;
   private lastSwitchKey = "";
 
   /** Testing branch: the menu's room switches, between rounds only (null hides them). */
-  setRoomSwitches(s: { short: boolean; limit: boolean } | null): void {
-    const key = s ? `${s.short}|${s.limit}` : "";
+  setRoomSwitches(s: { short: boolean; limit: boolean; teamMap: boolean } | null): void {
+    const key = s ? `${s.short}|${s.limit}|${s.teamMap}` : "";
     if (key === this.lastSwitchKey) return;
     this.lastSwitchKey = key;
-    const shortBtn = el("short-timers-btn"), limitBtn = el("time-limit-btn");
-    shortBtn.hidden = limitBtn.hidden = !s;
+    const shortBtn = el("short-timers-btn"), limitBtn = el("time-limit-btn"), mapBtn = el("team-map-btn");
+    shortBtn.hidden = limitBtn.hidden = mapBtn.hidden = !s;
     if (!s) return;
     shortBtn.querySelector(".mi-label")!.textContent = `Short timers: ${s.short ? "on" : "off"}`;
     limitBtn.querySelector(".mi-label")!.textContent = `Round time limit: ${s.limit ? "on" : "off"}`;
+    mapBtn.querySelector(".mi-label")!.textContent = `Teammates on map: ${s.teamMap ? "on" : "off"}`;
     shortBtn.setAttribute("aria-pressed", String(s.short));
     limitBtn.setAttribute("aria-pressed", String(s.limit));
+    mapBtn.setAttribute("aria-pressed", String(s.teamMap));
   }
 
   /** The pause menu's "Back to lineup" button (lobby / countdown on the farm only). */

@@ -292,7 +292,7 @@ Screens do **not** share one layout. Match the pattern of the screen you are wor
 | Lineup | `#lineup` | Full-bleed 3D scene; brand top left and room code top right; role-picker panel docked bottom centre (`min(38rem, …)`); name tags projected over characters |
 | Warm-up lobby | `#lobby-panel.panel` inside `#hud` | Side panel docked left, `min(22rem, 40vw)`, over live gameplay |
 | In-match HUD | `#hud` | Edge-anchored (table below). `pointer-events: none` except interactive cards |
-| Pause and settings | `#pause.overlay` | Two columns: `17rem` menu column + settings panel with tabs (Controls, Controller, Audio, Graphics, Interface). The same element serves Settings from the title screen with `.title-mode` |
+| Pause and settings | `#pause.overlay` | Two columns: `17rem` menu column (scrolls when it is taller than the window; the focused item is scrolled into view) + settings panel with tabs (Controls, Controller, Audio, Graphics, Interface). The same element serves Settings from the title screen with `.title-mode` |
 | Results | `#results.overlay` in `#hud` | Centred panel, `min(34rem, 100%)`, centre-aligned: outcome, stat tiles, per-player outcomes |
 | Spectating | `#spectate-bar` | Horizontal bar, bottom right |
 | How to Play | `#tutorial.overlay` | Centred wide panel built around a 16:9 screenshot, with role tabs and dot pagination |

@@ -257,6 +257,7 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     // Testing branch: room switches, changeable only between rounds (lobby / countdown), for everyone.
     this.onMessage(ClientMessage.ShortTimers, (client: Client, raw: unknown) => this.setRoomSwitch(client.sessionId, "short_timers", raw));
     this.onMessage(ClientMessage.TimeLimit, (client: Client, raw: unknown) => this.setRoomSwitch(client.sessionId, "time_limit", raw));
+    this.onMessage(ClientMessage.TeamMap, (client: Client, raw: unknown) => this.setRoomSwitch(client.sessionId, "team_map", raw));
     this.onMessage(ClientMessage.VoiceMode, (client: Client, raw: unknown) => {
       const p = this.players.get(client.sessionId);
       if (!p || typeof raw !== "boolean" || raw === this.state.voiceGlobal) return;
@@ -930,10 +931,10 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     this.state.result = this.match.result;
   }
 
-  /** Testing branch: a lobby switch from a player (Short timers / round time limit). */
-  private setRoomSwitch(id: string, setting: "short_timers" | "time_limit", raw: unknown): void {
+  /** A lobby switch from a player (Short timers / round time limit / teammates on the minimap). */
+  private setRoomSwitch(id: string, setting: "short_timers" | "time_limit" | "team_map", raw: unknown): void {
     const p = this.players.get(id);
-    const field = setting === "short_timers" ? "shortTimers" : "timeLimit";
+    const field = setting === "short_timers" ? "shortTimers" : setting === "time_limit" ? "timeLimit" : "teamMap";
     if (!p || typeof raw !== "boolean" || raw === this.state[field]) return;
     if (this.match.phase !== "lobby" && this.match.phase !== "countdown") { this.notice(id, "setting_locked"); return; }
     const tick = this.state.tick;

@@ -74,7 +74,7 @@ import { bindings, type KeyAction } from "../input/bindings.js";
 import { inputDevice } from "../input/device.js";
 import { keyTok, mouseTok, padTok } from "../ui/glyphs.js";
 import type { MenuNav } from "../ui/MenuNav.js";
-import { Minimap, type GateLook, type MinimapView } from "../ui/Minimap.js";
+import { Minimap, type GateLook, type MinimapView, type MinimapMate } from "../ui/Minimap.js";
 import { LocalPlayer } from "../player/LocalPlayer.js";
 import { RemotePlayer, SWING_SECONDS } from "../player/RemotePlayer.js";
 import type { CrosshairState, Hud, LobbyRow } from "../ui/Hud.js";
@@ -313,6 +313,7 @@ export class GameSession {
     this.hud.onRoomSwitches({
       short: () => { if (this.room) this.net.send(ClientMessage.ShortTimers, !this.room.shortTimers); },
       limit: () => { if (this.room) this.net.send(ClientMessage.TimeLimit, !this.room.timeLimit); },
+      teamMap: () => { if (this.room) this.net.send(ClientMessage.TeamMap, !this.room.teamMap); },
     });
     env.doors.resync();
     env.devices.resync();
@@ -529,11 +530,14 @@ export class GameSession {
   private readonly mmDone: boolean[] = FARM_MAP.round.objectives.map(() => false);
   private readonly mmGates: GateLook[] = FARM_MAP.round.escapes.map((): GateLook => "locked");
   private readonly mmPlayer = { x: 0, z: 0, yaw: 0 };
-  private readonly mmView: MinimapView = { visible: false, machinesDone: this.mmDone, repaired: 0, gates: this.mmGates, player: null };
+  private readonly mmMates: MinimapMate[] = [];
+  private readonly mmView: MinimapView = { visible: false, machinesDone: this.mmDone, repaired: 0, gates: this.mmGates, player: null, mates: this.mmMates, mateCount: 0 };
 
   /**
    * Minimap, every frame: machines and gates straight from the synced room
-   * state (public to everyone), and only our own position and facing.
+   * state (public to everyone), our own position and facing, and, for a
+   * survivor with the room's "Teammates on map" switch on, the teammates whose
+   * bodies the server already sends us (never the hunter's).
    */
   private updateMinimap(room: NetRoomState, role: string, inRound: boolean): void {
     const v = this.mmView;
@@ -553,6 +557,20 @@ export class GameSession {
     } else {
       v.player = null;
     }
+    let n = 0;
+    if (role === "survivor" && room.teamMap) {
+      for (const r of this.remotes.values()) {
+        if (r.role !== "survivor" || !r.inPlay || r.status === "escaped" || r.status === "eliminated") continue;
+        const m = this.mmMates[n] ?? (this.mmMates[n] = { x: 0, z: 0, yaw: 0, color: 0, hurt: false });
+        m.x = r.renderPos.x;
+        m.z = r.renderPos.z;
+        m.yaw = r.renderYaw;
+        m.color = r.colorIndex;
+        m.hurt = r.status === "downed" || r.status === "carried" || r.status === "captured";
+        n++;
+      }
+    }
+    v.mateCount = n;
     this.minimap.update(v);
   }
 
@@ -814,7 +832,7 @@ export class GameSession {
         : e.reason === "fuel" ? "The tractor ran out of fuel"
         : e.reason === "left" ? `${name === "You" ? "You" : name || "The driver"} got off the tractor`
         : "",
-      room_setting: `${name || "Someone"} turned ${e.setting === "short_timers" ? "short timers" : "the round time limit"} ${e.on ? "on" : "off"} (from the next round)`,
+      room_setting: `${name || "Someone"} turned ${e.setting === "short_timers" ? "short timers" : e.setting === "team_map" ? "teammates on the map" : "the round time limit"} ${e.on ? "on" : "off"} (from the next round)`,
       voice_mode: e.global ? `${name || "Someone"} turned Global Voice on — everyone can hear everyone` : `${name || "Someone"} turned Global Voice off — team voice only`,
     };
     if (e.kind === "skill_ok" || e.kind === "skill_miss") {
@@ -2139,8 +2157,8 @@ export class GameSession {
       }));
       players.sort((a, b) => a.color - b.color);
       const { text, ok } = this.lobbyStatus(players);
-      this.hud.setLobbyPanel({ code: this.net.roomCode, me: this.selfId, players, countdown: room.phase === "countdown" ? secondsTo(room.phaseEndsTick) : null, minPlayers: BALANCE.match.minPlayers, status: text, statusOk: ok, inLineup: this.lineupShown, switches: `Testing: short timers ${room.shortTimers ? "on" : "off"} · round time limit ${room.timeLimit ? "on" : "off"} · change in the menu` });
-      this.hud.setRoomSwitches({ short: room.shortTimers, limit: room.timeLimit });
+      this.hud.setLobbyPanel({ code: this.net.roomCode, me: this.selfId, players, countdown: room.phase === "countdown" ? secondsTo(room.phaseEndsTick) : null, minPlayers: BALANCE.match.minPlayers, status: text, statusOk: ok, inLineup: this.lineupShown, switches: `Testing: short timers ${room.shortTimers ? "on" : "off"} · round time limit ${room.timeLimit ? "on" : "off"} · teammates on map ${room.teamMap ? "on" : "off"} · change in the menu` });
+      this.hud.setRoomSwitches({ short: room.shortTimers, limit: room.timeLimit, teamMap: room.teamMap });
       this.hud.setVoiceHud(null);
     } else {
       this.hud.setLobbyPanel(null);

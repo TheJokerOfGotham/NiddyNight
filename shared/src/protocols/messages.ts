@@ -25,6 +25,8 @@ export const ClientMessage = {
   ShortTimers: "short_timers",
   /** Testing branch, lobby / countdown only: payload boolean (the round time limit on / off for the whole room, from the next round). */
   TimeLimit: "time_limit",
+  /** Lobby / countdown only: payload boolean (teammates shown on survivors' minimaps, for the whole room, from the next round). */
+  TeamMap: "team_map",
   /** Test hook (server must run with TEST_HOOKS=1): payload [x, y, z] feet position. */
   TestTeleport: "test_teleport",
 } as const;
@@ -104,7 +106,7 @@ export interface RoundEventMessage {
   /** voice_mode: the new mode. */
   global?: boolean;
   /** room_setting (testing branch): which switch, and its new state. */
-  setting?: "short_timers" | "time_limit";
+  setting?: "short_timers" | "time_limit" | "team_map";
   on?: boolean;
   /** cupboard: the doors' new state. */
   open?: boolean;

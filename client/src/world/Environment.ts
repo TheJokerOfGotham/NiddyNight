@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import type { MapDefinition } from "@niddynight/shared";
+import { HORSES, type MapDefinition } from "@niddynight/shared";
 import { buildDecor } from "./decor.js";
 import { PropView } from "./PropView.js";
 import { RoundView } from "./RoundView.js";
@@ -7,6 +7,7 @@ import { buildShapesGeometry, buildStaticGeometry } from "./staticGeometry.js";
 import { TractorView } from "./TractorView.js";
 import { TruckView } from "./TruckView.js";
 import { DogView } from "./DogView.js";
+import { Droppings, HorseView } from "./HorseView.js";
 import { DeviceView } from "./DeviceView.js";
 import { DoorView } from "./DoorView.js";
 import { LightView } from "./LightView.js";
@@ -28,6 +29,8 @@ export interface EnvironmentViews {
   tractor: TractorView;
   truck: TruckView;
   dog: DogView;
+  horses: HorseView[];
+  droppings: Droppings;
   /** The preset currently applied. */
   readonly quality: QualitySettings;
   /** Applies a quality preset to everything the environment owns (live). */
@@ -215,9 +218,11 @@ export function buildEnvironment(scene: THREE.Scene, renderer: THREE.WebGLRender
   // The broken pickup by the backyard (the same, with smoke).
   const truck = new TruckView(scene, material);
   const dog = new DogView(scene);
+  const droppings = new Droppings(scene);
+  const horses = HORSES.home.map((_, i) => new HorseView(scene, i, droppings));
 
   const views = {
-    props, round, lights, doors, devices, blobs, assets, assetsReady, rain, tractor, truck, dog,
+    props, round, lights, doors, devices, blobs, assets, assetsReady, rain, tractor, truck, dog, horses, droppings,
     updateWeather: (serverTick: number, dt: number, camera: THREE.Vector3, underRoof: boolean) => {
       weatherTime += dt;
       rain.update(serverTick, weatherTime, dt, camera, underRoof);

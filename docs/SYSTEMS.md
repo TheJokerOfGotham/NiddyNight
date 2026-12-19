@@ -105,16 +105,35 @@ Read the one section you need. Behaviour is described at length in the linked RE
 
 ## Farm dog
 
-- **Code:** `server/src/systems/DogSystem.ts`, wired by `NiddyRoom.updateDog` / `dogObstacles` / `dogBite`;
+- **Code:** `server/src/systems/DogSystem.ts` (moves as a `GroundAnimal`), wired by `NiddyRoom.updateDog` / `groundObstacles` / `dogBite`;
   `shared/src/dog.ts` (`DOG`, `DogMode`), numbers in `BALANCE.dog`; client `client/src/world/DogView.ts`,
   `Effects.dog`, `Hud.flashBite`
 - **State:** one per room: position, heading, mode, bark and bite counters (synced in `dogs`); its target
   is server only. Reset on match `start` and `reset`.
 - **Constraints:** it must never tell a copy or decoy from an original: they are all obstacles, and a
-  disguised survivor is a target only while moving. Its position is gated (`VisibilitySystem.perceivesDog`),
+  disguised survivor is a target only while moving. Its position is gated (`VisibilitySystem.perceives`),
   because a chase shows where a survivor is. The ground grid comes from the static map, once per process.
 - **Tests:** `test:dog`; `test:net-dog` (needs a `TEST_HOOKS=1` server)
 - **More:** [README › The farm dog](../README.md#the-farm-dog)
+
+## Horses
+
+- **Code:** `server/src/systems/HorseSystem.ts` (one per horse, a `GroundAnimal` like the dog), wired by
+  `NiddyRoom.updateHorses` / `tryHorse` / `holdRider` / `horseBodies`; `shared/src/horses.ts` (`HORSES`, `HorseMode`,
+  `horsePoint`), numbers in `BALANCE.horse`; client `client/src/world/HorseView.ts` (also the droppings),
+  `client/src/player/riding.ts` (a rider on the horse; our own body in first person), the `riding` pose and
+  `thrown` action of `CharacterRig`, `GameSession.updateRider`, `Effects.horse` / `thrownOff` / `fallen`
+- **State:** position, heading, mode and a neigh counter per horse (synced in `horses`). Reset on match
+  `start` and `reset`. A rider's body flag `riding` (horse index + 1) means the server holds the body on the
+  horse: their inputs are still acknowledged but do nothing, and `LocalPlayer` doesn't step. The throw is
+  ordinary, predicted movement again: velocity plus stun on the rider's `MoveState`.
+- **Constraints:** horses see people in human form only, treat copies and decoys as the obstacles the
+  originals are, and push a disguised player only while that one moves; otherwise they would give a
+  disguise away. Gated like the dog. `LANDED_MS` in `GameSession` (the thump) follows the flight that
+  `BALANCE.horse` gives. The two keep `APART` from each other by refusing the step, because
+  paths are laid round where the other one *was*.
+- **Tests:** `test:horse`; `test:net-horse` (needs a `TEST_HOOKS=1` server)
+- **More:** [README › The horses](../README.md#the-horses)
 
 ## Voice and hunter proximity
 

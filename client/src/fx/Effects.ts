@@ -462,6 +462,34 @@ export class Effects {
   /** Dog sounds so far, by kind (tests; counted even while audio is locked). */
   readonly dogSounds = { bark: 0, growl: 0, bite: 0, sniff: 0, whine: 0, pant: 0, pee: 0 };
 
+  /** A horse. The neigh reaches as far as the hunter may hear it (BALANCE.horse.earshot). `strength`: how hard a hoof lands. */
+  horse(sound: "neigh" | "snort" | "hoof" | "graze" | "plop" | "buck", x: number, y: number, z: number, strength = 1): void {
+    this.horseSounds[sound]++;
+    const far = sound === "neigh" ? BALANCE.horse.earshot + 5 : sound === "hoof" || sound === "buck" ? 30 : 16;
+    const d = Math.hypot(x - this.listener.x, y - this.listener.y, z - this.listener.z);
+    if (d >= far) return;
+    const v = this.at(x, y, z, sound === "neigh" ? 0.06 : 0.2) * Math.min(1, (far - d) / 4) * strength;
+    if (sound === "plop") this.play("hit_hay", v * 0.2, { rate: 0.7 });
+    else if (sound === "buck") {
+      // Half a ton coming down, and its rider slapping against its back.
+      this.play("horse_hoof", v * 1.4, { rate: 0.85 });
+      this.play("thud", v * 0.5, { rate: 0.8 });
+      this.play("hit_cloth", v * 0.6);
+    } else this.play(`horse_${sound}`, v);
+  }
+
+  /** Someone thrown by a horse flies off it, then lands on their back. */
+  thrownOff(x: number, y: number, z: number): void {
+    this.play("whoosh", this.volumeAt(x, y, z) * 0.7);
+  }
+  fallen(x: number, y: number, z: number): void {
+    const v = this.volumeAt(x, y, z);
+    this.play("thud", v);
+    this.play("hit_cloth", v);
+  }
+  /** Horse sounds so far, by kind (tests). */
+  readonly horseSounds = { neigh: 0, snort: 0, hoof: 0, graze: 0, plop: 0, buck: 0 };
+
   /** A dog relieving itself: a few drops. */
   dogPee(x: number, y: number, z: number): void {
     this.emit("water", x, y, z, 0.35, 0.2, 0.35, 5, 0.035);

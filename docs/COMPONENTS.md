@@ -24,6 +24,7 @@ classes and tokens are specified in [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) and are
 | Need | Use | In |
 |---|---|---|
 | A body in the physics world (player or uncontrolled prop) | `PlayerBodies` (`spawn`, `spawnForm`, `placeAt`, `step`) | `server/src/physics/PlayerBodies.ts` |
+| An animal that finds its way over the ground | extend `GroundAnimal` | `server/src/systems/GroundAnimal.ts` |
 | Push a body away from a point | `applyKnockback` | `server/src/systems/CombatSystem.ts` |
 | Damage / disguise health changes | `HealthRules` | `server/src/systems/HealthSystem.ts` |
 | Write a schema field only when changed | the local `set` helper | `server/src/rooms/NiddyRoom.ts` |
@@ -43,6 +44,8 @@ classes and tokens are specified in [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) and are
 | Play a sound or particle burst | `Effects` | `client/src/fx/Effects.ts` |
 | Animate a character | `CharacterRig` | `client/src/player/CharacterRig.ts` |
 | Turn a hierarchy of box parts into one skinned mesh | `bakeSkinned` | `client/src/player/bakeSkinned.ts` |
+| Draw an animal between server snapshots | `AnimalTrack` | `client/src/world/AnimalTrack.ts` |
+| See our own whole body in first person | `RiderView` | `client/src/player/riding.ts` |
 | First-person hands (downed, crawling) | `CrawlHands` | `client/src/player/CrawlHands.ts` |
 | Convert filtered state to client shapes | `seenPlayer`, `makeMe`, `entityAsPlayer` | `client/src/networking/views.ts` |
 | Current server tick | `ServerClock` | `client/src/networking/ServerClock.ts` |

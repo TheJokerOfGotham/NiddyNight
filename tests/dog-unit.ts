@@ -6,7 +6,8 @@
  * its ends, the bites, getting round obstacles, and its idle life in the yard.
  */
 import { BALANCE, DOG, DogMode, MOVEMENT, initPhysics } from "@niddynight/shared";
-import { DogSystem, type DogEvent, type DogObstacle, type DogTarget } from "../server/src/systems/DogSystem.js";
+import { DogSystem, type DogEvent, type DogTarget } from "../server/src/systems/DogSystem.js";
+import type { GroundObstacle } from "../server/src/systems/GroundAnimal.js";
 
 await initPhysics();
 let failures = 0;
@@ -25,7 +26,7 @@ function scene(dogAt: [number, number] = [0, 0]) {
   dog.reset(0);
   dog.x = dogAt[0]; dog.z = dogAt[1];
   const targets = new Map<string, Walker>();
-  const obstacles: DogObstacle[] = [];
+  const obstacles: GroundObstacle[] = [];
   const events: Array<DogEvent & { tick: number }> = [];
   let tick = 0;
   return {

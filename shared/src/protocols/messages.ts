@@ -88,7 +88,9 @@ export interface RoundEventMessage {
     | "truck_off" // to everyone: the ride ended (`reason`) and its engine died, parked `at`
     // The farm dog
     | "dog_chase" // to the survivor it picked: the dog is coming for you
-    | "dog_lost"; // to that survivor: it gave up
+    | "dog_lost" // to that survivor: it gave up
+    // The horses
+    | "horse_threw"; // a horse threw `who` off: to them, and to clients that receive their body
   /** Player concerned (session id), if any. */
   who?: string;
   /** Objective station index, for objective_done. */

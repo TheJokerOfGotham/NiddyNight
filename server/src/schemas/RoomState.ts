@@ -48,8 +48,9 @@ export const BodyState = schema(
     /** C (Roll) held on the last step (a roll starts / ends on a fresh press; predicted). */
     rollHeld: t.boolean().default(false),
     steer: t.float32().default(0),
-    /** Driving the tractor: the body is the tractor (TRACTOR_FORM). */
+    /** Driving: the body is the tractor (TRACTOR_FORM), or with `truck` the pickup (TRUCK_FORM). */
     driving: t.boolean().default(false),
+    truck: t.boolean().default(false),
     /** Prop body pose (0 upright, 1 falling over, 2 lying / rolling, 3 getting up) and ticks in it (predicted). */
     pose: t.uint8().default(0),
     poseTicks: t.uint16().default(0),
@@ -233,6 +234,13 @@ export const NiddyRoomState = schema(
     tractorZ: t.float32().default(0),
     tractorHeading: t.float32().default(0),
     tractorDriver: t.string().default(""),
+    /** The broken pickup: the same, and whether its engine has died. */
+    truckX: t.float32().default(0),
+    truckY: t.float32().default(0),
+    truckZ: t.float32().default(0),
+    truckHeading: t.float32().default(0),
+    truckDriver: t.string().default(""),
+    truckDead: t.boolean().default(false),
   },
   "NiddyRoomState",
 );

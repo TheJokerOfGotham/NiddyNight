@@ -32,7 +32,7 @@ Where things live. Important files only; paths are from the repository root.
 | `shared/src/index.ts` | Package entry; add new public modules here | re-exports |
 | `shared/src/constants/game.ts` | Rates, capacity, room name, grace periods | `SIM_HZ`, `MAX_PLAYERS`, `PATCH_RATE_MS`, `ROOM_NAME` |
 | `shared/src/constants/balance.ts` | Gameplay tunables and round timings | `BALANCE`, `DEFAULT_TIMING`, `FAST_TEST_TIMING` |
-| `shared/src/constants/movement.ts` | Movement parameters per form | `HUMAN_MOVE`, `HUNTER_MOVE`, `TRACTOR_MOVE`, `STAMINA` |
+| `shared/src/constants/movement.ts` | Movement parameters per form | `HUMAN_MOVE`, `HUNTER_MOVE`, `TRACTOR_MOVE`, `TRUCK_MOVE`, `STAMINA` |
 | `shared/src/constants/props.ts` | Prop sizes, tipping, rolling, flags | `PROP_RULES`, `TIPPING`, `ROLLING`, `PROP_FLAG` |
 | `shared/src/types/player.ts` | Buttons, `MoveState`, network shapes | `Button`, `MoveState`, `NetRoomState`, `copyMoveState` |
 | `shared/src/protocols/messages.ts` | Wire messages and validation | `ClientMessage`, `ServerMessage`, `parseInputMessage` |
@@ -42,6 +42,7 @@ Where things live. Important files only; paths are from the repository root.
 | `shared/src/physics/movement.ts` | The one movement step, all forms | `stepMovement`, `knockOver`, `applyTipImpulse` |
 | `shared/src/physics/doors.ts` | Door leaf colliders | `DoorColliders` |
 | `shared/src/physics/tractor.ts` | Tractor dimensions and parked collider | `TRACTOR`, `TractorCollider` |
+| `shared/src/physics/truck.ts`, `shared/src/map/truck.ts` | Broken pickup: parked collider and home; its model | `TRUCK`, `brokenTruck` |
 | `shared/src/props/catalog.ts` | Prop type definitions | `PROP_TYPES`, `propType` |
 | `shared/src/props/physics.ts` | Forms, prop colliders, targeting, fit tests | `formFor`, `PropColliders`, `findTransformTarget`, `findFreeSpot` |
 | `shared/src/props/placement.ts` | Seeded per-match layout | `generatePropLayout` |
@@ -72,7 +73,7 @@ Where things live. Important files only; paths are from the repository root.
 | `client/src/input/` | Rebindable actions (`bindings.ts`), active input device (`device.ts`) |
 | `client/src/camera/FirstPersonLook.ts` | Pointer lock and look |
 | `client/src/ui/` | HUD, lobby, lineup, settings, dialogs, menu navigation, minimap, tutorial |
-| `client/src/world/` | Environment and one view class per world feature (props, doors, lights, round, tractor) |
+| `client/src/world/` | Environment and one view class per world feature (props, doors, lights, round, tractor, pickup) |
 | `client/src/render/` | Detail textures, height fog, post-processing |
 | `client/src/fx/` | Particles, audio (recorded sounds), ability effects |
 | `client/src/assets/` | glTF loader with procedural fallbacks |

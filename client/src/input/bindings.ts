@@ -35,10 +35,10 @@ export interface KeyActionInfo {
 }
 
 export const KEY_ACTIONS: readonly KeyActionInfo[] = [
-  { id: "forward", label: "Move forward", desc: "Tractor: drive", group: "move", button: Button.Forward },
-  { id: "back", label: "Move back", desc: "Tractor: brake / reverse", group: "move", button: Button.Back },
-  { id: "left", label: "Move left", desc: "Tractor: steer", group: "move", button: Button.Left },
-  { id: "right", label: "Move right", desc: "Tractor: steer", group: "move", button: Button.Right },
+  { id: "forward", label: "Move forward", desc: "Vehicles: drive", group: "move", button: Button.Forward },
+  { id: "back", label: "Move back", desc: "Vehicles: brake / reverse", group: "move", button: Button.Back },
+  { id: "left", label: "Move left", desc: "Vehicles: steer", group: "move", button: Button.Left },
+  { id: "right", label: "Move right", desc: "Vehicles: steer", group: "move", button: Button.Right },
   { id: "jump", label: "Jump", desc: "Land on the hunter's head as a prop to stun them", group: "move", button: Button.Jump },
   { id: "sprint", label: "Sprint", desc: "Normal form; survivors tire after about 4 s", group: "move", button: Button.Sprint },
   { id: "roll", label: "Roll", desc: "Round props only", group: "move", button: Button.Roll },
@@ -89,9 +89,9 @@ export interface PadActionInfo {
 }
 
 export const PAD_ACTIONS: readonly PadActionInfo[] = [
-  { id: "primary", label: "Copy prop / swing", desc: "Survivor: become the prop under the crosshair · Hunter: swing · Tractor: drive" },
+  { id: "primary", label: "Copy prop / swing", desc: "Survivor: become the prop under the crosshair · Hunter: swing · Vehicles: drive" },
   { id: "jump", label: "Jump", desc: "Land on the hunter's head as a prop to stun them", buttons: Button.Jump },
-  { id: "sprint", label: "Sprint / roll", desc: "Sprint in normal form · roll as a round prop · Tractor: brake / reverse", buttons: Button.Sprint | Button.Roll },
+  { id: "sprint", label: "Sprint / roll", desc: "Sprint in normal form · roll as a round prop · Vehicles: brake / reverse", buttons: Button.Sprint | Button.Roll },
   { id: "interact", label: "Interact", desc: "Hold: repair, gate switch, rescue, lock up · Press: pick up / put down, doors, lights, skill checks", buttons: Button.Interact },
   { id: "revert", label: "Return to normal form", desc: "Drop your disguise", buttons: Button.Revert },
   { id: "ability1", label: "Ability 1", desc: "Hunter: Prop Scan · Survivor (disguised): Decoy", buttons: Button.Ability1 },

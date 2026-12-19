@@ -54,11 +54,11 @@ export interface MoveParams {
   skill: SkillParams | null;
   /** Sprinting uses stamina (human survivors). Absent / false: unlimited (the hunter; props can't sprint). */
   stamina?: boolean;
-  /** A vehicle (the tractor): driven, not walked (see stepVehicle). */
+  /** A vehicle (the tractor, the pickup): driven, not walked (see stepVehicle). */
   vehicle?: VehicleParams;
 }
 
-/** Driving (see stepVehicle): car controls, bicycle-model steering (BALANCE.tractor). */
+/** Driving (see stepVehicle): car controls, bicycle-model steering (BALANCE.tractor, BALANCE.truck). */
 export interface VehicleParams {
   maxSpeed: number;
   accel: number;
@@ -222,31 +222,24 @@ export const HUNTER_MOVE: MoveParams = {
 /** Testing branch: the hunter with the "Short timers" room switch on. */
 export const HUNTER_MOVE_QUICK: MoveParams = { ...HUNTER_MOVE, skill: SLAM_SKILL_QUICK };
 
-/** The tractor (see BALANCE.tractor): no jumping, sprinting, tipping or skills. */
-export const TRACTOR_MOVE: MoveParams = {
-  ...HUMAN_MOVE,
-  walkSpeed: BALANCE.tractor.maxSpeed,
-  sprintSpeed: BALANCE.tractor.maxSpeed,
-  jumpSpeed: 0,
-  minSlopeSlideDeg: 89,
-  slopeKeepsSpeed: true,
-  stamina: false,
-  vehicle: {
-    maxSpeed: BALANCE.tractor.maxSpeed,
-    accel: BALANCE.tractor.accel,
-    reverseSpeed: BALANCE.tractor.reverseSpeed,
-    brake: BALANCE.tractor.brake,
-    coast: BALANCE.tractor.coast,
-    wheelbase: BALANCE.tractor.wheelbase,
-    maxSteer: BALANCE.tractor.maxSteer,
-    minSteer: BALANCE.tractor.minSteer,
-    steerRate: BALANCE.tractor.steerRate,
-    steerReturn: BALANCE.tractor.steerReturn,
-    stepHeight: BALANCE.tractor.stepHeight,
-    wallTurn: BALANCE.tractor.wallTurn,
-    headOnDeg: BALANCE.tractor.headOnDeg,
-  },
-};
+/** A driven vehicle's movement: no jumping, sprinting, tipping or skills. */
+function vehicleMove(v: VehicleParams): MoveParams {
+  const { maxSpeed, accel, reverseSpeed, brake, coast, wheelbase, maxSteer, minSteer, steerRate, steerReturn, stepHeight, wallTurn, headOnDeg } = v;
+  return {
+    ...HUMAN_MOVE,
+    walkSpeed: maxSpeed,
+    sprintSpeed: maxSpeed,
+    jumpSpeed: 0,
+    minSlopeSlideDeg: 89,
+    slopeKeepsSpeed: true,
+    stamina: false,
+    vehicle: { maxSpeed, accel, reverseSpeed, brake, coast, wheelbase, maxSteer, minSteer, steerRate, steerReturn, stepHeight, wallTurn, headOnDeg },
+  };
+}
+
+/** The tractor (see BALANCE.tractor) and the broken pickup (see BALANCE.truck). */
+export const TRACTOR_MOVE: MoveParams = vehicleMove(BALANCE.tractor);
+export const TRUCK_MOVE: MoveParams = vehicleMove(BALANCE.truck);
 
 /** Player capsule dimensions (Rapier capsules are defined by half-height + radius). */
 export const PLAYER_SHAPE = {

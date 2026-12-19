@@ -14,6 +14,7 @@ client decodes after every patch, and by role-aware checks in the other network 
 |---|---|---|
 | Room fields | everyone | tick, phase, phase timer, round number, result, winner, escaped / captured / objective counts, round seconds, gates powered, any gate open, prop layout seed, Global Voice on/off |
 | Tractor fields | everyone | the driver's session id, and position and heading **while parked only**. While driven the pose stays where the driver got on; the live position is the driver's body, which is filtered |
+| Pickup fields | everyone | the same as the tractor's, plus whether its engine is dead |
 | `objectives[]`, `gates[]` | everyone | progress, done, busy (deliberately public: working a station is a risk) |
 | `prisons[]` | everyone | how many captives each holds |
 | `doors[]`, `lights[]`, `devices[]` | everyone | open; on and flicker-until; last fired tick (arming is never synced) |
@@ -32,7 +33,7 @@ entry. There is nothing to hide: roles are being assigned or the round is over.
 
 | Viewer | Bodies | Teams | Entities |
 |---|---|---|---|
-| **Hunter** | own; survivors **only in human form and only when potentially visible** (a tractor driver also within 40 m, `ENGINE_EARSHOT`: the engine is heard) | own only | copies and decoys **only when potentially visible** |
+| **Hunter** | own; survivors **only in human form and only when potentially visible** (a tractor driver also within 40 m, `ENGINE_EARSHOT`, and the pickup's driver within 120 m, `BALANCE.truck.earshot`: the engine is heard) | own only | copies and decoys **only when potentially visible** |
 | **Survivor** (active, downed or caged) | own, every teammate; the hunter only when potentially visible from them | own, every teammate | decoys only (teammates are drawn from their bodies) |
 | **Survivor out of play** (escaped / eliminated) | as above; the hunter when potentially visible from any living teammate | own, every teammate | decoys |
 | **Spectator** (joined mid-round) | own, the hunter, and what the hunter would be sent | own only | what the hunter would be sent |
@@ -82,6 +83,7 @@ Copies and decoys follow exactly the same rule, so their arrival and departure l
 | `stunned`, `head_bonk` | everyone, **with the hunter's head position** (for positional sound), never who jumped |
 | `birds`, `cupboard` | with the prop's position. From an original: everyone. From a copy or a decoy during a round: survivors, and clients already being sent that entity |
 | `tractor_on`, `tractor_off` | everyone, with `who` and the tractor's position |
+| `truck_on`, `truck_off` | everyone, with `who` and the pickup's position (where it was, or now is, parked) |
 | `voice_mode` | everyone, with `who` |
 | `scanned` | each survivor individually, with `detected` about themselves only |
 | `decoy_found` | the hunter and the decoy's owner |
@@ -114,7 +116,8 @@ Copies and decoys follow exactly the same rule, so their arrival and departure l
   - spectator rules and world sync;
   - reconnection while disguised, during objective work, after door and light changes, and
     while captured;
-  - a driven tractor's position (withheld from a far hunter, sent to one close by);
+  - a driven tractor's position (withheld from a far hunter, sent to one close by), and the pickup's
+    (the same with its longer earshot);
   - cupboard and birdhouse events from a copy (withheld from an out-of-sight hunter), and from
     an original (public).
 - **`net-match`, `net-round`, `net-chaos`:** role-aware assertions (survivors see health and

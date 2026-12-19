@@ -62,7 +62,8 @@ import { config } from "../config.js";
 import { iceServersFor, loadVoiceIceEnv } from "../voiceIce.js";
 
 import { CombatSystem, applyKnockback } from "../systems/CombatSystem.js";
-import { TractorSystem } from "../systems/TractorSystem.js";
+import { TractorSystem, type RideEnd } from "../systems/TractorSystem.js";
+import { TruckSystem } from "../systems/TruckSystem.js";
 import { MatchSystem, type MatchPlayer } from "../systems/MatchSystem.js";
 import { PlayerBodies } from "../physics/PlayerBodies.js";
 import { BodyState, DeviceState, DoorState, EntityState, LightState, NiddyRoomState, ObjectiveState, PlayerState, PrisonState, PropState, TeamState } from "../schemas/RoomState.js";
@@ -101,7 +102,7 @@ const STARVATION_TICKS = 15;
 /** Swings are heard (and so broadcast) this far from the hunter even when out of sight. */
 const ATTACK_HEARING_RADIUS = 25;
 
-const BODY_FIELDS = ["x", "y", "z", "vx", "vy", "vz", "yaw", "pitch", "grounded", "sprinting", "ack", "prop", "heading", "tiltX", "tiltZ", "tiltVX", "tiltVZ", "skillCd", "skillTicks", "stun", "stamina", "winded", "pose", "poseTicks", "scanTick", "flags", "downed", "rollHeld", "steer", "driving"] as const;
+const BODY_FIELDS = ["x", "y", "z", "vx", "vy", "vz", "yaw", "pitch", "grounded", "sprinting", "ack", "prop", "heading", "tiltX", "tiltZ", "tiltVX", "tiltVZ", "skillCd", "skillTicks", "stun", "stamina", "winded", "pose", "poseTicks", "scanTick", "flags", "downed", "rollHeld", "steer", "driving", "truck"] as const;
 
 /** Assigns only when the value changed (keeps patches small). */
 function set<T extends object, K extends keyof T>(o: T, k: K, v: T[K]): void {
@@ -142,6 +143,7 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
   private roundSys!: RoundSystem;
   private headJump!: HeadJumpSystem;
   private tractor!: TractorSystem;
+  private truck!: TruckSystem;
   private abilities!: AbilitySystem;
   private interactions!: InteractionSystem;
   private nextThunderTick = 0;
@@ -194,6 +196,7 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     this.roundSys = new RoundSystem(this.bodies, this.bodies.map.round, timing);
     this.headJump = new HeadJumpSystem(this.bodies);
     this.tractor = new TractorSystem(this.bodies);
+    this.truck = new TruckSystem(this.bodies);
     for (let i = 0; i < this.bodies.map.round.objectives.length; i++) this.state.objectives.push(new ObjectiveState());
     this.abilities = new AbilitySystem(this.bodies, this.bodies.map);
     this.visibility = new VisibilitySystem(this.bodies);
@@ -363,10 +366,8 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     this.combat.forget(client.sessionId);
     this.roundSys.dropCaptive(client.sessionId);
     this.headJump.forget(client.sessionId);
-    if (this.tractor.driver === client.sessionId) {
-      const p = this.players.get(client.sessionId);
-      if (p) this.endRide(this.tractor.dismount(p, this.state.tick), client.sessionId, "out");
-    }
+    const driver = this.players.get(client.sessionId);
+    if (driver?.driving) this.dismount(driver, client.sessionId, this.state.tick, "out");
     this.abilities.removeOwner(client.sessionId);
     this.interactions.forget(client.sessionId);
     this.propActions.forget(client.sessionId);
@@ -493,20 +494,21 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
       if (!p || !p.alive || !p.connected || p.status === "captured" || p.status === "downed" || p.action !== "" || this.match.phase === "ended") continue;
       // A press that just picked someone up or put them down (instant, so no channel is left showing) does nothing else.
       if (this.roundSys.grabbedOn(id, tick)) continue;
-      // The tractor first: E gets off it, or (in reach, ride still available) on it.
+      // The vehicles first: E gets off one, or (in reach, ride still available) on it.
       if (p.driving) {
         this.roundSys.consume(id);
-        this.endRide(this.tractor.dismount(p, tick), id, "left");
+        this.dismount(p, id, tick, "left");
         continue;
       }
       const phase = this.match.phase;
       const rideMode = this.match.inRound ? "round" : (phase === "lobby" || phase === "countdown") && !p.lineup ? "warmup" : null;
-      if (this.tractor.inReach(id) && this.tractor.refusal(id, p, rideMode) === null) {
+      const ride = [this.tractor, this.truck].find((v) => v.inReach(id) && v.refusal(id, p, rideMode) === null);
+      if (ride) {
         this.roundSys.consume(id);
-        this.tractor.mount(id, p, tick, rideMode === "warmup");
+        ride.mount(id, p, tick, rideMode === "warmup");
         const body = this.bodies.get(id);
         if (body) this.writeMove(p, body.state);
-        this.sendEvent({ kind: "tractor_on", who: id, at: [this.tractor.pose.x, this.tractor.pose.y, this.tractor.pose.z] });
+        this.sendEvent({ kind: ride === this.truck ? "truck_on" : "tractor_on", who: id, at: [ride.pose.x, ride.pose.y, ride.pose.z] });
         continue;
       }
       const out = this.interactions.press(id, tick, p.role === "survivor" && this.match.inRound);
@@ -533,9 +535,11 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
       this.nextThunderTick = tick + this.thunderGap();
       this.sendEvent({ kind: "thunder", seed: Math.floor(Math.random() * 1e9) });
     }
-    const ride = this.tractor.update(tick, this.players);
-    if (ride) this.endRide(ride.at, ride.id, ride.reason);
-    this.flushTractor();
+    for (const v of [this.tractor, this.truck]) {
+      const ended = v.update(tick, this.players);
+      if (ended) this.endRide(v, ended.at, ended.id, ended.reason);
+    }
+    this.flushVehicles();
     this.flushRound();
     this.updateMatch();
     this.updateVoice();
@@ -875,7 +879,7 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
         this.combat.reset();
         this.roundSys.reset();
         this.headJump.reset();
-        this.resetTractor(tick);
+        this.resetVehicles(tick);
         this.resetChaos();
         this.nextThunderTick = tick + this.thunderGap();
         this.players.forEach((p) => {
@@ -897,12 +901,11 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
       } else if (ev.kind === "released") {
         this.sendEvent({ kind: "hunter_released" });
       } else if (ev.kind === "end") {
-        // Effects in flight end with the round: decoys vanish, the tractor stops.
+        // Effects in flight end with the round: decoys vanish, the vehicles stop.
         this.abilities.reset();
-        const at = this.tractor.driver;
-        if (at !== null) {
-          const p = this.players.get(at);
-          if (p) this.endRide(this.tractor.dismount(p, tick), at, "out");
+        for (const at of [this.tractor.driver, this.truck.driver]) {
+          const p = at !== null ? this.players.get(at) : undefined;
+          if (p) this.dismount(p, at!, tick, "out");
         }
         this.flushEntities();
         this.state.winner = ev.winner;
@@ -914,7 +917,7 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
       } else if (ev.kind === "reset") {
         this.roundSys.reset();
         this.headJump.reset();
-        this.resetTractor(tick);
+        this.resetVehicles(tick);
         this.resetChaos();
         this.flushRound();
         this.state.winner = "";
@@ -1064,7 +1067,7 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     const rider = this.players.get(result.victim);
     if (rider?.driving) {
       // One hit knocks the driver off (BALANCE.tractor.knockOffDamage), thrown clear of the hunter.
-      this.endRide(this.tractor.dismount(rider, tick), result.victim, "hit");
+      this.dismount(rider, result.victim, tick, "hit");
       const vb = this.bodies.get(result.victim);
       if (vb && !result.downed) {
         const m = BALANCE.melee;
@@ -1279,38 +1282,52 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     prop.yaw = pose.yaw;
   }
 
-  /** A tractor ride ended (`at`: where it parked): the driver's body is human again; tell everyone. */
-  private endRide(at: TractorPose | null, id: string, reason: "left" | "fuel" | "hit" | "out"): void {
+  /** Takes a driver off whichever vehicle they are driving. */
+  private dismount(p: PlayerRecord, id: string, tick: number, reason: RideEnd["reason"]): void {
+    const v = this.truck.driver === id ? this.truck : this.tractor;
+    if (v.driver === id) this.endRide(v, v.dismount(p, tick), id, reason);
+  }
+
+  /** A ride ended (`at`: where the vehicle parked): the driver's body is human again; tell everyone. */
+  private endRide(v: TractorSystem, at: TractorPose | null, id: string, reason: RideEnd["reason"]): void {
     if (!at) return;
     const p = this.players.get(id), body = this.bodies.get(id);
     if (p && body) this.writeMove(p, body.state);
-    this.sendEvent({ kind: "tractor_off", who: id, reason, at: [at.x, at.y, at.z] });
-    this.flushTractor();
+    this.sendEvent({ kind: v === this.truck ? "truck_off" : "tractor_off", who: id, reason, at: [at.x, at.y, at.z] });
+    this.flushVehicles();
   }
 
-  /** New round / back to the lobby: the tractor goes home and everyone gets their ride back. */
-  private resetTractor(tick: number): void {
+  /** New round / back to the lobby: the vehicles go home, the pickup runs again and everyone gets their tractor ride back. */
+  private resetVehicles(tick: number): void {
     this.tractor.reset(this.players, tick);
+    this.truck.reset(this.players, tick);
     this.players.forEach((p, id) => {
-      p.driving = false; p.tractorUsed = false; p.tractorFuel = 0;
+      p.driving = false; p.truck = false; p.tractorUsed = false; p.tractorFuel = 0;
       const body = this.bodies.get(id);
       if (body) this.writeMove(p, body.state);
     });
-    this.flushTractor();
+    this.flushVehicles();
   }
 
   /**
-   * The room state is public, so the pose is only written while the tractor is parked.
+   * The room state is public, so a pose is only written while the vehicle is parked.
    * Driven, it is where the driver is: clients draw it from the driver's body, which
    * the visibility system sends only to those allowed to know.
    */
-  private flushTractor(): void {
+  private flushVehicles(): void {
     const t = this.tractor.pose, st = this.state, driver = this.tractor.driver;
     if (driver === null) {
       set(st, "tractorX", Math.fround(t.x)); set(st, "tractorY", Math.fround(t.y)); set(st, "tractorZ", Math.fround(t.z));
       set(st, "tractorHeading", Math.fround(t.heading));
     }
     set(st, "tractorDriver", driver ?? "");
+    const k = this.truck.pose;
+    if (this.truck.driver === null) {
+      set(st, "truckX", Math.fround(k.x)); set(st, "truckY", Math.fround(k.y)); set(st, "truckZ", Math.fround(k.z));
+      set(st, "truckHeading", Math.fround(k.heading));
+    }
+    set(st, "truckDriver", this.truck.driver ?? "");
+    set(st, "truckDead", this.truck.dead);
   }
 
   private writeMove(player: PlayerRecord, m: MoveState): void {

@@ -9,7 +9,7 @@
 import type { Room } from "@colyseus/sdk";
 import type RAPIER from "@dimforge/rapier3d-compat";
 import {
-  Button, ClientMessage, FARM_MAP, FIXED_DT, HUMAN_FORM, NO_PROP, PLAYER_CENTER_HEIGHT, PropColliders, DoorColliders, ServerMessage, TRACTOR, TractorCollider,
+  Button, ClientMessage, FARM_MAP, FIXED_DT, HUMAN_FORM, NO_PROP, PLAYER_CENTER_HEIGHT, PropColliders, DoorColliders, ServerMessage, TRACTOR, TRUCK, TractorCollider,
   allowedButtons, insideRect, createFormCollider, createMoveState, createPhysicsWorld, encodeInputFrame, findTransformTarget, formFor, propType, setColliderForm, stepMovement, viewOrigin,
   type AttackMessage, type DriveInput, type FormSpec, type HurtMessage, type InputFrame, type MoveState, type NetRoomState, type NoticeMessage, type PhysicsWorld,
   type Role, type RoundEventMessage, type SurvivorStatus, type ScanResultMessage, type SkillCheckMessage, type VoiceSignalIn,
@@ -28,10 +28,10 @@ export type Seen = {
   name: string; colorIndex: number; connected: boolean; role: Role; alive: boolean; ready: boolean; spawnSeq: number; publicStatus: string; hunts: number; pick: string; mic: string;
   hasBody: boolean; hasTeam: boolean;
   x: number; y: number; z: number; vx: number; vy: number; vz: number; grounded: boolean; heading: number; tiltX: number; tiltZ: number; tiltVX: number; tiltVZ: number;
-  skillCd: number; skillTicks: number; stun: number; pose: number; poseTicks: number; yaw: number; pitch: number; sprinting: boolean; ack: number; prop: number; scanTick: number; flags: number; downed: boolean; rollHeld: boolean; steer: number; driving: boolean;
+  skillCd: number; skillTicks: number; stun: number; pose: number; poseTicks: number; yaw: number; pitch: number; sprinting: boolean; ack: number; prop: number; scanTick: number; flags: number; downed: boolean; rollHeld: boolean; steer: number; driving: boolean; truck: boolean;
   health: number; status: string; captures: number; action: string; actionProgress: number; protectedUntil: number; abilityReadyTick: number; decoysLeft: number; propHealth: number; carrying: boolean; tractorUsed: boolean; tractorFuel: number; downedTick: number; recoverTick: number;
 };
-const BODY_KEYS = ["x", "y", "z", "vx", "vy", "vz", "grounded", "heading", "tiltX", "tiltZ", "tiltVX", "tiltVZ", "skillCd", "skillTicks", "stun", "pose", "poseTicks", "yaw", "pitch", "sprinting", "ack", "prop", "scanTick", "flags", "downed", "rollHeld", "steer", "driving"] as const;
+const BODY_KEYS = ["x", "y", "z", "vx", "vy", "vz", "grounded", "heading", "tiltX", "tiltZ", "tiltVX", "tiltVZ", "skillCd", "skillTicks", "stun", "pose", "poseTicks", "yaw", "pitch", "sprinting", "ack", "prop", "scanTick", "flags", "downed", "rollHeld", "steer", "driving", "truck"] as const;
 const TEAM_KEYS = ["health", "status", "captures", "action", "actionProgress", "protectedUntil", "abilityReadyTick", "decoysLeft", "propHealth", "carrying", "tractorUsed", "tractorFuel", "downedTick", "recoverTick"] as const;
 const PUBLIC_KEYS = ["name", "colorIndex", "connected", "role", "alive", "ready", "spawnSeq", "publicStatus", "hunts", "pick", "mic", "lineup"] as const;
 
@@ -60,6 +60,7 @@ export class NetBot {
   readonly props = new PropColliders(this.phys, FARM_MAP.props);
   readonly doors = new DoorColliders(this.phys, FARM_MAP.interactives.doors);
   readonly tractor = new TractorCollider(this.phys);
+  readonly truck = new TractorCollider(this.phys, TRUCK.boxes);
   /** Every message this client received, by type (leak checks). */
   readonly received: Array<{ type: string; msg: unknown }> = [];
   readonly scans: ScanResultMessage[] = [];
@@ -130,7 +131,7 @@ export class NetBot {
     while (!this.room.state.players?.get(this.room.sessionId)) await sleep(20);
     const s = this.server;
     this.state = createMoveState(s.x, s.y, s.z);
-    this.form = formFor(FARM_MAP.props, s.prop, s.role, !!s.driving);
+    this.form = formFor(FARM_MAP.props, s.prop, s.role, !!s.driving, false, !!s.truck);
     this.spawnSeq = s.spawnSeq;
     this.collider = createFormCollider(this.phys, this.form, s.x, s.y, s.z);
     this.syncProps();
@@ -154,6 +155,7 @@ export class NetBot {
     this.doors.refresh();
     const st = this.room.state;
     this.tractor.set(st.tractorDriver ? null : { x: st.tractorX ?? TRACTOR.home.x, y: st.tractorY ?? TRACTOR.home.y, z: st.tractorZ ?? TRACTOR.home.z, heading: st.tractorHeading ?? TRACTOR.home.heading });
+    this.truck.set(st.truckDriver ? null : { x: st.truckX ?? TRUCK.home.x, y: st.truckY ?? TRUCK.home.y, z: st.truckZ ?? TRUCK.home.z, heading: st.truckHeading ?? TRUCK.home.heading });
   }
 
   /** Same algorithm as client/src/player/LocalPlayer.reconcile(). */
@@ -163,7 +165,7 @@ export class NetBot {
     if (s.ack <= this.lastAck) return;
     this.lastAck = s.ack;
     this.pending = this.pending.filter((p) => p.seq > s.ack);
-    const next = formFor(FARM_MAP.props, s.prop, s.role, !!s.driving);
+    const next = formFor(FARM_MAP.props, s.prop, s.role, !!s.driving, false, !!s.truck);
     const formChanged = next.key !== this.form.key || s.spawnSeq !== this.spawnSeq;
     this.spawnSeq = s.spawnSeq;
     if (next.key !== this.form.key) {
@@ -267,7 +269,7 @@ export class NetBot {
   aimAtPlayer(id: string): { yaw: number; pitch: number } {
     const mine = this.seen(id);
     const p = mine?.hasBody ? mine : NetBot.registry.get(id)!.server;
-    const f = formFor(FARM_MAP.props, p.prop, p.role, !!p.driving);
+    const f = formFor(FARM_MAP.props, p.prop, p.role, !!p.driving, false, !!p.truck);
     const h = f.type ? f.type.collision.height : 1.8;
     const e = this.eye();
     const dx = p.x - e.x, dy = p.y + f.centerToBase + h / 2 - e.y, dz = p.z - e.z;

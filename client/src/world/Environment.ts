@@ -5,6 +5,7 @@ import { PropView } from "./PropView.js";
 import { RoundView } from "./RoundView.js";
 import { buildShapesGeometry, buildStaticGeometry } from "./staticGeometry.js";
 import { TractorView } from "./TractorView.js";
+import { TruckView } from "./TruckView.js";
 import { DeviceView } from "./DeviceView.js";
 import { DoorView } from "./DoorView.js";
 import { LightView } from "./LightView.js";
@@ -24,6 +25,7 @@ export interface EnvironmentViews {
   devices: DeviceView;
   blobs: BlobShadows;
   tractor: TractorView;
+  truck: TruckView;
   /** The preset currently applied. */
   readonly quality: QualitySettings;
   /** Applies a quality preset to everything the environment owns (live). */
@@ -208,9 +210,11 @@ export function buildEnvironment(scene: THREE.Scene, renderer: THREE.WebGLRender
   // The drivable barn tractor (moves, so not part of the static map).
   const tractor = new TractorView(material);
   scene.add(tractor.root);
+  // The broken pickup by the backyard (the same, with smoke).
+  const truck = new TruckView(scene, material);
 
   const views = {
-    props, round, lights, doors, devices, blobs, assets, assetsReady, rain, tractor,
+    props, round, lights, doors, devices, blobs, assets, assetsReady, rain, tractor, truck,
     updateWeather: (serverTick: number, dt: number, camera: THREE.Vector3, underRoof: boolean) => {
       weatherTime += dt;
       rain.update(serverTick, weatherTime, dt, camera, underRoof);

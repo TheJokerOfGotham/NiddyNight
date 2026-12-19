@@ -82,7 +82,10 @@ export interface RoundEventMessage {
     | "cupboard" // to everyone: a cupboard's doors at `at` were `open`ed / shut (for the creak)
     // The tractor
     | "tractor_on" // to everyone: `who` started the tractor (the engine is heard across the farm)
-    | "tractor_off"; // to everyone: `who` got off / was thrown off (`reason`) the tractor, parked `at`
+    | "tractor_off" // to everyone: `who` got off / was thrown off (`reason`) the tractor, parked `at`
+    // The broken pickup
+    | "truck_on" // to everyone: `who` got the pickup going (heard across the farm)
+    | "truck_off"; // to everyone: the ride ended (`reason`) and its engine died, parked `at`
   /** Player concerned (session id), if any. */
   who?: string;
   /** Objective station index, for objective_done. */
@@ -110,7 +113,7 @@ export interface RoundEventMessage {
   on?: boolean;
   /** cupboard: the doors' new state. */
   open?: boolean;
-  /** tractor_off: why the ride ended. */
+  /** tractor_off / truck_off: why the ride ended. */
   reason?: "left" | "fuel" | "hit" | "out";
 }
 

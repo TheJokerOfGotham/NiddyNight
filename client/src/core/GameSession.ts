@@ -54,6 +54,8 @@ import {
   type VoiceSignalIn,
   TRACTOR,
   TRACTOR_FORM,
+  TRUCK,
+  TRUCK_FORM,
   type TractorPose,
 } from "@niddynight/shared";
 import type { RoundView } from "../world/RoundView.js";
@@ -167,12 +169,14 @@ export class GameSession {
   private lastServerTick = -1;
   private pingTimer: number;
   private readonly renderPos = { x: 0, y: 0, z: 0 };
-  /** Where the tractor is drawn this frame (base point), and its engine's last position (for the shudder speed). */
+  /** Where the tractor and the pickup are drawn this frame (base point), and where they last were (for their speed). */
   private readonly tractorPose: TractorPose = { ...TRACTOR.home };
   /** Chase camera: the yaw it last set, and when the player last turned the view themselves. */
   private followYaw = 0;
   private lookMovedAt = 0;
   private readonly tractorLast = { x: TRACTOR.home.x, z: TRACTOR.home.z, speed: 0 };
+  private readonly truckPose: TractorPose = { ...TRUCK.home };
+  private readonly truckLast = { x: TRUCK.home.x, z: TRUCK.home.z, speed: 0 };
   private readonly renderTilt = { x: 0, z: 0 };
   /** Rendered position plus pose, for the pose-aware eye (camera pivot) of a fallen / rolling prop. */
   private readonly anchor = { x: 0, y: 0, z: 0, tiltX: 0, tiltZ: 0, pose: 0 };
@@ -330,6 +334,7 @@ export class GameSession {
       },
       running: (d) => this.effects.tractorChug(d.point[0] + 0.3, d.point[1] + 1.4, d.point[2] - 0.4),
     };
+    env.truck.onBackfire = (x, y, z) => this.effects.truckBackfire(x, y, z);
     renderer.canvas.addEventListener("click", this.requestLock);
     window.addEventListener("blur", this.onFocusLost);
     document.addEventListener("visibilitychange", this.onFocusLost);
@@ -628,6 +633,7 @@ export class GameSession {
       state.doors.forEach((d, i) => this.local!.doors.set(i, d.open));
       this.local.doors.refresh();
       this.local.tractor.set(parkedTractor(state));
+      this.local.truck.set(parkedTruck(state));
     }
     // Which originals are being copied right now (only knowable from bodies we receive: teammates, lobby).
     this.occupied.clear();
@@ -642,6 +648,7 @@ export class GameSession {
         state.doors.forEach((d, i) => this.local!.doors.set(i, d.open));
         this.local.doors.refresh();
         this.local.tractor.set(parkedTractor(state));
+        this.local.truck.set(parkedTruck(state));
         this.look.yaw = myBody.yaw;
       } else if (this.local.reconcile(src)) {
         this.effects.transformPop(this.renderPos.x, this.renderPos.y - 0.6, this.renderPos.z);
@@ -832,6 +839,11 @@ export class GameSession {
         : e.reason === "fuel" ? "The tractor ran out of fuel"
         : e.reason === "left" ? `${name === "You" ? "You" : name || "The driver"} got off the tractor`
         : "",
+      truck_on: name === "You" ? `You got the old pickup going — ${Math.round(BALANCE.truck.fuelTicks / 60)} s before its engine dies, ${this.k("interact")} to get off` : `${name || "Someone"} got the old pickup going`,
+      truck_off: e.reason === "hit" ? `${name === "You" ? "You were" : `${name || "The driver"} was`} knocked off the pickup, and its engine died`
+        : e.reason === "fuel" ? "The old pickup's engine died"
+        : e.reason === "left" ? `${name === "You" ? "You" : name || "The driver"} got off and the pickup's engine died`
+        : "",
       room_setting: `${name || "Someone"} turned ${e.setting === "short_timers" ? "short timers" : e.setting === "team_map" ? "teammates on the map" : "the round time limit"} ${e.on ? "on" : "off"} (from the next round)`,
       voice_mode: e.global ? `${name || "Someone"} turned Global Voice on — everyone can hear everyone` : `${name || "Someone"} turned Global Voice off — team voice only`,
     };
@@ -843,6 +855,14 @@ export class GameSession {
       if (e.kind === "skill_ok") return; // no feed line for routine success
     }
     if (e.kind === "birds" && e.at) this.effects.birds(e.at[0], e.at[1], e.at[2]);
+    if (e.kind === "truck_on" && e.at) {
+      this.effects.truckStart(e.at[0], e.at[1] + 1, e.at[2]);
+      this.env.truck.start();
+    }
+    if (e.kind === "truck_off" && e.at) {
+      this.effects.truckDie(e.at[0], e.at[1] + 1, e.at[2]);
+      this.env.truck.die();
+    }
     if (e.kind === "cupboard" && e.at) this.effects.cupboard(e.at[0], e.at[1], e.at[2], e.open === true);
     if (text[e.kind]) this.hud.feed(text[e.kind]);
     if (e.kind === "captured" && prison) this.effects.captureClank(prison.lock.point[0], 1.2, prison.lock.point[2]);
@@ -992,6 +1012,7 @@ export class GameSession {
     this.updateCamera(frameDt);
     this.updateProps(alpha, frameDt);
     this.updateTractor(alpha, frameDt);
+    this.updateTruck(alpha, frameDt);
     if (!document.hidden) this.updateCollisionDebug();
     this.updateRoundWorld(now, frameDt);
     this.updateChaosWorld(now, frameDt);
@@ -1063,7 +1084,7 @@ export class GameSession {
   private updateCamera(dt: number): void {
     const cam = this.renderer.camera;
     if (this.cameraFrozen) return;
-    this.followTractor(dt);
+    this.followVehicle(dt);
     const { yaw, pitch } = this.look;
     if (this.status === "captured") {
       this.orbit(this.renderPos);
@@ -1131,11 +1152,11 @@ export class GameSession {
   }
 
   /**
-   * Driving: the chase camera swings back behind the tractor whenever the player hasn't
+   * Driving: the chase camera swings back behind the vehicle whenever the player hasn't
    * turned the view (mouse or right stick) for a moment, so A/D steering always reads
    * the same way on screen. Looking around still works; it just eases back afterwards.
    */
-  private followTractor(dt: number): void {
+  private followVehicle(dt: number): void {
     const lp = this.local;
     const now = performance.now();
     if (Math.abs(this.look.yaw - this.followYaw) > 1e-5) this.lookMovedAt = now;
@@ -1333,8 +1354,9 @@ export class GameSession {
     const q = this.env.quality;
     const blobs = this.env.blobs;
     blobs.begin();
-    // The tractor moves, so it never casts into the (static) shadow map: always a blob.
+    // The vehicles move, so they never cast into the (static) shadow map: always blobs.
     if (this.env.tractor.root.visible) blobs.add(this.tractorPose.x, this.tractorPose.y, this.tractorPose.z, 1.55);
+    if (this.env.truck.root.visible) blobs.add(this.truckPose.x, this.truckPose.y, this.truckPose.z, 1.9);
     if (q.dynamicShadows !== "all") {
       for (let id = 0; id < this.propState.length; id++) {
         const p = this.propState[id];
@@ -1442,22 +1464,19 @@ export class GameSession {
   }
 
   /**
-   * The tractor: parked where the room says, or under its driver (predicted for us,
-   * interpolated for others; the room's copy when the driver's body isn't sent to us),
-   * with the driver seated in their colour and the engine running.
+   * Places a vehicle for this frame: parked where the room says, or under its driver (predicted
+   * for us, interpolated for others; the room's copy when the driver's body isn't sent to us).
+   * Returns whether to draw it and the driver's colour, and tracks its speed.
    */
-  private updateTractor(alpha: number, dt: number): void {
-    const room = this.room;
-    if (!room) return;
-    const t = this.tractorPose;
-    const driver = room.tractorDriver ?? "";
+  private placeVehicle(t: TractorPose, last: { x: number; z: number; speed: number }, form: FormSpec, driver: string, parked: TractorPose, wasShown: boolean, alpha: number, dt: number): { shown: boolean; color: number | null } {
+    const room = this.room!;
     const local = this.local;
     let color: number | null = null;
     // Driven, the room doesn't say where it is: without the driver's body we don't know, so it isn't drawn.
     let shown = !driver;
-    const toBase = TRACTOR_FORM.centerToBase;
+    const toBase = form.centerToBase;
     const remote = driver ? this.remotes.get(driver) : undefined;
-    if (driver && driver === this.selfId && local?.form.params.vehicle) {
+    if (driver && driver === this.selfId && local?.form.key === form.key) {
       t.x = this.renderPos.x; t.y = this.renderPos.y + toBase; t.z = this.renderPos.z;
       t.heading = local.renderHeading(alpha);
       color = this.me?.colorIndex ?? 0;
@@ -1469,21 +1488,45 @@ export class GameSession {
       shown = true;
     } else {
       // Parked, or driven with the driver's first snapshots still on their way (the room's pose is where they got on).
-      if (driver) shown = this.env.tractor.root.visible && !!room.bodies?.get(driver);
+      if (driver) shown = wasShown && !!room.bodies?.get(driver);
       const k = driver ? Math.min(1, dt * 8) : 1;
-      const tx = room.tractorX ?? TRACTOR.home.x, ty = room.tractorY ?? TRACTOR.home.y, tz = room.tractorZ ?? TRACTOR.home.z;
-      t.x += (tx - t.x) * k; t.y += (ty - t.y) * k; t.z += (tz - t.z) * k;
-      let dh = (room.tractorHeading ?? TRACTOR.home.heading) - t.heading;
+      t.x += (parked.x - t.x) * k; t.y += (parked.y - t.y) * k; t.z += (parked.z - t.z) * k;
+      let dh = parked.heading - t.heading;
       dh = Math.atan2(Math.sin(dh), Math.cos(dh));
       t.heading += dh * k;
       if (driver) color = room.players.get(driver)?.colorIndex ?? 0;
     }
-    const moved = Math.hypot(t.x - this.tractorLast.x, t.z - this.tractorLast.z);
-    this.tractorLast.x = t.x; this.tractorLast.z = t.z;
-    if (dt > 0) this.tractorLast.speed += (Math.min(12, moved / dt) - this.tractorLast.speed) * Math.min(1, dt * 5);
-    this.env.tractor.root.visible = shown;
-    this.env.tractor.update(t, color, this.tractorLast.speed, dt);
+    const moved = Math.hypot(t.x - last.x, t.z - last.z);
+    last.x = t.x; last.z = t.z;
+    if (dt > 0) last.speed += (Math.min(12, moved / dt) - last.speed) * Math.min(1, dt * 5);
+    return { shown, color };
+  }
+
+  /** The tractor, with its driver seated in their colour and the engine running. */
+  private updateTractor(alpha: number, dt: number): void {
+    const room = this.room;
+    if (!room) return;
+    const t = this.tractorPose, view = this.env.tractor;
+    const driver = room.tractorDriver ?? "";
+    const { shown, color } = this.placeVehicle(t, this.tractorLast, TRACTOR_FORM, driver, tractorPose(room), view.root.visible, alpha, dt);
+    view.root.visible = shown;
+    view.update(t, color, this.tractorLast.speed, dt);
     this.effects.setEngine(driver && shown ? { x: t.x, y: t.y + 1, z: t.z } : null, this.tractorLast.speed);
+  }
+
+  /** The broken pickup: the same, plus its wheels, its backfires and its dead, smoking engine. */
+  private updateTruck(alpha: number, dt: number): void {
+    const room = this.room;
+    if (!room) return;
+    const t = this.truckPose, view = this.env.truck;
+    const driver = room.truckDriver ?? "";
+    const fromX = this.truckLast.x, fromZ = this.truckLast.z;
+    const { shown, color } = this.placeVehicle(t, this.truckLast, TRUCK_FORM, driver, truckPose(room), view.root.visible, alpha, dt);
+    const back = (t.x - fromX) * -Math.sin(t.heading) + (t.z - fromZ) * -Math.cos(t.heading) < 0;
+    const steer = !driver ? 0 : driver === this.selfId ? this.local?.state.steer ?? 0 : room.bodies?.get(driver)?.steer ?? 0;
+    view.root.visible = shown;
+    view.update(t, color, this.truckLast.speed * (back ? -1 : 1), steer, room.truckDead ?? false, dt);
+    this.effects.setTruckEngine(driver && shown ? { x: t.x, y: t.y + 1, z: t.z } : null, this.truckLast.speed);
   }
 
   /** Distance walked since the last footstep, per player (local = selfId), and last form per remote (transform pops). */
@@ -1565,6 +1608,18 @@ export class GameSession {
       if (!this.me?.tractorUsed) return `${this.k("interact")}  Drive the tractor (once per round, ${Math.round(BALANCE.tractor.fuelTicks / 60)} s of fuel)`;
       bestD = BALANCE.tractor.mountRange;
       best = "You've had your tractor ride this round";
+    }
+    // Then the broken pickup: one ride for everyone, then it is dead.
+    const kx = room.truckX ?? TRUCK.home.x, kz = room.truckZ ?? TRUCK.home.z;
+    if ((this.role === "survivor" || (warmup && this.role === "none")) && !local.form.type && !room.truckDriver && Math.hypot(kx - s.x, kz - s.z) <= BALANCE.truck.mountRange) {
+      const life = Math.round(BALANCE.truck.fuelTicks / 60);
+      if (!room.truckDead && (warmup || room.phase === "active" || room.phase === "preparation")) {
+        return `${this.k("interact")}  Drive the old pickup (${life} s, then its engine dies${warmup ? "; in a round it only goes once" : " for good"})`;
+      }
+      if (room.truckDead) {
+        bestD = BALANCE.truck.mountRange;
+        best = warmup ? "The pickup's engine died. Give it a moment" : "The pickup's engine is dead";
+      }
     }
     FARM_MAP.interactives.doors.forEach((d, i) => {
       const c = doorCenter(d);
@@ -1906,7 +1961,7 @@ export class GameSession {
     const interact = this.inPlay && status !== "downed" && status !== "carried" && me.action === "" ? this.interactPrompt() : "";
     const driving = local.form.params.vehicle !== undefined;
     const prompt = !this.inPlay || status === "downed" || status === "carried" ? ""
-      : driving ? `${this.usingPad ? `${padTok(bindings.padOf("primary"))} drive  ·  ${padTok(bindings.padOf("sprint"))} brake / reverse  ·  left stick steer` : `${keyTok(bindings.keyLabel("forward"))} drive  ·  ${keyTok(bindings.keyLabel("back"))} brake / reverse  ·  ${keyTok(bindings.keyLabel("left"))} ${keyTok(bindings.keyLabel("right"))} steer`}  ·  fuel ${Math.ceil((me.tractorFuel ?? 0) / 60)} s  ·  ${this.k("interact")} to get off${room.phase === "lobby" || room.phase === "countdown" ? "" : " (you can't get back on)"}`
+      : driving ? `${this.usingPad ? `${padTok(bindings.padOf("primary"))} drive  ·  ${padTok(bindings.padOf("sprint"))} brake / reverse  ·  left stick steer` : `${keyTok(bindings.keyLabel("forward"))} drive  ·  ${keyTok(bindings.keyLabel("back"))} brake / reverse  ·  ${keyTok(bindings.keyLabel("left"))} ${keyTok(bindings.keyLabel("right"))} steer`}  ·  ${local.form.key === "truck" ? "engine dies in" : "fuel"} ${Math.ceil((me.tractorFuel ?? 0) / 60)} s  ·  ${this.k("interact")} to get off${room.phase === "lobby" || room.phase === "countdown" ? "" : " (you can't get back on)"}`
       : role === "hunter" && me.carrying && me.action === "" ? `Carrying a survivor  ·  hold ${this.k("interact")} at a prison lock to lock them in  ·  ${this.k("interact")} elsewhere to put them down`
       : interact ? interact
       : local.form.type ? `You are a ${local.form.type.name.toLowerCase()}  ·  ${this.k("revert")} to return to normal${role === "survivor" && room.phase === "active" ? "  ·  machines can only be repaired in normal form" : ""}`
@@ -2213,7 +2268,7 @@ export class GameSession {
     if (pad.pressed(PAD.Start)) { this.padOpenMenu(); return; }
     if (this.lastPauseShown) return;
     pad.applyLook(this.look, dt);
-    // On the tractor this button is the gas pedal.
+    // In a vehicle this button is the gas pedal.
     if (pad.pressed(bindings.padOf("primary")) && !this.local?.form.params.vehicle) this.primaryAction();
     if (pad.pressed(bindings.padOf("ready"))) this.toggleReady();
     if (pad.pressed(bindings.padOf("mic"))) this.toggleMic();
@@ -2373,7 +2428,7 @@ export class GameSession {
     bodies.length = 0;
     for (const r of [...this.remotes.values(), ...this.entityTracks.values()]) {
       if (!r.inPlay) continue;
-      bodies.push({ form: formFor(FARM_MAP.props, r.renderProp, r.role, r.driving, this.room?.shortTimers ?? false), x: r.renderPos.x, y: r.renderPos.y, z: r.renderPos.z, heading: r.renderHeading });
+      bodies.push({ form: formFor(FARM_MAP.props, r.renderProp, r.role, r.driving, this.room?.shortTimers ?? false, r.truck), x: r.renderPos.x, y: r.renderPos.y, z: r.renderPos.z, heading: r.renderHeading });
     }
     this.collisionDebug.update(this.local.phys, bodies, this.local.form.cameraDistance === 0 ? this.local.collider : null);
   }
@@ -2416,8 +2471,17 @@ export class GameSession {
   }
 }
 
-/** The parked tractor's pose from the room state, or null while someone drives it (no box: the driver's body is the tractor). */
-function parkedTractor(state: NetRoomState): TractorPose | null {
-  if (state.tractorDriver) return null;
+/** Where the room last had each vehicle parked. */
+function tractorPose(state: NetRoomState): TractorPose {
   return { x: state.tractorX ?? TRACTOR.home.x, y: state.tractorY ?? TRACTOR.home.y, z: state.tractorZ ?? TRACTOR.home.z, heading: state.tractorHeading ?? TRACTOR.home.heading };
+}
+function truckPose(state: NetRoomState): TractorPose {
+  return { x: state.truckX ?? TRUCK.home.x, y: state.truckY ?? TRUCK.home.y, z: state.truckZ ?? TRUCK.home.z, heading: state.truckHeading ?? TRUCK.home.heading };
+}
+/** The same for their colliders, or null while someone drives (no box: the driver's body is the vehicle). */
+function parkedTractor(state: NetRoomState): TractorPose | null {
+  return state.tractorDriver ? null : tractorPose(state);
+}
+function parkedTruck(state: NetRoomState): TractorPose | null {
+  return state.truckDriver ? null : truckPose(state);
 }

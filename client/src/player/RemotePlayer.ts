@@ -69,8 +69,10 @@ export class RemotePlayer {
   flags = 0;
   /** The server's body flag: down or carried (the hunter sees the collapse without the exact status). */
   private bodyDowned = false;
-  /** Driving the tractor: the TractorView draws them in the seat, so the standing body is hidden. */
+  /** Driving: the TractorView / TruckView draws them in the seat, so the standing body is hidden. */
   private _driving = false;
+  /** What they drive is the pickup. */
+  truck = false;
   get driving(): boolean {
     return this._driving;
   }
@@ -143,6 +145,7 @@ export class RemotePlayer {
     this.flags = p.flags ?? 0;
     this.bodyDowned = p.downed ?? false;
     this._driving = p.driving ?? false;
+    this.truck = p.truck ?? false;
     if (p.alive !== this.alive) {
       this.alive = p.alive;
       this.applyVisibility();

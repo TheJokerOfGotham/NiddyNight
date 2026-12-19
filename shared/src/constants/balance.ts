@@ -209,6 +209,35 @@ export const BALANCE = {
     /** Getting on: within this distance (m) of the tractor's middle. */
     mountRange: 2.8,
   },
+  /**
+   * The broken pickup by the backyard: one ride a round for the whole team, then its engine
+   * dies for good. Slower and lazier than the tractor (still quicker than the hunter's 6.4
+   * sprint), and so loud that nearly the whole farm hears where it is. A hit on the driver
+   * costs `tractor.knockOffDamage`. Same meaning per field as the tractor's.
+   */
+  truck: {
+    maxSpeed: 8.5,
+    accel: 4,
+    reverseSpeed: 3,
+    brake: 9,
+    coast: 2.5,
+    wheelbase: 2.9,
+    maxSteer: 0.62,
+    minSteer: 0.24,
+    steerRate: 1.8,
+    steerReturn: 2.8,
+    stepHeight: 0.45,
+    wallTurn: 2.2,
+    headOnDeg: 20,
+    /** The engine's whole life (30 s). Getting off or being hit kills it early. */
+    fuelTicks: 30 * 60,
+    /** Longer than the tractor, so it is reached from a little further out. */
+    mountRange: 3.2,
+    /** Lobby warm-up: the dead engine can be cranked again after this long (10 s). */
+    warmupRestTicks: 10 * 60,
+    /** The engine is heard this far (m), so the driver's body is sent this far too. */
+    earshot: 120,
+  },
   downed: {
     /** A downed survivor nobody captures gets up again after this long (30 s)... */
     recoverTicks: 30 * 60,

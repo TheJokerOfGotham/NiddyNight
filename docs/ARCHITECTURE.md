@@ -53,8 +53,8 @@ flowchart LR
 2. Flush prop changes; step decoys; expire abilities.
 3. Hold carried survivors on the hunter; detect head-jumps (needs every body to have moved).
 4. `RoundSystem.update`: channels, skill checks, capture, escape. Health regeneration.
-5. Press-E, in priority order: a channel already took it → tractor → door/switch/device → cupboard/birdhouse.
-6. Tractor fuel; match phase transitions; voice permissions; hunter proximity.
+5. Press-E, in priority order: a channel already took it → tractor → pickup → door/switch/device → cupboard/birdhouse.
+6. Tractor and pickup fuel; match phase transitions; voice permissions; hunter proximity.
 7. Mirror records into schema state, then update each client's `StateView`.
 
 ## State ownership
@@ -68,6 +68,7 @@ flowchart LR
 | Objectives, prisons, gates | `RoundSystem` | root arrays |
 | Doors, lights, devices | `InteractionSystem` | root arrays |
 | Tractor pose and driver | `TractorSystem` | root `tractor*` fields |
+| Pickup pose, driver and dead engine | `TruckSystem` | root `truck*` fields |
 | Voice permissions | `VoiceSystem` | per-client `voice_peers` message |
 | Visibility | `VisibilitySystem` | each client's `StateView` |
 | Camera, effects, UI, settings | client only | not synced |

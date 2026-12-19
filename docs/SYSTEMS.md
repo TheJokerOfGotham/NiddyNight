@@ -89,6 +89,18 @@ Read the one section you need. Behaviour is described at length in the linked RE
 - **Tests:** `test:tractor`; `test:net-tractor` (needs a `TEST_HOOKS=1` server)
 - **More:** [README › Tractor](../README.md#tractor)
 
+## Broken pickup
+
+- **Code:** `server/src/systems/TruckSystem.ts` (extends `TractorSystem` through its `VehicleSpec`),
+  `shared/src/physics/truck.ts`, `shared/src/map/truck.ts` (model), client `client/src/world/TruckView.ts`
+- **State:** one per room: parked pose, driver, `dead`; the life left is the driver's `tractorFuel`.
+- **Constraints:** the tractor's, plus: every way a ride can end kills the engine (`parked()`), for
+  everyone, until the round resets (in the lobby, `BALANCE.truck.warmupRestTicks`). Its body form is
+  `TRUCK_FORM`, chosen by the `driving` and `truck` body flags together. `DIE_BANGS` / `DIE_HOOD` in
+  `TruckView` keep time with the `truck_die` recording: change them together.
+- **Tests:** `test:truck`; `test:net-truck` (needs a `TEST_HOOKS=1` server); leak checks in `test:net-security`
+- **More:** [README › The broken pickup](../README.md#the-broken-pickup)
+
 ## Voice and hunter proximity
 
 - **Code:** `server/src/systems/VoiceSystem.ts`, `server/src/voiceIce.ts`, `shared/src/social.ts`, `client/src/networking/VoiceChat.ts`

@@ -47,6 +47,7 @@ everyone else 100 ms in the past.
 | Scan, slam, decoys, burst | [Abilities](SYSTEMS.md#abilities) |
 | Doors, lights, distractions | [Interactions](SYSTEMS.md#press-e-interactions) |
 | Drivable tractor | [Tractor](SYSTEMS.md#tractor) |
+| Broken pickup (one ride a round) | [Broken pickup](SYSTEMS.md#broken-pickup) |
 | Team / global voice chat, proximity dread | [Voice](SYSTEMS.md#voice-and-hunter-proximity) |
 
 External integrations: a public STUN server (and optionally a TURN relay) for voice. Nothing else.

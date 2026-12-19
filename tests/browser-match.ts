@@ -63,7 +63,7 @@ type Snap = {
   remotes: Record<string, { x: number; y: number; z: number; visible: boolean; prop: number; role: string; inPlay: boolean }>;
 };
 const snap = (p: Page) => p.evaluate(() => (window as any).__niddy.snapshot()) as Promise<Snap>;
-interface MiniSnap { visible: boolean; machines: boolean[]; gates: Array<string | null>; count: string; player: { x: number; z: number; deg: number } | null }
+interface MiniSnap { visible: boolean; machines: boolean[]; gates: Array<string | null>; count: string; player: { x: number; z: number; deg: number } | null; mates: Array<{ x: number; z: number; deg: number; hurt: boolean }> }
 const mini = (p: Page) => p.evaluate(() => (window as any).__niddy.minimap()) as Promise<MiniSnap | null>;
 const setLook = (p: Page, yaw: number, pitch = 0) => p.evaluate(([y, pt]) => (window as any).__niddy.setLook(y, pt), [yaw, pitch]);
 const teleport = (p: Page, x: number, y: number, z: number) => p.evaluate(([a, b, c]) => (window as any).__niddy.teleport(a, b, c), [x, y, z]);
@@ -197,6 +197,14 @@ check("hunter HUD: objectives and survivor counts, no guidance", /Machines 0\/5/
   check("minimap: one arrow, ours, at our position (hunter's too), north-up and turning with us", geo.markers === 1 && Math.hypot(turned.x - me.x, turned.z - me.z) < 0.6
     && Math.abs(turned.deg - (-0.7 * 180) / Math.PI) < 0.5 && Math.abs(east.deg - 90) < 0.5 && Math.hypot(hunterMini.x - hl.x, hunterMini.z - hl.z) < 0.6,
     `arrows ${geo.markers}; survivor at (${turned.x.toFixed(1)}, ${turned.z.toFixed(1)}) vs (${me.x.toFixed(1)}, ${me.z.toFixed(1)}), yaw 0.7 -> ${turned.deg.toFixed(1)}°, facing east -> ${east.deg.toFixed(1)}°`);
+  // Teammates on the map (the room switch is on in a new room): the survivor sees every survivor teammate, the hunter none.
+  const vMates = (await mini(victim.page))!.mates;
+  const vRemotes = Object.values((await snap(victim.page)).remotes).filter((r) => r.role === "survivor" && r.inPlay);
+  const near = vRemotes.every((r) => vMates.some((m) => Math.hypot(m.x - r.x, m.z - r.z) < 1.5));
+  const hMates = (await mini(hunter.page))!.mates;
+  check("minimap: a survivor sees their teammates as arrows; the hunter sees no survivors", vRemotes.length > 0 && vMates.length === vRemotes.length && near
+    && hMates.length === 0 && (await hunter.page.locator("#minimap .mm-mate:visible").count()) === 0,
+    `survivor: ${vMates.length} arrows for ${vRemotes.length} teammates; hunter: ${hMates.length}`);
   await victim.page.locator("#minimap").screenshot({ path: `${OUT}/03b-minimap.png` });
 }
 check("survivor HUD: own health shown", (await text(victim.page, "#health-text")) === `${BALANCE.survivor.maxHealth} / ${BALANCE.survivor.maxHealth}` && (await hunter.page.isHidden("#health")));

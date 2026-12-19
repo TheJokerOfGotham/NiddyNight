@@ -974,8 +974,12 @@ when "guarded") is gone. Survivors answer a camping hunter differently now:
   farm north-up in a circle, with the 7 machines (red, green once repaired), both escape gates
   (grey locked, yellow powered, cyan open), your own arrow turned to where you face, and a
   machines counter (n/5). Machine and gate states come from the synced room state, so it updates
-  on every screen at once. It never shows the hunter or other survivors. The interaction prompt
-  sits above it while it is shown.
+  on every screen at once. A survivor also sees their teammates as smaller arrows in each
+  player's colour, turned to where they face, with a red outline while down, carried or caged,
+  unless the room's **Teammates on map** switch is off (pause menu, between rounds; on in a new
+  room). These come from the teammates' bodies the server already sends survivors, so the hunter
+  never sees survivors on it and nobody sees the hunter. The interaction prompt sits above it
+  while it is shown.
 - **Timer strip:** round time (red in the last minute; "Head start" during preparation) and
   objectives done / required, plus "gate OPEN". The hunter's strip adds survivor counts (in play,
   captured, escaped), never positions. Since M6 the hunter sees "in play" rather than active vs

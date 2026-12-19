@@ -352,6 +352,18 @@ try {
     check("time limit off: no limit (the release tick is sent for the count-up clock)", st.phase === "active" && st.phaseEndsTick <= st.tick, `ends ${st.phaseEndsTick}, now ${st.tick}`);
     await leaveAll(b);
   }
+  {
+    // Teammates on the minimap: a room switch like the others, on in a new room, lobby only.
+    const b = await room(2);
+    const [A, B] = b as [NetBot, NetBot];
+    check("a new room: teammates on the map on", b.every((x) => x.room.state.teamMap));
+    A.room.send(ClientMessage.TeamMap, false);
+    check("the teammates-on-map switch (by anyone): off for everyone, with who did it", await waitFor(() => b.every((x) => !x.room.state.teamMap && x.events.some((e) => e.kind === "room_setting" && e.setting === "team_map" && e.on === false && e.who === A.id)), 1500));
+    B.room.send(ClientMessage.TeamMap, "yes");
+    await sleep(300);
+    check("a non-boolean payload is ignored", b.every((x) => !x.room.state.teamMap));
+    await leaveAll(b);
+  }
 
 } finally {
   server.kill("SIGTERM");

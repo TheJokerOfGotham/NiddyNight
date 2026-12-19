@@ -24,6 +24,7 @@ There are no accounts or authentication. Knowing the code is what grants entry.
 | `voice_mic` | `MicState` | always | `isMicState` |
 | `voice_signal` | `VoiceSignalOut` | only between peers allowed right now | `parseVoiceSignal`; sender id stamped by the server |
 | `voice_mode` | boolean (Global Voice) | cooldown per player | boolean check |
+| `short_timers`, `time_limit`, `team_map` | boolean (room switches: short timers, round time limit, teammates on the minimap) | lobby, countdown (else notice `setting_locked`); cooldown per player (`setting_cooldown`) | boolean check; event `room_setting` with `setting` and `on` |
 | `test_teleport` | `[x, y, z]` | handler exists only with `TEST_HOOKS=1` | finite numbers |
 
 The room also caps messages per second per client (`maxMessagesPerSecond`), and the transport caps

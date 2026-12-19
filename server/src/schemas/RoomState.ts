@@ -209,6 +209,8 @@ export const NiddyRoomState = schema(
     shortTimers: t.boolean().default(false),
     /** Testing branch: the round time limit (BALANCE.match.roundTicks), on in a new room; off = the round only ends by escape or capture. */
     timeLimit: t.boolean().default(true),
+    /** Room switch (lobby): survivors see their teammates on the minimap (they already receive their bodies). */
+    teamMap: t.boolean().default(true),
     objectives: t.array(ObjectiveState),
     players: t.map(PlayerState),
     /**

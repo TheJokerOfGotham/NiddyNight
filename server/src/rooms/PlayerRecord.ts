@@ -63,6 +63,8 @@ export class PlayerRecord implements MoveState {
   /** Driving (body field), and whether it is the pickup rather than the tractor (body field). */
   driving = false;
   truck = false;
+  /** On a horse's back: its index + 1, else 0 (body field). */
+  riding = 0;
   /** Had their tractor ride this round (team field), and fuel left while driving either vehicle. */
   tractorUsed = false;
   tractorFuel = 0;

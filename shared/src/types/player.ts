@@ -168,6 +168,8 @@ export interface NetBody extends MoveState {
   driving?: boolean;
   /** What they drive is the broken pickup. */
   truck?: boolean;
+  /** On a horse's back (its index in HORSES.home + 1; 0: not): the server holds the body there until it throws them. */
+  riding?: number;
 }
 
 /** Round details only the player and their team receive (state.teams, keyed by session id). */
@@ -267,6 +269,18 @@ export interface NetDog {
   bites: number;
 }
 
+/** One horse (key `horse` + index in HORSES.home): feet position, heading (0 faces -z), what it is doing. */
+export interface NetHorse {
+  x: number;
+  y: number;
+  z: number;
+  heading: number;
+  /** HorseMode. */
+  mode: number;
+  /** Counter (wrapping): each change is one neigh. */
+  neighs: number;
+}
+
 export interface NetRoomState {
   /** Server simulation tick; used by clients as the interpolation timeline. */
   tick: number;
@@ -337,6 +351,8 @@ export interface NetRoomState {
   entities?: NetMap<NetEntity>;
   /** The farm dog, while this client may know where it is (the hunter: in earshot or in sight). */
   dogs?: NetMap<NetDog>;
+  /** The horses, under the same rule. */
+  horses?: NetMap<NetHorse>;
   doors: { at(i: number): NetDoor | undefined; forEach(cb: (d: NetDoor, i: number) => void): void; readonly length: number };
   lights: { at(i: number): NetLightGroup | undefined; forEach(cb: (l: NetLightGroup, i: number) => void): void; readonly length: number };
   devices: { at(i: number): NetDevice | undefined; forEach(cb: (d: NetDevice, i: number) => void): void; readonly length: number };

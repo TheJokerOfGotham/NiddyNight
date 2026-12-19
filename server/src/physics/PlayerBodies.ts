@@ -115,15 +115,16 @@ export class PlayerBodies {
    * Soft separation (BALANCE.bodyPush) of the given bodies, after they have all
    * moved this tick: every overlapping pair is pushed apart. Returns the ids that
    * moved. The order of `ids` only breaks exact ties, so it is deterministic.
+   * `fixed`: bodies that push those for whom `pushedBy` says so, but never move themselves (the horses).
    */
-  separate(ids: readonly string[]): string[] {
+  separate(ids: readonly string[], fixed: readonly PushBody[] = [], pushedBy: (id: string) => boolean = () => true): string[] {
     const list: Body[] = [];
     const keep: string[] = [];
     for (const id of ids) {
       const b = this.bodies.get(id);
       if (b) { list.push(b); keep.push(id); }
     }
-    if (list.length < 2) return [];
+    if (list.length + fixed.length < 2) return [];
     while (this.scratch.length < list.length) this.scratch.push({ x: 0, z: 0, bottom: 0, top: 0, radius: 0 });
     for (let i = 0; i < list.length; i++) {
       const s = list[i]!.state;
@@ -134,6 +135,7 @@ export class PlayerBodies {
     for (let i = 0; i < list.length; i++) {
       acc.x = acc.z = 0;
       for (let j = 0; j < list.length; j++) if (j !== i) addPush(this.scratch[i]!, this.scratch[j]!, acc, i < j ? 1 : -1);
+      if (fixed.length > 0 && pushedBy(keep[i]!)) for (const f of fixed) addPush(this.scratch[i]!, f, acc);
       if (acc.x === 0 && acc.z === 0) continue;
       capPush(acc);
       const b = list[i]!;

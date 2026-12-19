@@ -291,6 +291,45 @@ export const BALANCE = {
     /** How far its barking carries (m): the hunter is sent the dog this far away, or in plain sight. */
     earshot: 40,
   },
+  /** The two horses in the field (HorseSystem). Nobody gets to ride them. */
+  horse: {
+    walkSpeed: 1.3,
+    trotSpeed: 3.6,
+    boltSpeed: 8.5,
+    accel: 9,
+    /** rad/s. */
+    turnRate: 2.6,
+    /** E works this close to the horse's middle (m). */
+    mountRange: 2,
+    /** Whoever gets on climbs up (0.5 s) and clings on while it bucks: 2.5 s in all... */
+    mountTicks: 30,
+    buckTicks: 150,
+    /** ...spinning and shuffling this fast (rad/s, m/s)... */
+    buckSpin: 2,
+    buckSpeed: 0.9,
+    /** ...then it rears (1.2 s), throws them this far into it, and bolts this far (m). */
+    rearTicks: 72,
+    throwAtTicks: 21,
+    boltDistance: 14,
+    /** The rider is thrown off over its tail this fast (m/s, sideways and up)... */
+    throwHorizontal: 5.5,
+    throwVertical: 4,
+    /** ...and can't act until they have landed (0.8 s in all). No damage. */
+    throwStunTicks: 48,
+    /** It looks up at people this close, and trots away from anyone this close moving this fast (a sprint, or the hunter's). */
+    lookRange: 6,
+    shyRange: 5,
+    shySpeed: 5.2,
+    shyDistance: 8,
+    /** A disguised player bumps into a horse only while moving at least this fast (m/s); standing still, nothing about the copy changes. */
+    pushPropSpeed: 0.5,
+    /** It relieves itself every 1 to 2 minutes, standing for 3.5 s. */
+    poopMinTicks: 60 * 60,
+    poopMaxTicks: 120 * 60,
+    poopTicks: 210,
+    /** How far its neigh carries (m): the hunter is sent a horse this far away, or in plain sight. */
+    earshot: 40,
+  },
   downed: {
     /** A downed survivor nobody captures gets up again after this long (30 s)... */
     recoverTicks: 30 * 60,

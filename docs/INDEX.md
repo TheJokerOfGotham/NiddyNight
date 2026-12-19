@@ -19,6 +19,7 @@ The README is ~1,500 lines: open the linked section, not the file.
 | Tractor | [SYSTEMS › Tractor](SYSTEMS.md#tractor) | `server/src/systems/TractorSystem.ts` |
 | Broken pickup | [SYSTEMS › Broken pickup](SYSTEMS.md#broken-pickup) | `server/src/systems/TruckSystem.ts` |
 | Farm dog | [SYSTEMS › Farm dog](SYSTEMS.md#farm-dog) | `server/src/systems/DogSystem.ts`, `client/src/world/DogView.ts` |
+| Horses | [SYSTEMS › Horses](SYSTEMS.md#horses) | `server/src/systems/HorseSystem.ts`, `client/src/world/HorseView.ts` |
 | Doors, lights, distractions, cupboards | [SYSTEMS › Interactions](SYSTEMS.md#press-e-interactions) | `server/src/systems/InteractionSystem.ts` |
 | Balance numbers | [ARCHITECTURE › Invariants](ARCHITECTURE.md#invariants) | `shared/src/constants/balance.ts` |
 | Networking, a new synced field or message | [DATA_FLOW](DATA_FLOW.md), [API_REFERENCE](API_REFERENCE.md), [network security audit](milestone-7-network-security.md) | `server/src/schemas/RoomState.ts`, `shared/src/protocols/messages.ts` |

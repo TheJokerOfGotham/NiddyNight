@@ -5,6 +5,9 @@ import { randomBytes } from "node:crypto";
 import {
   BALANCE,
   DOG,
+  HORSES,
+  horsePoint,
+  type PushBody,
   doorLeafBox,
   propType,
   PLAYER_CENTER_HEIGHT,
@@ -67,12 +70,14 @@ import { iceServersFor, loadVoiceIceEnv } from "../voiceIce.js";
 import { CombatSystem, applyKnockback } from "../systems/CombatSystem.js";
 import { TractorSystem, type RideEnd } from "../systems/TractorSystem.js";
 import { TruckSystem } from "../systems/TruckSystem.js";
-import { DogSystem, type DogObstacle, type DogTarget } from "../systems/DogSystem.js";
+import { HorseSystem } from "../systems/HorseSystem.js";
+import { DogSystem, type DogTarget } from "../systems/DogSystem.js";
+import type { GroundObstacle } from "../systems/GroundAnimal.js";
 import { MatchSystem, type MatchPlayer } from "../systems/MatchSystem.js";
 import { PlayerBodies } from "../physics/PlayerBodies.js";
-import { BodyState, DeviceState, DogState, DoorState, EntityState, LightState, NiddyRoomState, ObjectiveState, PlayerState, PrisonState, PropState, TeamState } from "../schemas/RoomState.js";
+import { BodyState, DeviceState, DogState, DoorState, EntityState, HorseState, LightState, NiddyRoomState, ObjectiveState, PlayerState, PrisonState, PropState, TeamState } from "../schemas/RoomState.js";
 import { PlayerRecord } from "./PlayerRecord.js";
-import { VisibilitySystem, type EntitySource } from "../systems/VisibilitySystem.js";
+import { HORSE_KEYS, VisibilitySystem, type EntitySource } from "../systems/VisibilitySystem.js";
 import { InputQueue } from "../systems/InputQueue.js";
 import { HealthRules } from "../systems/HealthSystem.js";
 import { VoiceSystem } from "../systems/VoiceSystem.js";
@@ -106,7 +111,7 @@ const STARVATION_TICKS = 15;
 /** Swings are heard (and so broadcast) this far from the hunter even when out of sight. */
 const ATTACK_HEARING_RADIUS = 25;
 
-const BODY_FIELDS = ["x", "y", "z", "vx", "vy", "vz", "yaw", "pitch", "grounded", "sprinting", "ack", "prop", "heading", "tiltX", "tiltZ", "tiltVX", "tiltVZ", "skillCd", "skillTicks", "stun", "stamina", "winded", "pose", "poseTicks", "scanTick", "flags", "downed", "rollHeld", "steer", "driving", "truck"] as const;
+const BODY_FIELDS = ["x", "y", "z", "vx", "vy", "vz", "yaw", "pitch", "grounded", "sprinting", "ack", "prop", "heading", "tiltX", "tiltZ", "tiltVX", "tiltVZ", "skillCd", "skillTicks", "stun", "stamina", "winded", "pose", "poseTicks", "scanTick", "flags", "downed", "rollHeld", "steer", "driving", "truck", "riding"] as const;
 
 /** Assigns only when the value changed (keeps patches small). */
 function set<T extends object, K extends keyof T>(o: T, k: K, v: T[K]): void {
@@ -149,6 +154,7 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
   private tractor!: TractorSystem;
   private truck!: TruckSystem;
   private readonly dog = new DogSystem();
+  private readonly horses = HORSES.home.map((_, i) => new HorseSystem(i));
   private abilities!: AbilitySystem;
   private interactions!: InteractionSystem;
   private nextThunderTick = 0;
@@ -203,7 +209,10 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     this.tractor = new TractorSystem(this.bodies);
     this.truck = new TruckSystem(this.bodies);
     this.state.dogs.set(DOG.key, new DogState());
+    for (const h of this.horses) h.herd = this.horses;
+    for (const key of HORSE_KEYS) this.state.horses.set(key, new HorseState());
     this.flushDog();
+    this.flushHorses();
     for (let i = 0; i < this.bodies.map.round.objectives.length; i++) this.state.objectives.push(new ObjectiveState());
     this.abilities = new AbilitySystem(this.bodies, this.bodies.map);
     this.visibility = new VisibilitySystem(this.bodies);
@@ -233,6 +242,7 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
         const p = this.players.get(client.sessionId);
         const body = this.bodies.get(client.sessionId);
         if (!p || !body) return;
+        p.riding = 0;
         this.bodies.placeAt(client.sessionId, raw as [number, number, number], body.state.heading);
         this.runtime.get(client.sessionId)?.queue.discardPending();
         p.spawnSeq = (p.spawnSeq + 1) & 0xff;
@@ -454,7 +464,7 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
         q.starvedTicks++;
         // A silent client (backgrounded tab, stalled connection) still falls
         // and decelerates. Jump is cleared so a held jump cannot repeat.
-        if (q.starvedTicks > STARVATION_TICKS && q.spendIdle()) {
+        if (q.starvedTicks > STARVATION_TICKS && !player.riding && q.spendIdle()) {
           const idle = { buttons: 0, yaw: q.lastInput.yaw, pitch: q.lastInput.pitch };
           move = this.stepBody(id, idle);
         }
@@ -471,7 +481,7 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
       player.pitch = q.lastInput.pitch;
       const body = this.bodies.get(id);
       const allowed = allowedButtons(player.role as Role, player.status as SurvivorStatus, this.match.phase, this.roundSys.carriedBy(id) !== null);
-      player.sprinting = prop === NO_PROP && !player.driving && (allowed & Button.Sprint) !== 0 && isSprinting(q.lastInput) && q.starvedTicks <= STARVATION_TICKS && (!body || canSprint(body.state, body.form.params));
+      player.sprinting = prop === NO_PROP && !player.driving && !player.riding && (allowed & Button.Sprint) !== 0 && isSprinting(q.lastInput) && q.starvedTicks <= STARVATION_TICKS && (!body || canSprint(body.state, body.form.params));
       player.ack = q.lastProcessedSeq;
     }
     this.separateBodies();
@@ -499,7 +509,7 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
       if (!rt.pressedInteract) continue;
       rt.pressedInteract = false;
       const p = this.players.get(id);
-      if (!p || !p.alive || !p.connected || p.status === "captured" || p.status === "downed" || p.action !== "" || this.match.phase === "ended") continue;
+      if (!p || !p.alive || !p.connected || p.status === "captured" || p.status === "downed" || p.riding || p.action !== "" || this.match.phase === "ended") continue;
       // A press that just picked someone up or put them down (instant, so no channel is left showing) does nothing else.
       if (this.roundSys.grabbedOn(id, tick)) continue;
       // The vehicles first: E gets off one, or (in reach, ride still available) on it.
@@ -519,6 +529,7 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
         this.sendEvent({ kind: ride === this.truck ? "truck_on" : "tractor_on", who: id, at: [ride.pose.x, ride.pose.y, ride.pose.z] });
         continue;
       }
+      if (this.tryHorse(id, p, tick)) continue;
       const out = this.interactions.press(id, tick, p.role === "survivor" && this.match.inRound);
       if (out.ok) {
         this.roundSys.consume(id);
@@ -549,6 +560,7 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     }
     this.flushVehicles();
     this.updateDog(tick);
+    this.updateHorses(tick);
     this.flushRound();
     this.updateMatch();
     this.updateVoice();
@@ -686,7 +698,7 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     if (!p || !q || !rt) return { holding: false, pressedSeq: null, seq: 0 };
     const buttons = q.lastInput.buttons & allowedButtons(p.role as Role, p.status as SurvivorStatus, this.match.phase, this.roundSys.carriedBy(id) !== null);
     const stunned = (this.bodies.get(id)?.state.stun ?? 0) > 0;
-    return { holding: !stunned && !p.driving && (buttons & Button.Interact) !== 0, pressedSeq: rt.pressedSeq, seq: q.lastProcessedSeq };
+    return { holding: !stunned && !p.driving && !p.riding && (buttons & Button.Interact) !== 0, pressedSeq: rt.pressedSeq, seq: q.lastProcessedSeq };
   }
 
   /** Milestone 8: lays the props out for a seed (validated against the static world) and syncs the poses. */
@@ -890,6 +902,8 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
         this.headJump.reset();
         this.resetVehicles(tick);
         this.dog.reset(tick);
+        for (const h of this.horses) h.reset(tick);
+        for (const p of this.players.values()) p.riding = 0;
         this.resetChaos();
         this.nextThunderTick = tick + this.thunderGap();
         this.players.forEach((p) => {
@@ -929,6 +943,8 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
         this.headJump.reset();
         this.resetVehicles(tick);
         this.dog.reset(tick);
+        for (const h of this.horses) h.reset(tick);
+        for (const p of this.players.values()) p.riding = 0;
         this.resetChaos();
         this.flushRound();
         this.state.winner = "";
@@ -1026,6 +1042,12 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     const tick = this.state.tick;
     const player = this.players.get(id)!;
     const phase = this.match.phase;
+    // On a horse: holding on for dear life. The frame is acknowledged and nothing else (updateHorses holds the body).
+    if (player.riding) {
+      rt.prevButtons = frame.input.buttons;
+      if (frame.target !== undefined) this.report(rt, frame.seq, { ok: false, code: "invalid" });
+      return undefined;
+    }
     // The role/state rules mask the input exactly like client prediction does (held hunter, downed survivor).
     const input = { ...frame.input, buttons: frame.input.buttons & allowedButtons(player.role as Role, player.status as SurvivorStatus, phase, this.roundSys.carriedBy(id) !== null) };
     // Stunned (head-jump): no swing, no abilities, no E. Movement is frozen by the shared step itself.
@@ -1357,15 +1379,15 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
       if (!this.match.active || p.role !== "survivor" || p.status !== "active" || p.protectedUntil > tick) continue;
       this.dogTargets.set(id, { x: m.x, y: feet, z: m.z, radius: body.form.shape.radius, speed: Math.hypot(m.vx, m.vz), disguised, health: p.health });
     }
-    const ev = this.dog.update(tick, this.dogTargets, people, (except) => this.dogObstacles(except));
+    const ev = this.dog.update(tick, this.dogTargets, people, (except) => this.groundObstacles(except));
     if (ev?.kind === "bite") this.dogBite(ev.id, tick);
     else if (ev) this.sendTo([ev.id], { kind: ev.kind === "chase" ? "dog_chase" : "dog_lost" });
     this.flushDog();
   }
   private readonly dogTargets = new Map<string, DogTarget>();
 
-  /** What the dog walks round. Copies and decoys count exactly like originals, so its path gives nobody away. */
-  private *dogObstacles(except: string | null): Iterable<DogObstacle> {
+  /** What the animals walk round. Copies and decoys count exactly like originals, so their paths give nobody away. */
+  private *groundObstacles(except: string | null, self?: HorseSystem): Iterable<GroundObstacle> {
     const low = (y: number) => y > -0.6 && y < 1;
     const props = this.bodies.map.props;
     for (let i = 0; i < props.length; i++) {
@@ -1384,7 +1406,81 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
       const { center, half } = doorLeafBox(this.bodies.map.interactives.doors[i]!, this.interactions.doorOpen(i));
       yield { x: center[0], z: center[2], hx: half[0], hz: half[2] };
     }
+    for (const h of this.horses) if (h !== self) yield { x: h.x, z: h.z, hx: 1, hz: 1 };
     for (const v of [this.tractor, this.truck]) yield { x: v.pose.x, z: v.pose.z, hx: 1.5, hz: 1.5 };
+  }
+
+  /** The horses: they see people in human form only (not the one on their back). */
+  private updateHorses(tick: number): void {
+    const people: Array<{ x: number; z: number; speed: number }> = [];
+    for (const [id, p] of this.players) {
+      const m = this.bodies.get(id)?.state;
+      if (!m || !p.connected || !p.alive || p.lineup || p.riding || p.prop !== NO_PROP || p.status === "captured" || p.status === "carried" || p.status === "escaped" || Math.abs(m.y) > 3) continue;
+      people.push({ x: m.x, z: m.z, speed: Math.hypot(m.vx, m.vz) });
+    }
+    for (const h of this.horses) h.update(tick, people, () => this.groundObstacles(null, h));
+    for (const [id, p] of this.players) if (p.riding) this.holdRider(id, p, tick);
+    this.flushHorses();
+  }
+
+  /** In normal form, up and about, hands free. */
+  private mayRide(id: string, p: PlayerRecord): boolean {
+    if (!p.connected || !p.alive || p.prop !== NO_PROP || p.lineup || p.role === "spectator") return false;
+    if (this.match.inRound && p.role === "survivor" && p.status !== "active") return false;
+    return p.role !== "hunter" || this.roundSys.carriedBy(id) === null;
+  }
+
+  /** E beside a horse, in human form: up onto its back (holdRider keeps them there). True if the press was used. */
+  private tryHorse(id: string, p: PlayerRecord, tick: number): boolean {
+    const body = this.bodies.get(id);
+    if (!body || p.riding || !this.mayRide(id, p)) return false;
+    const m = body.state;
+    if (!m.grounded || m.stun > 0 || m.skillTicks > 0 || Math.abs(m.y + body.form.centerToBase) > 0.5) return false;
+    const far = (h: HorseSystem) => Math.hypot(h.x - m.x, h.z - m.z);
+    const horse = this.horses.filter((h) => h.approachable && far(h) <= BALANCE.horse.mountRange).sort((a, b) => far(a) - far(b))[0];
+    if (!horse) return false;
+    this.roundSys.consume(id);
+    horse.mount(tick);
+    p.riding = this.horses.indexOf(horse) + 1;
+    return true;
+  }
+
+  /** Keeps a rider on the horse's back, until it throws them over its tail. */
+  private holdRider(id: string, p: PlayerRecord, tick: number): void {
+    const B = BALANCE.horse, body = this.bodies.get(id), horse = this.horses[p.riding - 1];
+    if (!body || !horse) { p.riding = 0; return; }
+    const m = body.state, seat = horsePoint(horse, HORSES.seat);
+    if (!this.mayRide(id, p)) {
+      // Struck down in the saddle: they drop where they are. Gone from the game: they are left standing there.
+      p.riding = 0;
+      if (!p.connected) { this.bodies.placeAt(id, [seat.x, 0, seat.z], m.heading); this.writeMove(p, m); }
+      return;
+    }
+    this.bodies.placeAt(id, [seat.x, HORSES.saddle, seat.z], horse.heading);
+    if (horse.flings(tick)) {
+      p.riding = 0;
+      this.bodies.placeAt(id, [seat.x, HORSES.saddle + 0.3, seat.z], horse.heading); // it is up on its hind legs
+      m.vx = Math.fround(Math.sin(horse.heading) * B.throwHorizontal);
+      m.vz = Math.fround(Math.cos(horse.heading) * B.throwHorizontal);
+      m.vy = B.throwVertical;
+      m.stun = B.throwStunTicks;
+      for (const rid of this.runtime.keys()) if (rid === id || !this.match.inRound || this.visibility.seesBody(rid, id)) this.sendTo([rid], { kind: "horse_threw", who: id });
+    }
+    this.writeMove(p, m);
+  }
+
+  /** What people bump into: two circles along each horse. */
+  private horseBodies(): PushBody[] {
+    const { radius, reach, height } = HORSES.body;
+    return this.horses.flatMap((h) => [reach, -reach].map((f) => ({ ...horsePoint(h, f), bottom: h.y, top: h.y + height, radius })));
+  }
+
+  private flushHorses(): void {
+    this.horses.forEach((h, i) => {
+      const s = this.state.horses.get(HORSE_KEYS[i]!)!;
+      set(s, "x", Math.fround(h.x)); set(s, "y", h.y); set(s, "z", Math.fround(h.z)); set(s, "heading", Math.fround(h.heading));
+      set(s, "mode", h.mode); set(s, "neighs", h.neighs);
+    });
   }
 
   /** A bite: a little health, never below BALANCE.dog.minHealth. It wears a disguise like any hit, but doesn't stop what they are doing. */
@@ -1417,12 +1513,18 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     const ids = this.pushIds;
     ids.length = 0;
     for (const [id, p] of this.players) {
-      if (!p.connected || !p.alive || p.lineup || p.driving) continue;
+      if (!p.connected || !p.alive || p.lineup || p.driving || p.riding) continue;
       if (p.status === "downed" || p.status === "carried" || p.status === "captured" || p.status === "escaped" || p.status === "eliminated") continue;
       ids.push(id);
     }
     for (const id of this.abilities.decoys.keys()) ids.push(id);
-    for (const id of this.bodies.separate(ids)) {
+    // The horses are solid to people, and to a disguised player only while that one moves: a copy shoved
+    // aside by a horse, where an original would stand, would give them away.
+    const pushed = (id: string) => {
+      const b = this.bodies.get(id);
+      return !!b && (!b.form.type || Math.hypot(b.state.vx, b.state.vz) >= BALANCE.horse.pushPropSpeed);
+    };
+    for (const id of this.bodies.separate(ids, this.horseBodies(), pushed)) {
       const p = this.players.get(id);
       const body = this.bodies.get(id);
       if (p && body) this.writeMove(p, body.state);

@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { DOG, DogMode, type NetDog } from "@niddynight/shared";
 import { bakeSkinned } from "../player/bakeSkinned.js";
+import { AnimalTrack, type AnimalSnapshot } from "./AnimalTrack.js";
 
 export type DogSound = "bark" | "growl" | "bite" | "sniff" | "whine" | "pant" | "pee";
 
@@ -31,8 +32,6 @@ const HIP = 0.46;
 const BONE = 0.23;
 const SPINE = 0.56;
 
-interface Snapshot { t: number; x: number; y: number; z: number; heading: number; mode: number }
-const MAX_SNAPSHOTS = 30;
 const BITE_SECONDS = 0.42;
 const BARK_SECONDS = 0.26;
 
@@ -81,7 +80,8 @@ export class DogView {
   private readonly skin: THREE.SkinnedMesh;
   private readonly material = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
 
-  private snapshots: Snapshot[] = [];
+  private readonly track = new AnimalTrack();
+  private readonly at: AnimalSnapshot = { t: 0, x: 0, y: 0, z: 0, heading: 0, mode: 0 };
   private mode: number = DogMode.Lie;
   private readonly pose: Pose = { ...STAND, front: [0, 0], hind: [0, 0] };
   private time = 0;
@@ -148,14 +148,13 @@ export class DogView {
 
   /** The server isn't telling us where it is (far from the hunter, behind walls). */
   setAbsent(): void {
-    this.snapshots.length = 0;
+    this.track.clear();
     this.barks = this.bites = -1;
     this.root.visible = false;
   }
 
   push(t: number, d: NetDog): void {
-    this.snapshots.push({ t, x: d.x, y: d.y, z: d.z, heading: d.heading, mode: d.mode });
-    if (this.snapshots.length > MAX_SNAPSHOTS) this.snapshots.shift();
+    this.track.push(t, d);
     // Counters, not events: the first value after it comes into view isn't a bark.
     if (this.barks >= 0 && d.barks !== this.barks) { this.barkT = 0; this.sound("bark"); }
     if (this.bites >= 0 && d.bites !== this.bites) { this.biteT = 0; this.sound("bite"); }
@@ -165,21 +164,16 @@ export class DogView {
 
   /** Places and poses it as it was at `renderTime` (server ms). */
   update(renderTime: number, dt: number): void {
-    const s = this.snapshots;
-    if (s.length === 0) return;
-    while (s.length > 2 && s[1]!.t <= renderTime) s.shift();
-    const a = s[0]!, b = s[1] ?? a;
-    const k = b.t > a.t ? Math.max(0, Math.min(1, (renderTime - a.t) / (b.t - a.t))) : 1;
-    const x = a.x + (b.x - a.x) * k, z = a.z + (b.z - a.z) * k;
-    const dh = Math.atan2(Math.sin(b.heading - a.heading), Math.cos(b.heading - a.heading));
+    const a = this.at;
+    if (!this.track.sample(renderTime, a)) return;
+    const { x, z, mode } = a;
     const p = this.root.position;
     const moved = this.root.visible ? Math.hypot(x - p.x, z - p.z) : 0;
     this.root.visible = true;
     // Back at its kennel for a new round: that isn't a step.
     const stepped = moved < 1 ? moved : 0;
-    p.set(x, a.y + (b.y - a.y) * k, z);
-    this.root.rotation.y = a.heading + dh * k;
-    const mode = k < 1 ? a.mode : b.mode;
+    p.set(x, a.y, z);
+    this.root.rotation.y = a.heading;
     if (mode !== this.mode) {
       // It gave up: a whine.
       if (this.mode !== DogMode.Walk && mode === DogMode.Return) this.sound("whine");

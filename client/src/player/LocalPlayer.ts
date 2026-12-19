@@ -84,6 +84,8 @@ export class LocalPlayer {
   private pending: PendingInput[] = [];
   /** The server's body flag: down (crawling) or carried. */
   private downed = false;
+  /** On a horse (its index + 1, else 0): the server holds our body; inputs are still numbered and sent. */
+  riding = 0;
   private nextSeq = 1;
   private lastAck = 0;
   /** Render-only correction offset (metres). */
@@ -156,6 +158,7 @@ export class LocalPlayer {
     this.pending.push(entry);
     if (this.pending.length > MAX_PENDING) this.pending.shift();
     copyMoveState(this.state, this.prev);
+    if (this.riding) return seq;
     stepMovement(this.phys, this.collider, this.state, input, FIXED_DT, moveParams(this._form, this.downed));
     // Our share of the push from anyone we now overlap (the server pushes both of us).
     if (this.pushable && this.obstacleCount > 0) {
@@ -200,6 +203,8 @@ export class LocalPlayer {
     this.spawnSeq = server.spawnSeq;
     // Down (or carried): a downed survivor crawls, so prediction steps with the same parameters as the server.
     this.downed = server.downed ?? false;
+    const held = server.riding ?? 0, seated = held > 0 || this.riding > 0;
+    this.riding = held;
 
     const beforeX = this.state.x, beforeY = this.state.y, beforeZ = this.state.z;
 
@@ -225,7 +230,7 @@ export class LocalPlayer {
     this.state.poseTicks = server.poseTicks ?? 0;
     this.state.rollHeld = server.rollHeld ?? false;
     this.state.steer = server.steer ?? 0;
-    for (const p of this.pending) {
+    if (!held) for (const p of this.pending) {
       stepMovement(this.phys, this.collider, this.state, p.input, FIXED_DT, moveParams(this._form, this.downed));
       if (p.pushX !== 0 || p.pushZ !== 0) applyPush(this.phys, this.collider, this.state, p.pushX, p.pushZ);
     }
@@ -237,6 +242,13 @@ export class LocalPlayer {
       this.offset.x = this.offset.y = this.offset.z = 0;
       this.lastCorrection = 0;
       return true;
+    }
+
+    if (seated) {
+      // Put on the horse, held there or thrown off: not mispredictions either (RiderView draws the way between).
+      copyMoveState(this.state, this.prev);
+      this.offset.x = this.offset.y = this.offset.z = 0;
+      return false;
     }
 
     const dx = beforeX - this.state.x, dy = beforeY - this.state.y, dz = beforeZ - this.state.z;

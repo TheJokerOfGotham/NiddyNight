@@ -22,11 +22,11 @@ import { bakeSkinned } from "./bakeSkinned.js";
  *  - an upright part (chest, head) leans FORWARD with a negative angle.
  *
  * States: idle (breathing), walk, sprint (bigger stride, forward lean, wobble), air,
- * swing (club), slam (two-handed overhead strike), scan (arm raised, head turns), flinch
+ * swing (club), slam (two-handed overhead strike), thrown (off a horse), scan (arm raised, head turns), flinch
  * (hit reaction), slumped (sitting caged), seated (bench), downed (collapse). The feet
  * are at the rig's origin.
  */
-export type RigAction = "swing" | "slam" | "scan" | "flinch";
+export type RigAction = "swing" | "slam" | "scan" | "flinch" | "thrown";
 
 const box = (w: number, h: number, d: number, x = 0, y = 0, z = 0) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
 const lambert = (color: number) => new THREE.MeshLambertMaterial({ color, flatShading: true });
@@ -234,6 +234,10 @@ export class CharacterRig {
   private sit = 0;
   /** Seated at a steering wheel (the tractor): when sitting, the hands reach forward to it. */
   drive = false;
+  /** On a horse's back: sits astride and clings to the mane; `mountPitch` is how far the horse tips (rad, nose up positive). */
+  riding = false;
+  mountPitch = 0;
+  private ride = 0;
   /** Caged blend 0..1 (sitting on the floor against the bars). */
   private slump = 0;
   /** Collapse progress 0..1 (downed): drops to the knees, then falls forward onto the ground. */
@@ -242,9 +246,22 @@ export class CharacterRig {
   private crawl = 0;
   private crawlPhase = 0;
 
+  /** For a body seen through its own eyes. */
+  hideHead(): void {
+    this.head.scale.setScalar(1e-3);
+    this.ownEyes = true;
+  }
+  private ownEyes = false;
+
+  /** Where the eyes are (world). */
+  eye(out: THREE.Vector3): void {
+    this.head.updateWorldMatrix(true, false);
+    out.set(0, 0.14, -0.1).multiplyScalar(this.ownEyes ? 1e3 : 1).applyMatrix4(this.head.matrixWorld);
+  }
+
   /** One-shot actions (attack swing, slam, scan, a hit). */
   play(kind: RigAction): void {
-    const dur = { swing: 0.34, slam: 1.4, scan: 1.0, flinch: 0.35 }[kind];
+    const dur = { swing: 0.34, slam: 1.4, scan: 1.0, flinch: 0.35, thrown: 1.5 }[kind];
     this.action = { kind, t: 0, dur };
   }
 
@@ -313,6 +330,28 @@ export class CharacterRig {
         elbowL = mix(elbowL, 0.35, k); elbowR = mix(elbowR, 0.35, k);
         chestX = mix(chestX, -0.18, k);
       }
+      bob *= 1 - k;
+    }
+
+    // Astride a horse: thighs round its barrel, hands in the mane; on the way up one leg swings
+    // over. As it bucks the chest whips against it, the legs fly and one hand keeps losing its grip.
+    this.ride = Math.min(1, Math.max(0, this.ride + (this.riding ? dt / 0.45 : -dt / 0.2)));
+    let splayL = 0, splayR = 0, reach = 0;
+    if (this.ride > 0) {
+      const k = smooth(this.ride), p = this.mountPitch, t = this.time;
+      const wild = Math.min(1, Math.abs(p) * 3);
+      const loose = Math.max(0, Math.sin(t * 5.1)) ** 2 * wild, kick = Math.sin(t * 10.2) * wild;
+      const flyL = Math.max(0, kick), flyR = Math.max(0, -kick);
+      hipsY = mix(hipsY, 0.05 * wild * Math.max(0, Math.sin(t * 10.2)), k);
+      legL = mix(legL, 1.1 + 0.65 * flyL, k); legR = mix(legR, 1.1 + 0.65 * flyR, k);
+      kneeL = mix(kneeL, -1.0 + 0.85 * flyL, k); kneeR = mix(kneeR, -1.0 + 0.85 * flyR, k);
+      splayL = -0.62 * k - 0.3 * flyL; splayR = 0.62 * k + 0.3 * flyR + 3.4 * k * (1 - k);
+      armL = mix(armL, 1.2 + p * 0.3, k); elbowL = mix(elbowL, 0.45, k);
+      armR = mix(armR, 1.2 + p * 0.3 + 1.1 * loose, k); elbowR = mix(elbowR, 0.45 + 0.3 * loose, k);
+      reach = 0.22 * k;
+      chestX = mix(chestX, -0.22 - p * 0.55, k);
+      chestY = mix(chestY, Math.sin(t * 5.1 + 1) * 0.18 * wild, k);
+      headX = mix(headX, 0.2 + p * 0.25, k);
       bob *= 1 - k;
     }
 
@@ -401,6 +440,20 @@ export class CharacterRig {
         headX = 0.3 * f;
         armL += 0.6 * f; armR += 0.6 * f;
         elbowL += 0.8 * f; elbowR += 0.8 * f;
+      } else if (a.kind === "thrown") {
+        // Off a horse: over backwards with everything flailing, flat on the back, then up again.
+        const down = smooth(Math.min(1, k / 0.28)), up = smooth(Math.max(0, (k - 0.62) / 0.38)), f = down * (1 - up);
+        const flail = Math.sin(a.t * 22) * (1 - smooth(Math.min(1, k / 0.45)));
+        tipX = 1.45 * f;
+        hipsY = -0.72 * f;
+        bob *= 1 - f;
+        // The legs go up and over first, then drop.
+        const high = 0.95 * (1 - smooth(Math.min(1, Math.max(0, k - 0.42) / 0.3)));
+        legL = mix(legL, 0.5 + high + 0.5 * flail, f); legR = mix(legR, 0.25 + high - 0.5 * flail, f);
+        kneeL = mix(kneeL, -0.7, f); kneeR = mix(kneeR, -0.35, f);
+        armL = mix(armL, 1.5 + flail, f); armR = mix(armR, 1.3 - flail, f);
+        elbowL = mix(elbowL, 0.4, f); elbowR = mix(elbowR, 0.5, f);
+        headX = mix(headX, -0.25, f);
       }
       if (k >= 1) this.action = null;
     }
@@ -416,12 +469,12 @@ export class CharacterRig {
     this.hips.rotation.set(tipX, 0, hipsRoll);
     this.chest.rotation.set(chestX + breathe * 0.5, chestY + twist, chestRoll);
     this.head.rotation.set(headX, headY - twist * 0.6, -chestRoll * 0.5 + Math.sin(this.phase * 2) * 0.03 * run);
-    this.legL.rotation.x = legL;
-    this.legR.rotation.x = legR;
+    this.legL.rotation.set(legL, 0, splayL);
+    this.legR.rotation.set(legR, 0, splayR);
     this.kneeL.rotation.x = kneeL;
     this.kneeR.rotation.x = kneeR;
-    this.armL.rotation.set(armL, 0, -0.06 * (1 - this.stride));
-    this.armR.rotation.set(armR, 0, 0.06 * (1 - this.stride));
+    this.armL.rotation.set(armL, 0, reach - 0.06 * (1 - this.stride));
+    this.armR.rotation.set(armR, 0, 0.06 * (1 - this.stride) - reach);
     this.elbowL.rotation.x = elbowL;
     this.elbowR.rotation.x = elbowR;
   }

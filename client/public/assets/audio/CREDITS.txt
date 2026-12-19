@@ -62,6 +62,10 @@ gate_1.mp3
   "iron_hinge_creak.wav" by smidoid is licensed under CC BY 3.0. To view a copy of this license, visit https://creativecommons.org/licenses/by/3.0/.
   https://freesound.org/people/smidoid/sounds/147670
 
+horse_graze_1.mp3, horse_graze_2.mp3
+  "horse snort breathe eat recording" by Garuda1982 is licensed under CC BY 4.0. To view a copy of this license, visit https://creativecommons.org/licenses/by/4.0/.
+  https://freesound.org/people/Garuda1982/sounds/531429
+
 hit_ceramic_1.mp3
   "plant pot.Wav" by NeilSeggar is licensed under CC BY 3.0. To view a copy of this license, visit https://creativecommons.org/licenses/by/3.0/.
   https://freesound.org/people/NeilSeggar/sounds/322007
@@ -188,6 +192,22 @@ dog_sniff_1.mp3, dog_sniff_2.mp3
 dog_whine_1.mp3, dog_whine_2.mp3
   "Dog Whine 5.wav" by esperri is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
   https://freesound.org/people/esperri/sounds/118970
+
+horse_hoof_1.mp3, horse_hoof_2.mp3, horse_hoof_3.mp3, horse_hoof_4.mp3
+  "horse gallop 2.wav" by SAMAMM101 is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+  https://freesound.org/people/SAMAMM101/sounds/328819
+
+horse_neigh_1.mp3
+  "G38-15-Perfect Horse Whinny.wav" by craigsmith is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+  https://freesound.org/people/craigsmith/sounds/437110
+
+horse_neigh_2.mp3, horse_neigh_3.mp3
+  "G38-12-Horse Whinnies.wav" by craigsmith is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+  https://freesound.org/people/craigsmith/sounds/437105
+
+horse_snort_1.mp3, horse_snort_2.mp3, horse_snort_3.mp3
+  "G38-16-Four Horse Snorts.wav" by craigsmith is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+  https://freesound.org/people/craigsmith/sounds/437111
 
 creak_1.mp3, creak_2.mp3, creak_3.mp3
   "wood creaks" by seth-m is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.

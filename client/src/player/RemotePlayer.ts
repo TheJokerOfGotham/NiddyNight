@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import { NO_PROP, PLAYER_COLORS, PLAYER_SHAPE, type Role } from "@niddynight/shared";
 import type { SeenPlayer } from "../networking/views.js";
+import type { HorseView } from "../world/HorseView.js";
+import { climb, seatRider } from "./riding.js";
 import { CharacterRig } from "./CharacterRig.js";
 
 interface Snapshot {
@@ -17,7 +19,7 @@ interface Snapshot {
   tiltX: number;
   tiltZ: number;
   /** Movement skill in progress (slam wind-up/recovery or burst), ticks left. */
-  skillTicks: number;
+  riding: number; skillTicks: number;
 }
 
 const TICK_MS = 1000 / 60;
@@ -152,7 +154,7 @@ export class RemotePlayer {
     }
     const last = this.snapshots[this.snapshots.length - 1];
     if (last && t <= last.t) return; // out-of-order or duplicate
-    this.snapshots.push({ t, x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch, sprinting: p.sprinting, prop: p.prop, heading: p.heading, tiltX: p.tiltX, tiltZ: p.tiltZ, skillTicks: p.skillTicks ?? 0 });
+    this.snapshots.push({ t, x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch, sprinting: p.sprinting, prop: p.prop, heading: p.heading, tiltX: p.tiltX, tiltZ: p.tiltZ, skillTicks: p.skillTicks ?? 0, riding: p.riding ?? 0 });
     if (this.snapshots.length > MAX_SNAPSHOTS) this.snapshots.shift();
     if (p.name !== this.labelText) this.setName(p.name);
   }
@@ -240,6 +242,13 @@ export class RemotePlayer {
     this.rig.play("swing");
   }
 
+  /** The horse they are drawn on (its index + 1, else 0), as of the drawn moment; `horse` is its view, set by the session. */
+  renderRiding = 0;
+  horse: HorseView | null = null;
+  private onHorse = 0;
+  /** They fall the way they sat, wherever they look. */
+  private thrownYaw = 0;
+
   /** Current one-shot animation (tests). */
   get animation(): string | null {
     return this.rig.busy;
@@ -313,13 +322,25 @@ export class RemotePlayer {
     this.renderTiltX = tiltX;
     this.renderTiltZ = tiltZ;
     this.renderSkillTicks = skillTicks;
+    // On a horse since the last snapshot at or before the drawn moment.
+    let riding = first.riding;
+    for (const q of s) if (q.t <= renderTime) riding = q.riding;
+    if (this.renderRiding && !riding && !this.bodyDowned) this.rig.play("thrown");
+    this.renderRiding = riding;
+    this.onHorse = climb(this.onHorse, riding > 0, dt);
     if (prop !== this.renderProp) {
       this.renderProp = prop;
     }
     this.applyVisibility();
 
     this.root.position.set(x, y, z);
-    this.root.rotation.y = yaw;
+    this.root.rotation.set(0, this.rig.busy === "thrown" ? this.thrownYaw : yaw, 0);
+    if (this.horse && this.onHorse > 0) {
+      seatRider(this.root, this.horse, this.onHorse, this.root.position, this.root.rotation.y, this.survivorRig.root.position.y);
+      this.thrownYaw = this.horse.root.rotation.y;
+    }
+    this.rig.riding = riding > 0;
+    this.rig.mountPitch = this.horse?.pitch ?? 0;
     // Animation inputs from the interpolated motion (smoothed), the synced skill and scan state, and status.
     if (dt > 0) {
       const sp = Math.hypot(x - this.lastPos.x, z - this.lastPos.z) / dt;
@@ -334,7 +355,7 @@ export class RemotePlayer {
     }
     this.prevSkill = skillTicks;
     if (this.root.visible) {
-      this.rig.update(dt, sprinting ? Math.max(this.speed, 6) : this.speed, Math.abs(this.vy) > 1.2, this.status === "captured", this.seated && this.speed < 0.3, this.bodyDowned || this.status === "downed" || this.status === "carried");
+      this.rig.update(dt, riding ? 0 : sprinting ? Math.max(this.speed, 6) : this.speed, !riding && Math.abs(this.vy) > 1.2, this.status === "captured", this.seated && this.speed < 0.3, this.bodyDowned || this.status === "downed" || this.status === "carried");
       this.rig.look(pitch);
     }
   }

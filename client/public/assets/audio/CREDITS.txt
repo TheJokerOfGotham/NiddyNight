@@ -50,6 +50,10 @@ dog_1.mp3
   "Distant Dog Barks" by andersmmg is licensed under CC BY 4.0. To view a copy of this license, visit https://creativecommons.org/licenses/by/4.0/.
   https://freesound.org/people/andersmmg/sounds/518976
 
+dog_bite_1.mp3, dog_bite_2.mp3
+  "Dogs growling.wav" by juskiddink is licensed under CC BY 4.0. To view a copy of this license, visit https://creativecommons.org/licenses/by/4.0/.
+  https://freesound.org/people/juskiddink/sounds/121565
+
 door_open_1.mp3
   "Wooden Door Open 1.aif" by MWLANDI is licensed under CC BY 3.0. To view a copy of this license, visit https://creativecommons.org/licenses/by/3.0/.
   https://freesound.org/people/MWLANDI/sounds/85891
@@ -160,6 +164,30 @@ clock_1.mp3, clock_2.mp3
 cow_1.mp3
   "Cow - Moo 5 - 96kHz.wav" by JarredGibb is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
   https://freesound.org/people/JarredGibb/sounds/233134
+
+dog_bark_1.mp3, dog_bark_2.mp3, dog_bark_3.mp3, dog_bark_4.mp3
+  "A dog barking (close recording)" by felix.blume is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+  https://freesound.org/people/felix.blume/sounds/199261
+
+dog_growl_1.mp3, dog_growl_2.mp3, dog_growl_3.mp3
+  "Dog Growling" by DaniloSFX is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+  https://freesound.org/people/DaniloSFX/sounds/672736
+
+dog_pant_1.mp3
+  "Dog Panting" by Flonne is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+  https://freesound.org/people/Flonne/sounds/248168
+
+dog_pee_1.mp3
+  "Water Trickling Ambience-old1.wav" by Bird_man is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+  https://freesound.org/people/Bird_man/sounds/316778
+
+dog_sniff_1.mp3, dog_sniff_2.mp3
+  "Dog Sniffing.wav" by esperri is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+  https://freesound.org/people/esperri/sounds/118965
+
+dog_whine_1.mp3, dog_whine_2.mp3
+  "Dog Whine 5.wav" by esperri is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+  https://freesound.org/people/esperri/sounds/118970
 
 creak_1.mp3, creak_2.mp3, creak_3.mp3
   "wood creaks" by seth-m is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.

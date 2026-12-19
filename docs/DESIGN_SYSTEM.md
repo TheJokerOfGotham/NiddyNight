@@ -254,6 +254,7 @@ These already exist. Do not build a new toast or alert component.
 | Need | Use | Behaviour |
 |---|---|---|
 | Short feedback to the player's own action ("why that didn't work") | `Hud.flashNotice(text)` | Near the crosshair, 1.8 s |
+| A dog bite: red edge and tooth marks toward the dog | `Hud.flashBite(angle)` | Full screen, under the HUD, fades in 0.7 s |
 | Something that happened in the round | `Hud.feed(text)` | Top right, fades after 6 s, max 5 lines |
 | What the player can do right here, right now | `Hud.setPrompt(text)` | Persistent, bottom centre |
 | Match phase / lobby status | `Hud.setMatch(role, banner)` | Top centre under the role badge |

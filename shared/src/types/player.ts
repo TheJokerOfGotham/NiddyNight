@@ -254,6 +254,19 @@ export interface NetMap<T> {
   readonly size: number;
 }
 
+/** The farm dog (one entry, key DOG.key): feet position, heading (0 faces -z), what it is doing. */
+export interface NetDog {
+  x: number;
+  y: number;
+  z: number;
+  heading: number;
+  /** DogMode. */
+  mode: number;
+  /** Counters (wrapping): each change is one bark / one bite. */
+  barks: number;
+  bites: number;
+}
+
 export interface NetRoomState {
   /** Server simulation tick; used by clients as the interpolation timeline. */
   tick: number;
@@ -322,6 +335,8 @@ export interface NetRoomState {
   bodies?: NetMap<NetBody>;
   teams?: NetMap<NetTeam>;
   entities?: NetMap<NetEntity>;
+  /** The farm dog, while this client may know where it is (the hunter: in earshot or in sight). */
+  dogs?: NetMap<NetDog>;
   doors: { at(i: number): NetDoor | undefined; forEach(cb: (d: NetDoor, i: number) => void): void; readonly length: number };
   lights: { at(i: number): NetLightGroup | undefined; forEach(cb: (l: NetLightGroup, i: number) => void): void; readonly length: number };
   devices: { at(i: number): NetDevice | undefined; forEach(cb: (d: NetDevice, i: number) => void): void; readonly length: number };

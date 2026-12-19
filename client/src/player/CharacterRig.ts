@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { bakeSkinned } from "./bakeSkinned.js";
 
 /**
  * Procedural low-poly characters with code-driven animation (Milestone 7).
@@ -225,47 +226,8 @@ export class CharacterRig {
    * ember eyes, the survivor's goggle lenses) stay as separate small meshes.
    */
   private skin(): void {
-    this.root.updateMatrixWorld(true);
-    const parts: THREE.Mesh[] = [];
-    this.root.traverse((o) => {
-      const m = o as THREE.Mesh;
-      if (m.isMesh && (m.material as THREE.Material).type === "MeshLambertMaterial") parts.push(m);
-    });
-    const bones: THREE.Object3D[] = [];
-    const positions: number[] = [], normals: number[] = [], colors: number[] = [], skinIndex: number[] = [], skinWeight: number[] = [];
-    const colour = new THREE.Color();
-    for (const part of parts) {
-      const pivotObj = part.parent!;
-      let bi = bones.indexOf(pivotObj);
-      if (bi < 0) bi = bones.push(pivotObj) - 1;
-      const g = part.geometry.index ? part.geometry.toNonIndexed() : part.geometry.clone();
-      g.applyMatrix4(part.matrixWorld);
-      colour.copy((part.material as THREE.MeshLambertMaterial).color);
-      const pos = g.getAttribute("position"), nor = g.getAttribute("normal");
-      for (let i = 0; i < pos.count; i++) {
-        positions.push(pos.getX(i), pos.getY(i), pos.getZ(i));
-        normals.push(nor.getX(i), nor.getY(i), nor.getZ(i));
-        colors.push(colour.r, colour.g, colour.b);
-        skinIndex.push(bi, 0, 0, 0);
-        skinWeight.push(1, 0, 0, 0);
-      }
-      g.dispose();
-      part.geometry.dispose();
-      part.removeFromParent();
-    }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-    geo.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
-    geo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
-    geo.setAttribute("skinIndex", new THREE.Uint16BufferAttribute(skinIndex, 4));
-    geo.setAttribute("skinWeight", new THREE.Float32BufferAttribute(skinWeight, 4));
-    const skinned = new THREE.SkinnedMesh(geo, this.material);
-    // Pivot groups act as bones (Skeleton only reads their world matrices).
-    const inverses = bones.map((b) => b.matrixWorld.clone().invert());
-    skinned.bind(new THREE.Skeleton(bones as THREE.Bone[], inverses), new THREE.Matrix4());
     // Generous fixed bounds: covers every pose (arms overhead, club swing, slumped, lying).
-    skinned.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.9, 0), 2);
-    this.root.add(skinned);
+    bakeSkinned(this.root, this.material, new THREE.Sphere(new THREE.Vector3(0, 0.9, 0), 2));
   }
 
   /** Seated blend 0..1 (bench). */

@@ -114,6 +114,7 @@ export class Hud {
   private lastPropHealth = -1;
   private readonly cooldown = el("cooldown");
   private readonly vignette = el("vignette");
+  private readonly bite = el("bite");
   private readonly roundInfo = el("round-info");
   private readonly roundTimer = el("round-timer");
   private readonly roundStatus = el("round-status");
@@ -947,6 +948,20 @@ export class Hud {
     this.vignette.classList.add("flash");
     window.setTimeout(() => this.vignette.classList.remove("flash"), 120);
   }
+
+  /**
+   * The dog bit us: a red edge, heaviest on the side it came from (`angle`: 0 ahead, positive
+   * to the right), and tooth marks there, fading.
+   */
+  flashBite(angle: number): void {
+    const side = Math.sin(angle), behind = (1 - Math.cos(angle)) / 2;
+    const at = { "--bx": 50 + 50 * side, "--by": 10 + 85 * behind, "--mx": 50 + 28 * side, "--my": 44 + 14 * behind };
+    for (const [name, v] of Object.entries(at)) this.bite.style.setProperty(name, `${Math.round(v)}%`);
+    this.bite.classList.add("on");
+    window.clearTimeout(this.biteTimer);
+    this.biteTimer = window.setTimeout(() => this.bite.classList.remove("on"), 260);
+  }
+  private biteTimer = 0;
 
   /** Persistent one-line hint at the bottom of the screen ("" hides it); key tokens become glyphs. */
   setPrompt(text: string): void {

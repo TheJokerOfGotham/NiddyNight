@@ -4,6 +4,9 @@ import type RAPIER from "@dimforge/rapier3d-compat";
 import { randomBytes } from "node:crypto";
 import {
   BALANCE,
+  DOG,
+  doorLeafBox,
+  propType,
   PLAYER_CENTER_HEIGHT,
   propLayoutSteps,
   type LayoutResult,
@@ -64,9 +67,10 @@ import { iceServersFor, loadVoiceIceEnv } from "../voiceIce.js";
 import { CombatSystem, applyKnockback } from "../systems/CombatSystem.js";
 import { TractorSystem, type RideEnd } from "../systems/TractorSystem.js";
 import { TruckSystem } from "../systems/TruckSystem.js";
+import { DogSystem, type DogObstacle, type DogTarget } from "../systems/DogSystem.js";
 import { MatchSystem, type MatchPlayer } from "../systems/MatchSystem.js";
 import { PlayerBodies } from "../physics/PlayerBodies.js";
-import { BodyState, DeviceState, DoorState, EntityState, LightState, NiddyRoomState, ObjectiveState, PlayerState, PrisonState, PropState, TeamState } from "../schemas/RoomState.js";
+import { BodyState, DeviceState, DogState, DoorState, EntityState, LightState, NiddyRoomState, ObjectiveState, PlayerState, PrisonState, PropState, TeamState } from "../schemas/RoomState.js";
 import { PlayerRecord } from "./PlayerRecord.js";
 import { VisibilitySystem, type EntitySource } from "../systems/VisibilitySystem.js";
 import { InputQueue } from "../systems/InputQueue.js";
@@ -144,6 +148,7 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
   private headJump!: HeadJumpSystem;
   private tractor!: TractorSystem;
   private truck!: TruckSystem;
+  private readonly dog = new DogSystem();
   private abilities!: AbilitySystem;
   private interactions!: InteractionSystem;
   private nextThunderTick = 0;
@@ -197,6 +202,8 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     this.headJump = new HeadJumpSystem(this.bodies);
     this.tractor = new TractorSystem(this.bodies);
     this.truck = new TruckSystem(this.bodies);
+    this.state.dogs.set(DOG.key, new DogState());
+    this.flushDog();
     for (let i = 0; i < this.bodies.map.round.objectives.length; i++) this.state.objectives.push(new ObjectiveState());
     this.abilities = new AbilitySystem(this.bodies, this.bodies.map);
     this.visibility = new VisibilitySystem(this.bodies);
@@ -541,6 +548,7 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
       if (ended) this.endRide(v, ended.at, ended.id, ended.reason);
     }
     this.flushVehicles();
+    this.updateDog(tick);
     this.flushRound();
     this.updateMatch();
     this.updateVoice();
@@ -881,6 +889,7 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
         this.roundSys.reset();
         this.headJump.reset();
         this.resetVehicles(tick);
+        this.dog.reset(tick);
         this.resetChaos();
         this.nextThunderTick = tick + this.thunderGap();
         this.players.forEach((p) => {
@@ -919,6 +928,7 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
         this.roundSys.reset();
         this.headJump.reset();
         this.resetVehicles(tick);
+        this.dog.reset(tick);
         this.resetChaos();
         this.flushRound();
         this.state.winner = "";
@@ -1329,6 +1339,71 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     }
     set(st, "truckDriver", this.truck.driver ?? "");
     set(st, "truckDead", this.truck.dead);
+  }
+
+  /**
+   * The farm dog: survivors in play are its targets, in an active round only (it just wanders
+   * otherwise). Never the hunter. Those it picks or drops are told; nobody else is.
+   */
+  private updateDog(tick: number): void {
+    this.dogTargets.clear();
+    const people: Array<{ x: number; z: number }> = [];
+    for (const [id, p] of this.players) {
+      const body = this.bodies.get(id);
+      if (!body || !p.connected || !p.alive || p.lineup || p.driving) continue;
+      const m = body.state, feet = m.y + body.form.centerToBase;
+      const disguised = p.prop !== NO_PROP;
+      if (!disguised && p.status !== "captured" && p.status !== "carried" && p.status !== "escaped" && Math.abs(feet) < 1) people.push(m);
+      if (!this.match.active || p.role !== "survivor" || p.status !== "active" || p.protectedUntil > tick) continue;
+      this.dogTargets.set(id, { x: m.x, y: feet, z: m.z, radius: body.form.shape.radius, speed: Math.hypot(m.vx, m.vz), disguised, health: p.health });
+    }
+    const ev = this.dog.update(tick, this.dogTargets, people, (except) => this.dogObstacles(except));
+    if (ev?.kind === "bite") this.dogBite(ev.id, tick);
+    else if (ev) this.sendTo([ev.id], { kind: ev.kind === "chase" ? "dog_chase" : "dog_lost" });
+    this.flushDog();
+  }
+  private readonly dogTargets = new Map<string, DogTarget>();
+
+  /** What the dog walks round. Copies and decoys count exactly like originals, so its path gives nobody away. */
+  private *dogObstacles(except: string | null): Iterable<DogObstacle> {
+    const low = (y: number) => y > -0.6 && y < 1;
+    const props = this.bodies.map.props;
+    for (let i = 0; i < props.length; i++) {
+      const p = this.state.props[i]!;
+      const r = propType(props[i]!.type).collision.radius;
+      if (low(p.y)) yield { x: p.x, z: p.z, hx: r, hz: r };
+    }
+    const copies = [...this.players].filter(([id, p]) => p.prop !== NO_PROP && p.alive && id !== except).map(([id]) => id);
+    for (const id of [...copies, ...this.abilities.decoys.keys()]) {
+      const b = this.bodies.get(id);
+      if (!b?.form.type || !low(b.state.y + b.form.centerToBase)) continue;
+      const r = b.form.type.collision.radius;
+      yield { x: b.state.x, z: b.state.z, hx: r, hz: r };
+    }
+    for (let i = 0; i < this.bodies.map.interactives.doors.length; i++) {
+      const { center, half } = doorLeafBox(this.bodies.map.interactives.doors[i]!, this.interactions.doorOpen(i));
+      yield { x: center[0], z: center[2], hx: half[0], hz: half[2] };
+    }
+    for (const v of [this.tractor, this.truck]) yield { x: v.pose.x, z: v.pose.z, hx: 1.5, hz: 1.5 };
+  }
+
+  /** A bite: a little health, never below BALANCE.dog.minHealth. It wears a disguise like any hit, but doesn't stop what they are doing. */
+  private dogBite(id: string, tick: number): void {
+    const p = this.players.get(id);
+    if (!p) return;
+    const damage = Math.min(BALANCE.dog.biteDamage, p.health - BALANCE.dog.minHealth);
+    if (damage <= 0) return;
+    p.health -= damage;
+    const broke = HealthRules.hurt(p, damage, tick, this.propSystem.propOf(id) !== NO_PROP, false);
+    if (broke) this.breakDisguise(id, tick);
+    const hurt: HurtMessage = { damage, health: p.health, fromX: this.dog.x, fromZ: this.dog.z, propHealth: p.propHealth, disguiseBroken: broke, by: "dog" };
+    this.runtime.get(id)?.client.send(ServerMessage.Hurt, hurt);
+  }
+
+  private flushDog(): void {
+    const s = this.state.dogs.get(DOG.key)!, d = this.dog;
+    set(s, "x", Math.fround(d.x)); set(s, "y", d.y); set(s, "z", Math.fround(d.z)); set(s, "heading", Math.fround(d.heading));
+    set(s, "mode", d.mode); set(s, "barks", d.barks); set(s, "bites", d.bites);
   }
 
   /**

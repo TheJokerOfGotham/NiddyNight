@@ -1,8 +1,27 @@
 import { block, box, cylinder, place } from "../builders.js";
 import { C, crate, fenceSegment } from "../furniture.js";
 import type { MapShape } from "../types.js";
+import { DOG } from "../../dog.js";
 import { BOUNDS } from "./layout.js";
 import { escapeFenceGaps } from "./objectives.js";
+
+/** The farm dog's kennel: plank box on a sill, pitched roof, open toward -z, a water bowl beside it. */
+function kennel(x: number, z: number): MapShape[] {
+  const wood = C.plank, dark = C.plankDark;
+  return [
+    block(x - 0.75, 0, z - 0.8, x + 0.75, 0.1, z + 0.8, dark),
+    block(x - 0.75, 0.1, z - 0.75, x - 0.65, 0.95, z + 0.75, wood), block(x + 0.65, 0.1, z - 0.75, x + 0.75, 0.95, z + 0.75, wood),
+    block(x - 0.65, 0.1, z + 0.65, x + 0.65, 0.95, z + 0.75, wood),
+    // Front: a doorway a dog wide, and the gables.
+    block(x - 0.65, 0.1, z - 0.75, x - 0.32, 0.95, z - 0.65, wood), block(x + 0.32, 0.1, z - 0.75, x + 0.65, 0.95, z - 0.65, wood),
+    block(x - 0.32, 0.8, z - 0.75, x + 0.32, 0.95, z - 0.65, wood),
+    ...[-0.7, 0.7].flatMap((dz) => [box(x, 1.05, z + dz, 1.1, 0.2, 0.08, wood), box(x, 1.23, z + dz, 0.6, 0.18, 0.08, wood)]),
+    box(x - 0.45, 1.15, z, 1.12, 0.07, 1.8, C.roof, { rot: [0, 0, 0.55] }), box(x + 0.45, 1.15, z, 1.12, 0.07, 1.8, C.roof, { rot: [0, 0, -0.55] }),
+    box(x, 0.13, z, 1.2, 0.06, 1.2, C.bedding, { collide: false }),
+    cylinder(x + 1.15, 0.06, z - 0.6, 0.17, 0.12, C.metal, { segments: 9, radiusTop: 0.2, collide: false, detail: "metal" }),
+    cylinder(x + 1.15, 0.115, z - 0.6, 0.15, 0.02, 0x2b3a44, { segments: 9, collide: false }),
+  ];
+}
 
 /** Yard props, backyard, and the decorative perimeter fence. */
 export function buildYard(): MapShape[] {
@@ -31,6 +50,8 @@ export function buildYard(): MapShape[] {
   // Paddock fence south of the barn (open to the east, so it is not a sealed pocket).
   out.push(...place(fenceSegment(14), 16, 0, 9.5));
   out.push(...place(fenceSegment(5), 9, 0, 7, Math.PI / 2));
+
+  out.push(...kennel(DOG.kennel.x, DOG.kennel.z));
 
   // Decorative perimeter fence (collision comes from the invisible boundary walls), with gaps for the escape doors.
   const b = BOUNDS;

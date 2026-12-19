@@ -23,6 +23,7 @@ client decodes after every patch, and by role-aware checks in the other network 
 | `bodies` (gated, key = session id) | see the rules below | position, velocity, look, facing, tilt, movement state (skill, stun, stamina, pose, roll, steering), downed, driving, prop id, prop flags, sprinting, input ack, scan tick |
 | `teams` (gated, key = session id) | see the rules below | health, disguise health, exact status, captures, action and progress, protection, ability cooldown, decoys left, carrying, tractor ride used, tractor fuel |
 | `entities` (gated, random keys) | see the rules below | type, position, facing, tilt, prop flags. Copies of disguised survivors and decoys **in one identical format**. Random keys, re-rolled on every transform, never session ids. |
+| `dogs` (gated, one entry) | everyone, except that during a round the hunter (and a spectator watching them) gets it only within 40 m (`BALANCE.dog.earshot`) or with a clear line of sight, kept 1 s | the farm dog's position, heading, mode, bark and bite counters. Never whom it is after |
 
 ### Visibility rules (`server/src/systems/VisibilitySystem.ts`)
 
@@ -62,7 +63,7 @@ Copies and decoys follow exactly the same rule, so their arrival and departure l
 | `test_teleport` | client → server | | only on a `TEST_HOOKS=1` server; otherwise the client is disconnected |
 | `notice` | server → client | the requester | why their request was refused (code, input seq) |
 | `attack` | server → client | the hunter; clients that receive the hunter's body; anyone within 25 m (audible). Everyone outside a round. | `{by, impact}`: identical for a wall, an ordinary prop, a decoy or a survivor |
-| `hurt` | server → client | the struck survivor | damage, new health, the hunter's position (the blow's direction) |
+| `hurt` | server → client | the struck survivor | damage, new health, the position of the hunter, or of the farm dog (`by: "dog"`), for the blow's direction |
 | `scan` | server → client | the hunter | `{count, quadrants}`: no ids, positions or distances |
 | `skill_check` | server → client | the survivor doing the check | machine index and the needle's timing window |
 | `voice_peers` | server → client | each client, its own list | session ids it may have a voice connection with |
@@ -84,6 +85,7 @@ Copies and decoys follow exactly the same rule, so their arrival and departure l
 | `birds`, `cupboard` | with the prop's position. From an original: everyone. From a copy or a decoy during a round: survivors, and clients already being sent that entity |
 | `tractor_on`, `tractor_off` | everyone, with `who` and the tractor's position |
 | `truck_on`, `truck_off` | everyone, with `who` and the pickup's position (where it was, or now is, parked) |
+| `dog_chase`, `dog_lost` | only the survivor the dog picked / gave up on |
 | `voice_mode` | everyone, with `who` |
 | `scanned` | each survivor individually, with `detected` about themselves only |
 | `decoy_found` | the hunter and the decoy's owner |

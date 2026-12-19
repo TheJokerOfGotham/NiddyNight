@@ -57,6 +57,9 @@ import {
   TRACTOR_FORM,
   BARN,
   DOG,
+  HORSES,
+  HorseMode,
+  horsePoint,
   TRUCK,
   TRUCK_FORM,
   type TractorPose,
@@ -89,6 +92,7 @@ import { PropFx } from "../world/PropFx.js";
 import { CollisionDebug, type DebugBody } from "../world/CollisionDebug.js";
 import { IdLabels } from "../world/IdLabels.js";
 import { CrawlHands } from "../player/CrawlHands.js";
+import { RiderView } from "../player/riding.js";
 import type { Renderer } from "./Renderer.js";
 
 /** Testing branch: saved on/off state of the red collision outlines. */
@@ -98,6 +102,10 @@ const COLLIDERS_KEY = "niddynight.debug.colliders";
 const MAX_FRAME_DT = 0.25;
 /** Camera glide between first person (human) and third person (prop) when changing form. */
 const CAMERA_BLEND_S = 0.45;
+/** The view's tumble when a horse throws us off. */
+const THROWN_SECONDS = 1.5;
+/** Thrown off a horse: back on the ground after this long. */
+const LANDED_MS = 560;
 /** Downed: eye height above the ground while lying face down (m). */
 const DOWNED_EYE_HEIGHT = 0.35;
 /** Third-person camera: pulls in instantly in front of a wall, eases back out at this rate (1/s). */
@@ -262,6 +270,12 @@ export class GameSession {
   private bangMark: { objective: number; until: number } | null = null;
   /** Wall-clock end of the latest hunter stun (feedback only; the stun itself is in the predicted move state). */
   private stunUntil = 0;
+  /** Seconds since a horse threw us (past THROWN_SECONDS: not falling). */
+  private thrownT = THROWN_SECONDS;
+  /** Our own body, seen while we climb onto a horse, hold on and fall off. */
+  private readonly rider: RiderView;
+  private riderYaw: number | null = null;
+  private riderGlance = 0;
   private stunned = "";
   private nextStars = 0;
   private shakeT = Infinity;
@@ -301,6 +315,7 @@ export class GameSession {
     this.propFx = new PropFx(this.propView, this.effects);
     this.collisionDebug = new CollisionDebug(renderer.scene, localStorage.getItem(COLLIDERS_KEY) === "1");
     this.crawlHands = new CrawlHands(renderer.scene);
+    this.rider = new RiderView(renderer.scene);
     this.idLabels = new IdLabels(FARM_MAP);
     this.idLabels.enabled = this.collisionDebug.enabled;
     renderer.scene.add(this.abilityFx.group);
@@ -337,7 +352,7 @@ export class GameSession {
       },
       running: (d) => this.effects.tractorChug(d.point[0] + 0.3, d.point[1] + 1.4, d.point[2] - 0.4),
     };
-    this.wireDog();
+    this.wireAnimals();
     env.truck.onBackfire = (x, y, z) => this.effects.truckBackfire(x, y, z);
     renderer.canvas.addEventListener("click", this.requestLock);
     window.addEventListener("blur", this.onFocusLost);
@@ -583,6 +598,11 @@ export class GameSession {
     this.minimap.update(v);
   }
 
+  /** The horses as drawn here, their sounds so far and what they left on the ground (tests). */
+  debugHorses() {
+    return { self: this.local?.riding ?? 0, body: this.rider.visible, horses: this.env.horses.map((h) => h.debug()), sounds: { ...this.effects.horseSounds }, droppings: this.env.droppings.count };
+  }
+
   /** The dog as drawn here, and its sounds so far (tests). */
   debugDog() {
     return { ...this.env.dog.debug(), sounds: { ...this.effects.dogSounds } };
@@ -727,6 +747,12 @@ export class GameSession {
     if (!dog) this.env.dog.setAbsent();
     else if (newTick) this.env.dog.push(t, dog);
 
+    this.env.horses.forEach((view, i) => {
+      const h = state.horses?.get(`horse${i}`);
+      if (!h) view.setAbsent();
+      else if (newTick) view.push(t, h);
+    });
+
     this.hud.updateRoster(state, this.selfId, pub?.role === "hunter");
   }
 
@@ -734,6 +760,7 @@ export class GameSession {
   applyQuality(q: QualitySettings): void {
     for (const r of this.remotes.values()) r.setCastShadow(q.dynamicShadows !== "none");
     this.env.dog.setCastShadow(q.dynamicShadows !== "none");
+    for (const h of this.env.horses) h.setCastShadow(q.dynamicShadows !== "none");
   }
 
   /** Hunter only: the Prop Scan result. */
@@ -861,6 +888,7 @@ export class GameSession {
         : "",
       dog_chase: "The farm dog is after you — sprint, or hide as a prop and hold still",
       dog_lost: "The farm dog gave up on you",
+      horse_threw: name === "You" ? "The horse threw you off" : `A horse threw ${name || "someone"} off`,
       room_setting: `${name || "Someone"} turned ${e.setting === "short_timers" ? "short timers" : e.setting === "team_map" ? "teammates on the map" : "the round time limit"} ${e.on ? "on" : "off"} (from the next round)`,
       voice_mode: e.global ? `${name || "Someone"} turned Global Voice on — everyone can hear everyone` : `${name || "Someone"} turned Global Voice off — team voice only`,
     };
@@ -879,6 +907,23 @@ export class GameSession {
     if (e.kind === "truck_off" && e.at) {
       this.effects.truckDie(e.at[0], e.at[1] + 1, e.at[2]);
       this.env.truck.die();
+    }
+    if (e.kind === "horse_threw" && e.who) {
+      if (e.who === this.selfId) {
+        this.rider.thrown(THROWN_SECONDS);
+        this.thrownT = 0;
+        this.hud.flashNotice("The horse threw you off!");
+        this.pad.rumble(0.8, 350);
+      }
+      const at = () => (e.who === this.selfId ? this.renderPos : this.remotes.get(e.who!)?.renderPos);
+      const from = at();
+      if (from) this.effects.thrownOff(from.x, from.y, from.z);
+      window.setTimeout(() => {
+        const p = this.disposed ? undefined : at();
+        if (!p) return;
+        this.effects.fallen(p.x, p.y - 0.8, p.z);
+        if (e.who === this.selfId) { this.effects.hurt(); this.kick(0.05, 0.7, 200); }
+      }, LANDED_MS);
     }
     if (e.kind === "dog_chase") {
       this.hud.flashNotice("The farm dog is after you!");
@@ -1032,7 +1077,10 @@ export class GameSession {
     local.renderPosition(alpha, frameDt, this.renderPos);
     local.renderTilt(alpha, this.renderTilt);
     const renderTime = this.clock.renderTime(now);
+    // Before anyone who might be on one.
+    for (const h of this.env.horses) h.update(renderTime, frameDt);
     for (const remote of this.remotes.values()) {
+      if (remote.renderRiding) remote.horse = this.env.horses[remote.renderRiding - 1] ?? null;
       // Standing still on a bench seat: sit down (pose only, derived on every client).
       remote.seated = remote.inPlay && remote.renderProp === NO_PROP && this.propView.seatAt(remote.renderPos.x, remote.renderPos.y - 0.9, remote.renderPos.z);
       remote.update(renderTime, frameDt);
@@ -1040,12 +1088,14 @@ export class GameSession {
     for (const track of this.entityTracks.values()) track.update(renderTime, frameDt);
     this.updatePushObstacles(local);
     if (this.status === "carried") this.holdOnHunter();
+    this.updateRider(local, frameDt);
 
     this.updateCamera(frameDt);
     this.updateProps(alpha, frameDt);
     this.updateTractor(alpha, frameDt);
     this.updateTruck(alpha, frameDt);
     this.env.dog.update(renderTime, frameDt);
+    this.env.droppings.update(frameDt);
     if (!document.hidden) this.updateCollisionDebug();
     this.updateRoundWorld(now, frameDt);
     this.updateChaosWorld(now, frameDt);
@@ -1056,7 +1106,7 @@ export class GameSession {
     this.effects.update(frameDt);
     this.voice?.update(frameDt);
     this.updateDread(frameDt);
-    if (this.inPlay && this.status !== "carried") this.updateCrosshair();
+    if (this.inPlay && this.status !== "carried" && !local.riding) this.updateCrosshair();
     else this.hud.setCrosshair("none");
     this.updateHeadJumpCue();
     this.updateHud(now);
@@ -1098,6 +1148,43 @@ export class GameSession {
     this.renderTilt.x = this.renderTilt.z = 0;
     this.carriedHeading = hunter.renderHeading;
   }
+
+  /**
+   * On a horse: our body is drawn on its back as we see the horse (not predicted: the server holds
+   * us), and the view turns with it. Looking around still works.
+   */
+  private updateRider(local: LocalPlayer, dt: number): void {
+    const horse = this.inPlay && local.riding ? this.env.horses[local.riding - 1] ?? null : null;
+    const p = this.renderPos, feet = this.riderFeet;
+    feet.x = p.x; feet.y = p.y + local.form.centerToBase; feet.z = p.z;
+    if (horse && !this.rider.visible) {
+      this.hud.flashNotice("Hold on!");
+      this.pad.rumble(0.5, 400);
+      this.riderGround = { ...feet };
+    }
+    const steady = document.documentElement.classList.contains("reduce-motion");
+    for (const h of this.env.horses) h.calm = steady && h === this.rider.on;
+    this.rider.steady = steady;
+    this.rider.update(dt, horse, horse ? this.riderGround : feet, this.look.yaw, this.role as Role, PLAYER_COLORS[this.me?.colorIndex ?? 0] ?? 0xffffff);
+    if (!horse) { this.riderYaw = null; return; }
+    const at = horse.root.position, seat = horsePoint({ x: at.x, z: at.z, heading: horse.root.rotation.y }, HORSES.seat);
+    p.x = seat.x; p.y = at.y + HORSES.saddle - local.form.centerToBase; p.z = seat.z;
+    const heading = horse.root.rotation.y, wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+    // Climbing on we turn to face its mane; from then on the horse turns us.
+    if (this.rider.climbing) {
+      this.look.yaw = normalizeAngle(this.look.yaw + wrap(heading - this.look.yaw) * Math.min(1, dt * 9));
+      this.look.pitch += (-0.85 - this.look.pitch) * Math.min(1, dt * 9); // a glance down as the leg goes over
+      this.riderGlance = 0.6;
+    } else if (this.riderGlance > 0) {
+      this.riderGlance -= dt;
+      this.look.pitch += (-0.6 - this.look.pitch) * Math.min(1, dt * 5);
+    }
+    if (!this.rider.climbing && this.riderYaw !== null) this.look.yaw = normalizeAngle(this.look.yaw + wrap(heading - this.riderYaw));
+    this.riderYaw = heading;
+  }
+  private readonly riderFeet = { x: 0, y: 0, z: 0 };
+  /** Where we stood when we got on. */
+  private riderGround = { x: 0, y: 0, z: 0 };
 
   /** Where the local body is drawn, with its pose (see eyePoint). */
   private viewAnchor(): { x: number; y: number; z: number; tiltX: number; tiltZ: number; pose: number } {
@@ -1141,6 +1228,13 @@ export class GameSession {
     const downView = this.inPlay && this.status === "downed" && !!lpe && lpe.form.cameraDistance <= 0 && !lpe.form.type;
     this.downEye += ((downView ? 1 : 0) - this.downEye) * Math.min(1, dt * (downView ? 2.4 : 3.5));
     if (this.downEye > 0.001 && lpe && lpe.form.cameraDistance <= 0) this.eye.y -= (lpe.form.centerToEye - lpe.form.centerToBase - DOWNED_EYE_HEIGHT) * this.downEye;
+    // On a horse or falling off it: through the eyes of the body we see.
+    // "Reduce motion": the view turns with it but never tips, and the horse bucks gently (HorseView.calm).
+    const steady = document.documentElement.classList.contains("reduce-motion");
+    if (this.rider.weight > 0) {
+      const w = this.rider.weight;
+      this.eye.lerp(this.rider.eye, w * w * (3 - 2 * w));
+    }
     if (this.camBlend) {
       this.camBlend.t = Math.min(1, this.camBlend.t + dt / CAMERA_BLEND_S);
       const k = this.camBlend.t * this.camBlend.t * (3 - 2 * this.camBlend.t);
@@ -1176,6 +1270,21 @@ export class GameSession {
       cam.position.y += (Math.abs(Math.cos(this.bobPhase)) - 0.6) * 0.032 * a;
       roll = s * 0.014 * a;
       nod = Math.sin(this.bobPhase * 2) * 0.005 * a;
+    }
+    // Thrown by a horse: tipped over backwards to the ground, then up again.
+    if (this.thrownT < THROWN_SECONDS) {
+      this.thrownT += dt;
+      if (firstPerson) {
+        const k = Math.min(1, this.thrownT / THROWN_SECONDS), ease = (v: number) => v * v * (3 - 2 * v);
+        const f = ease(Math.min(1, k / 0.45)) * (1 - ease(Math.max(0, (k - 0.6) / 0.4)));
+        if (!steady) { nod += (0.4 - Math.min(0, pitch)) * f; roll += 0.3 * f; }
+      }
+    }
+    // Bucked about.
+    if (this.local?.riding && this.rider.on && !steady) {
+      const tip = this.rider.on.pitch * this.rider.weight;
+      nod += tip * 0.3;
+      roll += Math.sin(performance.now() / 190) * 0.12 * Math.min(1, Math.abs(tip) * 3);
     }
     cam.rotation.order = "YXZ";
     cam.rotation.set(pitch + nod, yaw, roll);
@@ -1284,6 +1393,8 @@ export class GameSession {
     let buttons = (keyBits | padBits) & allowedButtons(this.role as Role, this.status, this.room?.phase ?? "lobby", this.me?.carrying ?? false);
     // Stunned by a head-jump: the server ignores these too (movement is frozen by the shared step).
     if (local.state.stun > 0) buttons &= ~(Button.Attack | Button.Ability1 | Button.Ability2 | Button.Interact);
+    // Both hands full: the server ignores everything but the frame itself.
+    if (local.riding) { buttons = 0; this.pendingSwing = this.pendingClick = false; }
     if (this.pendingSwing) {
       this.pendingSwing = false;
       buttons |= Button.Attack;
@@ -1390,6 +1501,9 @@ export class GameSession {
     // The vehicles move, so they never cast into the (static) shadow map: always blobs.
     if (this.env.tractor.root.visible) blobs.add(this.tractorPose.x, this.tractorPose.y, this.tractorPose.z, 1.55);
     if (this.env.truck.root.visible) blobs.add(this.truckPose.x, this.truckPose.y, this.truckPose.z, 1.9);
+    if (q.dynamicShadows === "none") for (const h of this.env.horses) if (h.root.visible) {
+      for (const f of [0.5, -0.5]) { const p = horsePoint({ x: h.root.position.x, z: h.root.position.z, heading: h.root.rotation.y }, f); blobs.add(p.x, 0, p.z, 0.6); }
+    }
     if (q.dynamicShadows === "none" && this.env.dog.root.visible) blobs.add(this.env.dog.root.position.x, 0, this.env.dog.root.position.z, 0.42);
     if (q.dynamicShadows !== "all") {
       for (let id = 0; id < this.propState.length; id++) {
@@ -1548,9 +1662,10 @@ export class GameSession {
     this.effects.setEngine(driver && shown ? { x: t.x, y: t.y + 1, z: t.z } : null, this.tractorLast.speed);
   }
 
-  /** What the farm dog does, heard and felt. */
-  private wireDog(): void {
-    const { dog } = this.env, fx = this.effects;
+  /** What the dog and the horses do, heard and seen. */
+  private wireAnimals(): void {
+    const { dog, horses } = this.env, fx = this.effects;
+    for (const h of horses) h.onSound = (sound, x, y, z, strength) => fx.horse(sound, x, y, z, strength);
     dog.onSound = (sound, x, y, z) => fx.dog(sound, x, y, z);
     dog.onStep = (x, y, z, running) => fx.paws(x, y, z, x > BARN.area.minX && x < BARN.area.maxX && z > BARN.area.minZ && z < BARN.area.maxZ ? "wood" : "grass", running);
     dog.onPee = (x, y, z, puddle) => {
@@ -1612,7 +1727,7 @@ export class GameSession {
       const prev = this.lastRemoteProp.get(id);
       this.lastRemoteProp.set(id, r.renderProp);
       if (prev !== undefined && prev !== r.renderProp && r.inPlay) this.effects.transformPop(r.renderPos.x, r.renderPos.y - 0.6, r.renderPos.z);
-      if (!r.inPlay || r.renderProp !== NO_PROP || !r.root.visible || r.downed) { this.stride.delete(id); continue; }
+      if (!r.inPlay || r.renderProp !== NO_PROP || !r.root.visible || r.downed || r.renderRiding) { this.stride.delete(id); continue; }
       step(id, r.renderPos.x, r.renderPos.y - 0.9, r.renderPos.z, false, r.role === "hunter");
     }
   }
@@ -1664,6 +1779,13 @@ export class GameSession {
       if (room.truckDead) {
         bestD = BALANCE.truck.mountRange;
         best = warmup ? "The pickup's engine died. Give it a moment" : "The pickup's engine is dead";
+      }
+    }
+    // The horses: they look rideable.
+    if (!local.form.type && (warmup || room.phase === "active" || room.phase === "preparation") && !this.me?.carrying && s.stun === 0) {
+      for (const h of this.env.horses) {
+        const at = h.track.latest;
+        if (at && at.mode !== HorseMode.Buck && at.mode !== HorseMode.Rear && at.mode !== HorseMode.Bolt && Math.abs(feet - at.y) < 0.5 && Math.hypot(at.x - s.x, at.z - s.z) <= BALANCE.horse.mountRange) return `${this.k("interact")}  Get on the horse`;
       }
     }
     FARM_MAP.interactives.doors.forEach((d, i) => {
@@ -1745,7 +1867,7 @@ export class GameSession {
 
   /** Hunter's first-person club: shown only for the hunter in play; swings on attack. */
   private updateViewModel(dt: number): void {
-    this.viewModel.visible = this.role === "hunter" && this.inPlay;
+    this.viewModel.visible = this.role === "hunter" && this.inPlay && !this.rider.visible;
     // Ground Slam in first person: the club rises over the head during the wind-up, then drives down.
     const st = this.local?.state.skillTicks ?? 0;
     const club = this.viewModel.children[0]!;
@@ -2003,9 +2125,9 @@ export class GameSession {
     }
 
     const local = this.local!;
-    const interact = this.inPlay && status !== "downed" && status !== "carried" && me.action === "" ? this.interactPrompt() : "";
+    const interact = this.inPlay && status !== "downed" && status !== "carried" && !local.riding && me.action === "" ? this.interactPrompt() : "";
     const driving = local.form.params.vehicle !== undefined;
-    const prompt = !this.inPlay || status === "downed" || status === "carried" ? ""
+    const prompt = !this.inPlay || status === "downed" || status === "carried" || local.riding ? ""
       : driving ? `${this.usingPad ? `${padTok(bindings.padOf("primary"))} drive  ·  ${padTok(bindings.padOf("sprint"))} brake / reverse  ·  left stick steer` : `${keyTok(bindings.keyLabel("forward"))} drive  ·  ${keyTok(bindings.keyLabel("back"))} brake / reverse  ·  ${keyTok(bindings.keyLabel("left"))} ${keyTok(bindings.keyLabel("right"))} steer`}  ·  ${local.form.key === "truck" ? "engine dies in" : "fuel"} ${Math.ceil((me.tractorFuel ?? 0) / 60)} s  ·  ${this.k("interact")} to get off${room.phase === "lobby" || room.phase === "countdown" ? "" : " (you can't get back on)"}`
       : role === "hunter" && me.carrying && me.action === "" ? `Carrying a survivor  ·  hold ${this.k("interact")} at a prison lock to lock them in  ·  ${this.k("interact")} elsewhere to put them down`
       : interact ? interact
@@ -2494,6 +2616,19 @@ export class GameSession {
         add(r);
       }
       for (const t of this.entityTracks.values()) if (t.inPlay) add(t);
+      // The horses are solid to people, and to a disguised player who moves (NiddyRoom.separateBodies).
+      if (!local.form.type || Math.hypot(local.state.vx, local.state.vz) >= BALANCE.horse.pushPropSpeed) {
+        const { radius, reach, height } = HORSES.body;
+        for (const h of this.env.horses) {
+          const at = h.track.latest;
+          if (!at) continue;
+          for (const f of [reach, -reach]) {
+            const o = local.obstacles[n] ?? (local.obstacles[n] = { x: 0, z: 0, bottom: 0, top: 0, radius: 0 }), c = horsePoint(at, f);
+            o.x = c.x; o.z = c.z; o.bottom = at.y; o.top = at.y + height; o.radius = radius;
+            n++;
+          }
+        }
+      }
     }
     local.obstacleCount = n;
   }
@@ -2518,6 +2653,7 @@ export class GameSession {
     this.collisionDebug.dispose();
     this.idLabels.dispose();
     this.crawlHands.dispose();
+    this.rider.clear();
     window.clearInterval(this.pingTimer);
     this.renderer.canvas.removeEventListener("click", this.requestLock);
     window.removeEventListener("blur", this.onFocusLost);

@@ -51,6 +51,8 @@ export const BodyState = schema(
     /** Driving: the body is the tractor (TRACTOR_FORM), or with `truck` the pickup (TRUCK_FORM). */
     driving: t.boolean().default(false),
     truck: t.boolean().default(false),
+    /** On a horse: its index + 1. */
+    riding: t.uint8().default(0),
     /** Prop body pose (0 upright, 1 falling over, 2 lying / rolling, 3 getting up) and ticks in it (predicted). */
     pose: t.uint8().default(0),
     poseTicks: t.uint16().default(0),
@@ -173,6 +175,20 @@ export const DogState = schema(
 );
 export type DogState = SchemaType<typeof DogState>;
 
+/** One of the horses: see NetHorse. */
+export const HorseState = schema(
+  {
+    x: t.float32().default(0),
+    y: t.float32().default(0),
+    z: t.float32().default(0),
+    heading: t.float32().default(0),
+    mode: t.uint8().default(0),
+    neighs: t.uint8().default(0),
+  },
+  "HorseState",
+);
+export type HorseState = SchemaType<typeof HorseState>;
+
 /** One objective station: progress 0..1, done, and whether someone is working on it right now. */
 export const ObjectiveState = schema(
   {
@@ -241,6 +257,8 @@ export const NiddyRoomState = schema(
     entities: t.map(EntityState).view(),
     /** The farm dog (one entry). Gated: a chase far away would tell the hunter where a survivor is. */
     dogs: t.map(DogState).view(),
+    /** The horses (key: index). Gated for the same reason: they shy from people. */
+    horses: t.map(HorseState).view(),
     doors: t.array(DoorState),
     lights: t.array(LightState),
     devices: t.array(DeviceState),

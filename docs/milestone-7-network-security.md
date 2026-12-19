@@ -20,10 +20,11 @@ client decodes after every patch, and by role-aware checks in the other network 
 | `doors[]`, `lights[]`, `devices[]` | everyone | open; on and flicker-until; last fired tick (arming is never synced) |
 | `props[]` (originals) | everyone | resting pose (x, y, z, yaw) and prop flags (cupboard doors open). **No owner.** |
 | `players` (public) | everyone | name, colour, connected, role, alive, ready, spawn counter, `publicStatus` (none / in_play / captured / escaped / eliminated / spectator; never "downed"), hunts this session, lobby role pick, microphone state, in-lineup flag |
-| `bodies` (gated, key = session id) | see the rules below | position, velocity, look, facing, tilt, movement state (skill, stun, stamina, pose, roll, steering), downed, driving, prop id, prop flags, sprinting, input ack, scan tick |
+| `bodies` (gated, key = session id) | see the rules below | position, velocity, look, facing, tilt, movement state (skill, stun, stamina, pose, roll, steering), downed, driving, riding a horse, prop id, prop flags, sprinting, input ack, scan tick |
 | `teams` (gated, key = session id) | see the rules below | health, disguise health, exact status, captures, action and progress, protection, ability cooldown, decoys left, carrying, tractor ride used, tractor fuel |
 | `entities` (gated, random keys) | see the rules below | type, position, facing, tilt, prop flags. Copies of disguised survivors and decoys **in one identical format**. Random keys, re-rolled on every transform, never session ids. |
 | `dogs` (gated, one entry) | everyone, except that during a round the hunter (and a spectator watching them) gets it only within 40 m (`BALANCE.dog.earshot`) or with a clear line of sight, kept 1 s | the farm dog's position, heading, mode, bark and bite counters. Never whom it is after |
+| `horses` (gated, two entries) | as `dogs`, with `BALANCE.horse.earshot` | each horse's position, heading, mode and neigh counter |
 
 ### Visibility rules (`server/src/systems/VisibilitySystem.ts`)
 
@@ -86,6 +87,7 @@ Copies and decoys follow exactly the same rule, so their arrival and departure l
 | `tractor_on`, `tractor_off` | everyone, with `who` and the tractor's position |
 | `truck_on`, `truck_off` | everyone, with `who` and the pickup's position (where it was, or now is, parked) |
 | `dog_chase`, `dog_lost` | only the survivor the dog picked / gave up on |
+| `horse_threw` (with `who`) | the one thrown, and clients already being sent their body |
 | `voice_mode` | everyone, with `who` |
 | `scanned` | each survivor individually, with `detected` about themselves only |
 | `decoy_found` | the hunter and the decoy's owner |

@@ -21,6 +21,8 @@ const SOUNDS = {
   sonar: 1, windup: 1, slam: 1, burst: 1, decoy: 1,
   // The farm dog
   dog_bark: 4, dog_growl: 3, dog_bite: 2, dog_sniff: 2, dog_whine: 2, dog_pant: 1, dog_pee: 1,
+  // The horses
+  horse_neigh: 3, horse_snort: 3, horse_hoof: 4, horse_graze: 2,
   // Farm
   door_open: 1, door_close: 1, switch: 2, bell: 1, crash: 1, truck_start: 1, truck_die: 1,
 } as const;

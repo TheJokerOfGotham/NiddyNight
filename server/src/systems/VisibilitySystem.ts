@@ -1,6 +1,6 @@
 import RAPIER from "@dimforge/rapier3d-compat";
 import type { StateView } from "@colyseus/schema";
-import { BALANCE, DOG, NO_PROP, type MatchPhase, eyePoint } from "@niddynight/shared";
+import { BALANCE, DOG, HORSES, NO_PROP, type MatchPhase, eyePoint } from "@niddynight/shared";
 import type { Body, PlayerBodies } from "../physics/PlayerBodies.js";
 import type { PlayerRecord } from "../rooms/PlayerRecord.js";
 
@@ -16,12 +16,16 @@ const PVS_EVERY = 10;
 /** A driven tractor is loud: its driver's body is sent this far regardless of walls (as far as a swing is heard). The pickup: BALANCE.truck.earshot. */
 export const ENGINE_EARSHOT = 40;
 
+/** Keys of the `horses` map. */
+export const HORSE_KEYS = HORSES.home.map((_, i) => `horse${i}`);
+
 /** What a client is allowed to receive (keys of the gated maps). */
 export interface VisibleSet {
   bodies: Set<string>;
   teams: Set<string>;
   entities: Set<string>;
   dogs: Set<string>;
+  horses: Set<string>;
 }
 
 /** An entity (copy or decoy) and the body it is drawn from. */
@@ -36,8 +40,10 @@ export interface GatedRefs {
   bodies: { get(id: string): object | undefined };
   teams: { get(id: string): object | undefined };
   entities: { get(key: string): object | undefined };
-  dogs: { get(key: string): { x: number; y: number; z: number } | undefined };
+  dogs: AnimalRefs;
+  horses: AnimalRefs;
 }
+interface AnimalRefs { get(key: string): { x: number; y: number; z: number } | undefined }
 
 /**
  * Per-client state filtering (anti-cheat). Decides, for every client, which
@@ -102,7 +108,7 @@ export class VisibilitySystem {
     for (const [obs, view] of views) {
       const me = players.get(obs);
       if (!me) continue;
-      const want: VisibleSet = { bodies: new Set([obs]), teams: new Set([obs]), entities: new Set(), dogs: new Set([DOG.key]) };
+      const want: VisibleSet = { bodies: new Set([obs]), teams: new Set([obs]), entities: new Set(), dogs: new Set([DOG.key]), horses: new Set(HORSE_KEYS) };
       if (!inRound) {
         for (const id of players.keys()) { want.bodies.add(id); want.teams.add(id); }
         for (const e of entities) want.entities.add(e.key);
@@ -122,8 +128,12 @@ export class VisibilitySystem {
         // The hunter, or a spectator watching the hunter.
         const eyes = me.role === "hunter" ? obs : hunterId;
         if (hunterId) want.bodies.add(hunterId);
-        const dog = refs.dogs.get(DOG.key);
-        if (!eyes || !dog || !this.perceivesDog(tick, eyes, dog)) want.dogs.clear();
+        for (const [set, from, earshot] of [[want.dogs, refs.dogs, BALANCE.dog.earshot], [want.horses, refs.horses, BALANCE.horse.earshot]] as const) {
+          for (const key of set) {
+            const animal = from.get(key);
+            if (!eyes || !animal || !this.perceives(tick, eyes, key, animal, earshot)) set.delete(key);
+          }
+        }
         if (eyes) {
           for (const [id, p] of players) {
             if (p.role !== "survivor" || !p.alive || p.prop !== NO_PROP) continue;
@@ -141,15 +151,15 @@ export class VisibilitySystem {
     return !!p && !!q && Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z) <= metres;
   }
 
-  /** The dog is heard (BALANCE.dog.earshot) or in plain sight now or within the last second. */
-  private perceivesDog(tick: number, observer: string, dog: { x: number; y: number; z: number }): boolean {
+  /** An animal is heard (within its `earshot`) or in plain sight now or within the last second. */
+  private perceives(tick: number, observer: string, animal: string, at: { x: number; y: number; z: number }, earshot: number): boolean {
     const o = this.bodies.get(observer);
     if (!o) return false;
-    if (Math.hypot(dog.x - o.state.x, dog.y - o.state.y, dog.z - o.state.z) <= BALANCE.dog.earshot) return true;
-    const key = `${observer}|${DOG.key}`;
+    if (Math.hypot(at.x - o.state.x, at.y - o.state.y, at.z - o.state.z) <= earshot) return true;
+    const key = `${observer}|${animal}`;
     if (tick % PVS_EVERY === 0) {
       const eye = eyePoint(o.form, o.state);
-      const dx = dog.x - eye.x, dy = dog.y + 0.6 - eye.y, dz = dog.z - eye.z, d = Math.hypot(dx, dy, dz);
+      const dx = at.x - eye.x, dy = at.y + 0.6 - eye.y, dz = at.z - eye.z, d = Math.hypot(dx, dy, dz);
       if (!this.bodies.phys.world.castRay(new RAPIER.Ray(eye, { x: dx / d, y: dy / d, z: dz / d }), d - 0.05, true, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS)) this.lastSeen.set(key, tick);
     }
     return tick - (this.lastSeen.get(key) ?? -Infinity) <= KEEP_TICKS;
@@ -158,7 +168,7 @@ export class VisibilitySystem {
   private apply(obs: string, view: StateView, want: VisibleSet, refs: GatedRefs): void {
     let cur = this.current.get(obs);
     if (!cur) {
-      cur = { bodies: new Set(), teams: new Set(), entities: new Set(), dogs: new Set() };
+      cur = { bodies: new Set(), teams: new Set(), entities: new Set(), dogs: new Set(), horses: new Set() };
       this.current.set(obs, cur);
     }
     const sync = (have: Set<string>, need: Set<string>, get: (k: string) => object | undefined) => {
@@ -180,6 +190,7 @@ export class VisibilitySystem {
     sync(cur.teams, want.teams, (k) => refs.teams.get(k));
     sync(cur.entities, want.entities, (k) => refs.entities.get(k));
     sync(cur.dogs, want.dogs, (k) => refs.dogs.get(k));
+    sync(cur.horses, want.horses, (k) => refs.horses.get(k));
   }
 
   /** Potentially visible: near, or seen (now or within the last second) from around the observer's eye. */

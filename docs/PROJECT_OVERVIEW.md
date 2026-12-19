@@ -49,6 +49,7 @@ everyone else 100 ms in the past.
 | Drivable tractor | [Tractor](SYSTEMS.md#tractor) |
 | Broken pickup (one ride a round) | [Broken pickup](SYSTEMS.md#broken-pickup) |
 | Farm dog (chases and bites survivors near the yard) | [Farm dog](SYSTEMS.md#farm-dog) |
+| Two horses in the field (throw off whoever gets on) | [Horses](SYSTEMS.md#horses) |
 | Team / global voice chat, proximity dread | [Voice](SYSTEMS.md#voice-and-hunter-proximity) |
 
 External integrations: a public STUN server (and optionally a TURN relay) for voice. Nothing else.

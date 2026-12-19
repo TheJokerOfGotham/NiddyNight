@@ -22,7 +22,7 @@ Where things live. Important files only; paths are from the repository root.
 | Machines, prisons, gates positions | `shared/src/map/farm/sitePositions.ts`, `shared/src/map/farm/objectives.ts` | `tests/round-unit.ts` |
 | Doors, switches, devices | `shared/src/map/farm/interactives.ts` | `server/src/systems/InteractionSystem.ts` |
 | Character look or animation | `client/src/player/CharacterRig.ts`; first-person hands while downed: `client/src/player/CrawlHands.ts` | `client/src/player/RemotePlayer.ts`, `client/src/core/GameSession.ts` |
-| A sound | `client/src/fx/Effects.ts` (when and how loud), `client/src/fx/SoundBank.ts` and `client/public/assets/audio/` (the recordings) | — |
+| A sound | `client/src/fx/mix.ts` (how loud), `client/src/fx/Effects.ts` (when, and distance falloff), `client/src/fx/SoundBank.ts` and `client/public/assets/audio/` (the recordings) | — |
 | Lighting, sky, weather | `client/src/world/Environment.ts`, `client/src/world/LightView.ts`, `client/src/world/Rain.ts` | `client/src/core/quality.ts` |
 
 ## `shared/src/`

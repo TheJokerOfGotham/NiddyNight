@@ -15,6 +15,7 @@ Node 20+, npm workspaces. From the repository root:
 | Run the built server | `npm run start:server` |
 | Preview the built client, `:4173` | `npm run preview -w @niddynight/client` |
 | Regenerate the two `.glb` assets | `npm run assets` |
+| Re-measure the sounds after adding or changing one (needs ffmpeg) | `npm run audio:levels` |
 | Check documentation links and paths | `node scripts/check-docs.mjs` |
 | Browser tests, once per machine | `npx playwright install chromium` |
 

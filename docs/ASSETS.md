@@ -32,8 +32,9 @@ the others exist so future assets have a home.
   redistribution in a web game (for example CC0 or CC-BY with attribution recorded here),
   plus its source URL, author and licence text in this file, **before** it is committed.
 - Sounds: CC0, public domain or CC BY only. Add the attribution to `client/public/assets/audio/CREDITS.txt`
-  in the same change (the Audio settings tab links to it), peak-normalise one-shots to -3 dBTP and
-  loops to -20 LUFS, and register the file in `client/src/fx/SoundBank.ts`.
+  in the same change (the Audio settings tab links to it), peak-normalise to -3 dBTP, register the file in
+  `client/src/fx/SoundBank.ts`, give the sound a level in `client/src/fx/mix.ts` and run `npm run audio:levels`
+  (needs ffmpeg), which measures the files into `client/src/fx/loudness.ts`.
 - No unclear licences, no "free for personal use", no ripped assets.
 - Keep textures small (detail layers are 256 px or less), reuse materials, and lazy-load
   anything not needed for the first frame.

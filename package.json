@@ -15,6 +15,7 @@
     "build": "npm run build -w @niddynight/shared && npm run build -w @niddynight/server && npm run build -w @niddynight/client",
     "start:server": "npm run start -w @niddynight/server",
     "assets": "tsx --conditions=source scripts/build-assets.ts",
+    "audio:levels": "tsx --conditions=source scripts/audio-levels.ts",
     "test": "npm run test:physics && npm run test:props && npm run test:match && npm run test:round && npm run test:headjump && npm run test:separation && npm run test:placement && npm run test:chaos && npm run test:map && npm run test:clock && npm run test:prop-physics && npm run test:prop-variety && npm run test:social && npm run test:gamepad && npm run test:tractor && npm run test:truck",
     "test:net": "tsx --conditions=source tests/net-integration.ts",
     "test:browser": "tsx --conditions=source tests/browser-multiplayer.ts",

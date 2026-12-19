@@ -133,7 +133,8 @@ Read the one section you need. Behaviour is described at length in the linked RE
 
 - **Code:** `client/src/core/Renderer.ts`, `client/src/world/`, `client/src/render/`, `client/src/fx/`
 - **Constraints:** visuals are procedural and sounds are recordings with credits ([ASSETS](ASSETS.md)); quality-dependent work reads
-  `QUALITY_PRESETS`; avoid per-frame allocations and new draw calls.
+  `QUALITY_PRESETS`; avoid per-frame allocations and new draw calls. A sound's level is set only in `client/src/fx/mix.ts` (LUFS), never as a
+  gain where it is played; `npm run audio:levels` after changing a recording.
 - **Tests:** `test:browser-visual`; `test:perf-m7` for performance-sensitive work
 - **More:** [README › Rendering and performance](../README.md#rendering-and-performance), [Atmosphere and audio](../README.md#atmosphere-and-audio)
 

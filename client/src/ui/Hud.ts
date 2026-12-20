@@ -67,7 +67,7 @@ export function micBadge(mic: string, speaking: boolean): HTMLSpanElement {
   return m;
 }
 
-/** none = white, target = yellow (can transform), occupied = red (another player is that prop). */
+/** none = white dot, target = amber ring (can transform), occupied = slashed red ring (another player is that prop). */
 export type CrosshairState = "none" | "target" | "occupied";
 
 export interface HudHandlers {

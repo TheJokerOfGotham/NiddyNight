@@ -119,15 +119,15 @@ export const TUTORIALS: Record<TutorialRole, { title: string; blurb: string; sli
       },
       {
         image: "s-disguise.webp",
-        alt: "The crosshair turns yellow over a blue oil drum during the lobby warm-up.",
+        alt: "The crosshair opens into an amber ring over a blue oil drum during the lobby warm-up.",
         heading: "Become a prop",
         lines: [
-          "Aim at a prop: a yellow crosshair means you can copy it. Press {primary} to become it.",
-          "Red means someone already copied that prop. Press {revert} to turn back.",
+          "Aim at a prop: a ring around the crosshair means you can copy it. Press {primary} to become it.",
+          "A red ring with a slash means someone already copied that prop. Press {revert} to turn back.",
           "Practise in the lobby warm-up while you wait for the match.",
         ],
         marks: [
-          { kind: "ring", x: 480, y: 270, r: 16, label: "Yellow = copy it", side: "right" },
+          { kind: "ring", x: 480, y: 270, r: 24, label: "Ring = copy it", side: "right" },
           { kind: "box", x: 438, y: 202, w: 82, h: 140 },
         ],
       },

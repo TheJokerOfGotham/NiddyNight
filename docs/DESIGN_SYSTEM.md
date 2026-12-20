@@ -307,7 +307,7 @@ HUD zones. Put new HUD information in the zone that already owns that kind of in
 | Top left | Room code, player roster (`.room-card`) |
 | Top centre | Role, timer and objectives, banners, guidance, alerts (`.hud-top`, a stacking column) |
 | Top right | Connection, then the event feed (`.net-card`, `#feed`) |
-| Centre | Crosshair and things tied to aiming or a current action (cooldown, scan, progress, notice, skill check) |
+| Centre | Crosshair (white dot; amber ring = can copy; slashed red ring = taken) and things tied to aiming or a current action (cooldown, scan, progress, notice, skill check) |
 | Bottom left | Voice and the player's own state: health, the milk's extra health (`#milk-health`, above it, hidden at 0), stamina, disguise health (`.hud-vitals`) |
 | Bottom centre | Contextual prompt and minimap (`#prompt`, `#minimap`) |
 | Bottom right | Abilities (`#abilities`); the spectate bar when spectating |

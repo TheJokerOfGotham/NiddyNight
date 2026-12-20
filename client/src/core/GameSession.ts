@@ -1993,9 +1993,9 @@ export class GameSession {
   }
 
   /**
-   * Crosshair: yellow over a prop we can become, red over a prop another player
-   * is already a copy of (the original, or a player's copy), white otherwise.
-   * The hunter's crosshair is always white: it never reveals anything.
+   * Crosshair: amber ring over a prop we can become, slashed red ring over a prop
+   * another player is already a copy of (the original, or a player's copy), white
+   * dot otherwise. The hunter's crosshair is always the white dot: it never reveals anything.
    * One ray from the camera through the prediction world (map + props) per
    * frame, plus a cheap analytic test against the few player copies. Range is
    * measured from the player, not from the third-person camera.

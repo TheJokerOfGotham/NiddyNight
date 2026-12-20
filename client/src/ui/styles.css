@@ -309,8 +309,18 @@ input[type="range"].nav-focus { outline-offset: 0; border-radius: 1rem; }
   border-radius: 50%; background: rgba(255, 255, 255, 0.85); box-shadow: 0 0 2px #000;
   transition: background-color 80ms linear;
 }
-#crosshair.target { background: #ffd23a; box-shadow: 0 0 6px rgba(255, 210, 58, 0.8); }
-#crosshair.occupied { background: #ff5a4a; }
+/* Over a prop the dot opens into a ring, so the state shows by shape as well as colour; the dark edges keep it readable on pale props. */
+#crosshair::before, #crosshair::after { content: ""; position: absolute; left: 50%; top: 50%; opacity: 0; }
+#crosshair::before {
+  box-sizing: border-box; width: 2.2rem; height: 2.2rem; margin: -1.1rem 0 0 -1.1rem; border: 0.19rem solid var(--accent-hi); border-radius: 50%;
+  box-shadow: 0 0 0 0.1rem rgba(0, 0, 0, 0.6), inset 0 0 0 0.1rem rgba(0, 0, 0, 0.6); transform: scale(0.4);
+}
+/* The slash of "already taken". */
+#crosshair::after { width: 1.86rem; height: 0.19rem; margin: -0.095rem 0 0 -0.93rem; background: #ff5a4a; transform: rotate(-45deg); }
+#crosshair.target::before, #crosshair.occupied::before { opacity: 1; transform: none; transition: transform 120ms ease-out, opacity 80ms linear; }
+#crosshair.occupied { background: transparent; box-shadow: none; }
+#crosshair.occupied::before { border-color: #ff5a4a; }
+#crosshair.occupied::after { opacity: 1; }
 /* Disguised and in the air right above the hunter's head: a ring with a down-arrow says "land now". */
 #headjump-cue {
   position: absolute; left: 50%; top: 50%; width: 34px; height: 34px; margin: -17px 0 0 -17px; pointer-events: none;

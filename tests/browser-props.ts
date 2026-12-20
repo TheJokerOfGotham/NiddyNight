@@ -10,7 +10,7 @@
  * same click as the mousedown handler). Screenshots go to test-artifacts/m3/.
  *
  * What only a browser can show, and is therefore checked here:
- *  - crosshair colours for white / yellow / red;
+ *  - crosshair: white dot / amber ring / slashed red ring;
  *  - the transformed player's capsule, visor and name label are not drawn;
  *  - exactly one copy appears, drawn with the original's own geometry and
  *    material, and disappears again on return; the original never changes
@@ -118,15 +118,17 @@ const framesRendered = (p: Page, n: number) => p.evaluate((k) => new Promise<voi
   requestAnimationFrame(f);
 }), n);
 /**
- * The crosshair's colour once its CSS colour transition (80 ms) has finished. Reading it right after
+ * The crosshair's look (dot colour, ring colour or "none", slash) once its CSS transitions (up to
+ * 120 ms) have finished. Reading it right after
  * the state changes can catch the fade halfway when the browser delivers frames late. `settled` is
  * false if the transition is still running after 1 s, which would itself be a bug.
  */
 const crosshairColor = (p: Page) => p.evaluate(async () => {
   const el = document.getElementById("crosshair")!;
-  const done = Promise.all(el.getAnimations().map((a) => a.finished)).then(() => true);
+  const done = Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)).then(() => true);
   const settled = await Promise.race([done, new Promise<boolean>((r) => setTimeout(() => r(false), 1000))]);
-  return { color: getComputedStyle(el).backgroundColor, settled };
+  const ring = getComputedStyle(el, "::before"), slash = getComputedStyle(el, "::after");
+  return { color: `dot ${getComputedStyle(el).backgroundColor}, ring ${ring.opacity === "1" ? ring.borderTopColor : "none"}, slash ${slash.opacity === "1"}`, settled };
 });
 async function region(p: Page, cx: number, cy: number, size: number) {
   const x = Math.round(cx - size / 2), y = Math.round(cy - size / 2);
@@ -195,12 +197,12 @@ async function main() {
   const whiteColor = white_.settled ? white_.color : `${white_.color} (transition still running after 1 s)`;
   await alice.page.screenshot({ path: `${OUT}/01-crosshair-white.png` });
   await lookAt(alice, drumCentre);
-  const yellow = await snap(alice.page);
-  const yellow_ = await crosshairColor(alice.page);
-  const yellowColor = yellow_.settled ? yellow_.color : `${yellow_.color} (transition still running after 1 s)`;
-  await alice.page.screenshot({ path: `${OUT}/02-crosshair-yellow-on-drum.png` });
-  check("crosshair is white with no prop under it", white === "none" && white_.settled && /255, 255, 255/.test(whiteColor), `${white}, ${whiteColor}`);
-  check("crosshair turns yellow on a valid prop", yellow.crosshair.state === "target" && yellow.crosshair.prop === drum.id && yellow_.settled && /255, 210, 58/.test(yellowColor), `${JSON.stringify(yellow.crosshair)}, ${yellowColor}`);
+  const ring = await snap(alice.page);
+  const ring_ = await crosshairColor(alice.page);
+  const ringColor = ring_.settled ? ring_.color : `${ring_.color} (transition still running after 1 s)`;
+  await alice.page.screenshot({ path: `${OUT}/02-crosshair-ring-on-drum.png` });
+  check("crosshair is a white dot with no prop under it", white === "none" && white_.settled && /^dot rgba\(255, 255, 255, 0\.85\), ring none, slash false$/.test(whiteColor), `${white}, ${whiteColor}`);
+  check("crosshair opens into an amber ring on a valid prop", ring.crosshair.state === "target" && ring.crosshair.prop === drum.id && ring_.settled && /ring rgb\(255, 199, 110\), slash false$/.test(ringColor), `${JSON.stringify(ring.crosshair)}, ${ringColor}`);
   // Beyond range it is not a target.
   const farTire = FARM_MAP.props.find((p) => p.type === "tire" && p.pos[0] === -9.5)!;
   await lookAt(alice, { x: farTire.pos[0], y: 0.17, z: farTire.pos[2] });
@@ -321,10 +323,10 @@ async function main() {
   const red_ = await crosshairColor(cara.page);
   const redColor = red_.settled ? red_.color : `${red_.color} (transition still running after 1 s)`;
   await cara.page.screenshot({ path: `${OUT}/07-crosshair-red-on-copy.png` });
-  check("crosshair turns red on another player's copy", c1.crosshair.state === "occupied" && red_.settled && /255, 90, 74/.test(redColor), `${JSON.stringify(c1.crosshair)}, ${redColor}`);
+  check("crosshair is a slashed red ring on another player's copy", c1.crosshair.state === "occupied" && red_.settled && /ring rgb\(255, 90, 74\), slash true$/.test(redColor), `${JSON.stringify(c1.crosshair)}, ${redColor}`);
   await lookAt(cara, drumCentre);
   const c2 = await snap(cara.page);
-  check("crosshair turns red on an original someone is already copying", c2.crosshair.state === "occupied" && c2.crosshair.prop === drum.id, JSON.stringify(c2.crosshair));
+  check("crosshair is occupied on an original someone is already copying", c2.crosshair.state === "occupied" && c2.crosshair.prop === drum.id, JSON.stringify(c2.crosshair));
   await cara.page.evaluate(() => (window as any).__niddy.click());
   await sleep(700);
   check("clicking an occupied prop does nothing", (await snap(cara.page)).local!.prop === NO_PROP && (await snap(alice.page)).local!.prop === drum.id);

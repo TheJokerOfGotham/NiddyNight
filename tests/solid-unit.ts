@@ -4,13 +4,13 @@
  *
  *  - props falling over, lying, rolling and getting up: the collider is the prop as it is drawn, on the
  *    ground and out of walls, for every type; the body push uses the same shape;
- *  - nobody stays on a tree canopy or a hay pile, in any form, and nobody gets caught on one;
+ *  - nobody stays on a tree canopy or on the corn, in any form, and nobody gets caught on one;
  *  - the tractor and the pickup are driven as the boxes they are parked as;
  *  - the dog and the horses stop people, moving copies and vehicles, and don't walk into people.
  */
 import {
-  Button, DOG, FARM_MAP, FIXED_DT, HORSES, HUMAN_FORM, HUNTER_FORM, HorseMode, PLAYER_SHAPE, POSE, PROP_TYPES, TRACTOR, TRACTOR_FORM, TRUCK, TRUCK_FORM,
-  createMoveState, dogBody, formFitsAt, formSpec, horseBody, horsePoint, initPhysics, knockOver, posedCollider, pushBodyAt, rotateByQuat, shapeVertices,
+  Button, CORN_GRID, DOG, FARM_MAP, FIXED_DT, HORSES, HUMAN_FORM, HUNTER_FORM, HorseMode, PLAYER_SHAPE, POSE, PROP_TYPES, TRACTOR, TRACTOR_FORM, TRUCK, TRUCK_FORM,
+  cornCellCenter, createMoveState, dogBody, formFitsAt, formSpec, hipHeight, horseBody, horsePoint, initPhysics, knockOver, posedCollider, pushBodyAt, rotateByQuat, shapeVertices,
   type FormSpec, type MoveState, type PropInstance, type PushBody,
 } from "@niddynight/shared";
 import { PlayerBodies } from "../server/src/physics/PlayerBodies.js";
@@ -145,39 +145,53 @@ section("falling over, lying and getting up");
   check("falling against a wall, it stays on its side of it and gets up", through < 0.12 && stuck === "", `${(through * 100).toFixed(0)} cm at most${stuck}`);
 }
 
-section("nobody stays on a tree or a hay pile");
+section("nobody stays on a tree or on the corn");
 {
   const tops = FARM_MAP.shapes.filter((s) => s.slippery);
-  check("the orchard's canopies and every hay pile are slippery", tops.length > 50, `${tops.length} shapes`);
-  check("and the hay piles are pyramids", tops.filter((s) => s.kind === "cylinder" && s.segments === 4 && s.radiusTop === 0).length === 11);
-  // Every one, with a few forms each, all forms in turn: dropped at random on top, idle or pushing up or sideways.
-  const forms = [HUMAN_FORM, HUNTER_FORM, ...FORMS];
-  let k = 0, longest = 0, where = "", tries = 0;
-  const caught: string[] = [];
-  for (const sh of tops) {
-    if (sh.kind !== "cylinder") continue;
-    const tree = sh.segments !== 4, n = tree ? 5 : 40;
-    const [cx, cy, cz] = sh.pos, top = cy + sh.height / 2 + (tree ? 0.6 : 0);
-    for (let i = 0; i < n; i++) {
-      const f = forms[k++ % forms.length]!, a = random() * Math.PI * 2, r = i % 5 === 0 ? 0 : random() * sh.radius * (tree ? 0.9 : 0.6);
-      const x = cx + Math.sin(a) * r, z = cz + Math.cos(a) * r;
-      if (!formFitsAt(phys, f, x, top + 0.1 - f.centerToBase, z)) continue;
-      tries++;
-      const s = put(f, x, top + 0.1, z, random() * 6);
-      const mode = i % 4;
-      let t = 0, up = true;
-      for (; t < 60 * 8 && up; t++) {
-        // 0 nothing held, 1 walking back up, 2 jumping all the time, 3 round it.
-        const to = Math.atan2(-(cx - s.x), -(cz - s.z));
-        step(mode === 0 ? 0 : mode === 1 ? Button.Forward : mode === 2 ? Button.Forward | Button.Jump : Button.Left, to);
-        const off = Math.hypot(s.x - cx, s.z - cz) > sh.radius * 0.6;
-        up = !(s.grounded && (s.y + f.centerToBase < cy - sh.height / 2 + 0.15 || (off && !onSlippery(s, f))));
-      }
-      if (up) caught.push(`${f.type?.id ?? f.key} on ${tree ? "tree" : "hay"} ${cx.toFixed(1)},${cz.toFixed(1)} at ${s.x.toFixed(2)},${(s.y + f.centerToBase).toFixed(2)},${s.z.toFixed(2)} mode ${mode}`);
-      else if (t > longest) { longest = t; where = `${f.type?.id ?? f.key}, mode ${mode}, ${tree ? "tree" : "hay"} ${cx.toFixed(1)},${cz.toFixed(1)}`; }
-    }
+  const trees = tops.filter((s) => s.kind === "cylinder"), corn = tops.filter((s) => s.kind === "hip");
+  check("the orchard's canopies and the corn are slippery", trees.length > 40 && corn.length > 50, `${trees.length} and ${corn.length} shapes`);
+  const top = (x: number, z: number) => corn.reduce((h, s) => Math.max(h, hipHeight(s, x, z)), 0);
+  let bad = 0;
+  for (const c of FARM_MAP.decor.corn) {
+    const x = (c.minX + c.maxX) / 2, z = (c.minZ + c.maxZ) / 2;
+    if (top(x, z) < FARM_MAP.decor.cornHeight + 0.49 || top(c.minX + 1e-6, z) < FARM_MAP.decor.cornHeight) bad++;
   }
-  check("whoever comes down on one slides off, whatever they do", caught.length === 0, caught.length ? `${caught.length} of ${tries}: ${caught.slice(0, 8).join("; ")}` : `${tries} tries, at most ${(longest / 60).toFixed(1)} s (${where})`);
+  let open = 0;
+  CORN_GRID.forEach((line, row) => [...line].forEach((ch, col) => { const c = cornCellCenter(col, row); if (ch !== "#" && top(c.x, c.z) > 0) open++; }));
+  check("the corn's blocks cover every cell of it, rising to a peak or ridge, and no path", bad === 0 && open === 0, `${bad} cells short, ${open} paths covered`);
+
+  // Every tree and every cell of corn, all forms in turn: dropped on top, idle or pushing up or sideways.
+  const forms = [HUMAN_FORM, HUNTER_FORM, ...FORMS];
+  const drops = [
+    ...trees.flatMap((s) => s.kind !== "cylinder" ? [] : Array.from({ length: 5 }, (_, i) => {
+      const a = random() * Math.PI * 2, r = i === 0 ? 0 : random() * s.radius * 0.9;
+      return { on: "tree", cx: s.pos[0], cz: s.pos[2], x: s.pos[0] + Math.sin(a) * r, z: s.pos[2] + Math.cos(a) * r, y: s.pos[1] + s.height / 2 + 0.6, from: s.pos[1] - s.height / 2 };
+    })),
+    // The middle, the middle of an edge, a corner, and two anywhere.
+    ...FARM_MAP.decor.corn.flatMap((c) => [[0.5, 0.5], [1, 0.5], [1, 1], [random(), random()], [random(), random()]].map(([u, v]) => {
+      const x = c.minX + 2 * u!, z = c.minZ + 2 * v!;
+      return { on: "corn", cx: (c.minX + c.maxX) / 2, cz: (c.minZ + c.maxZ) / 2, x, z, y: top(x, z) || FARM_MAP.decor.cornHeight, from: FARM_MAP.decor.cornHeight };
+    })),
+  ];
+  let longest = 0, where = "", tries = 0;
+  const caught: string[] = [];
+  drops.forEach((d, i) => {
+    const f = forms[i % forms.length]!, mode = (i >> 2) % 4;
+    if (!formFitsAt(phys, f, d.x, d.y + 0.3 - f.centerToBase, d.z)) return;
+    tries++;
+    const s = put(f, d.x, d.y + 0.3, d.z, random() * 6), yaw = random() * Math.PI * 2;
+    let t = 0, up = true;
+    for (; t < 60 * 8 && up; t++) {
+      // 0 nothing held, 1 walking back up, 2 jumping all the time, 3 one way.
+      const to = Math.atan2(-(d.cx - s.x), -(d.cz - s.z));
+      step(mode === 0 ? 0 : mode === 1 ? Button.Forward : mode === 2 ? Button.Forward | Button.Jump : Button.Forward, mode === 3 ? yaw : to);
+      up = s.y + f.centerToBase > d.from - 0.05 && !(s.grounded && !onSlippery(s, f));
+    }
+    const name = `${f.type?.id ?? f.key}, mode ${mode}, ${d.on} ${d.cx.toFixed(1)},${d.cz.toFixed(1)}`;
+    if (up) caught.push(`${name} at ${s.x.toFixed(2)},${(s.y + f.centerToBase).toFixed(2)},${s.z.toFixed(2)}`);
+    else if (t > longest) { longest = t; where = name; }
+  });
+  check("whoever comes down on either slides off, whatever they do", caught.length === 0, caught.length ? `${caught.length} of ${tries}: ${caught.slice(0, 12).join("; ")}` : `${tries} tries, at most ${(longest / 60).toFixed(1)} s (${where})`);
 }
 /** Only a slippery shape under it. */
 function onSlippery(s: MoveState, f: FormSpec): boolean {
@@ -185,17 +199,18 @@ function onSlippery(s: MoveState, f: FormSpec): boolean {
   return !!hit && phys.slippery.has(hit.collider.handle);
 }
 {
-  // Walking up to a pile from the ground: it is a wall. And you can jump beside it.
-  const pile = FARM_MAP.shapes.find((s) => s.slippery && s.kind === "cylinder" && s.segments === 4 && Math.abs(s.pos[0] - 40) < 0.1)!;
-  let high = 0, jumped = 0;
-  for (const f of [HUMAN_FORM, HUNTER_FORM, FORMS.find((x) => x.type!.id === "crate")!]) {
-    const s = put(f, pile.pos[0], 0.02, pile.pos[2] + 3);
-    for (let t = 0; t < 120; t++) { step(Button.Forward); high = Math.max(high, s.y + f.centerToBase); }
+  // From a path the corn is a wall: you stay on the ground, can still jump there, and never get onto it.
+  let high = 0, jumped = 0, over = 0;
+  const from = cornCellCenter(1, 15); // the long path along the old north edge, corn on its north side
+  for (const f of [HUMAN_FORM, HUNTER_FORM, ...FORMS]) {
+    const s = put(f, from.x + 8, 0.02, from.z), yaw = 0;
+    for (let t = 0; t < 60; t++) { step(Button.Forward, yaw); high = Math.max(high, s.y + f.centerToBase); }
     let top = 0;
-    for (let t = 0; t < 40; t++) { step(Button.Jump); top = Math.max(top, s.y + f.centerToBase); }
+    for (let t = 0; t < 120; t++) { step(Button.Forward | Button.Jump, yaw); top = Math.max(top, s.y + f.centerToBase); }
     if (top > 0.4) jumped++;
+    if (s.z < from.z - 1) over++;
   }
-  check("walking into a pile you stay on the ground, and can still jump there", high < 0.15 && jumped === 3, `${high.toFixed(2)} m up it, ${jumped} of 3 jumped`);
+  check("walking into the corn you stay on the ground, and can still jump there, but not over it", high < 0.15 && jumped === FORMS.length + 2 && over === 0, `${high.toFixed(2)} m up, ${jumped} of ${FORMS.length + 2} jumped, ${over} got over`);
 }
 
 section("vehicles");

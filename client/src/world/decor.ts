@@ -1,12 +1,12 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { insideRect, propType, type MapDefinition, type Rect } from "@niddynight/shared";
+import { hipHeight, insideRect, propType, type MapDefinition, type Rect } from "@niddynight/shared";
 
 /**
  * Visual-only vegetation, instanced (one draw call per kind). Positions come
  * from a seeded RNG over the map's decor description, so every client
  * generates the identical field. Corn collision is NOT here: it is the
- * invisible blocks in the map, covering the same cells the stalks fill.
+ * invisible blocks in the map (`hip` shapes), covering the same cells the stalks fill and as tall.
  */
 export function buildDecor(map: MapDefinition): THREE.Object3D[] {
   const rng = mulberry32(0x5eed);
@@ -93,6 +93,9 @@ function buildCorn(map: MapDefinition, rng: () => number): THREE.InstancedMesh[]
   const cells = map.decor.corn;
   if (cells.length === 0) return [];
   const perCell = 10;
+  // As tall as what you slide off: the corn rises from the paths to the middle of each stand.
+  const stands = map.shapes.filter((s) => s.kind === "hip");
+  const cornTop = (x: number, z: number) => stands.reduce((top, s) => Math.max(top, hipHeight(s, x, z)), map.decor.cornHeight);
   const geometry = cornStalkGeometry();
   const material = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide });
   let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
@@ -123,7 +126,7 @@ function buildCorn(map: MapDefinition, rng: () => number): THREE.InstancedMesh[]
       const gx = ((k % 4) + 0.1 + rng() * 0.8) / 4;
       const gz = (Math.floor(k / 4) + 0.1 + rng() * 0.8) / 3;
       p.set(lerp(cell.minX + 0.15, cell.maxX - 0.15, gx), 0, lerp(cell.minZ + 0.15, cell.maxZ - 0.15, gz));
-      const h = map.decor.cornHeight * (0.95 + rng() * 0.2);
+      const h = cornTop(p.x, p.z) * (0.95 + rng() * 0.2);
       q.setFromEuler(new THREE.Euler((rng() - 0.5) * 0.12, rng() * Math.PI * 2, (rng() - 0.5) * 0.12));
       s.set(1, h, 1);
       const i = mesh.count++;
@@ -212,6 +215,9 @@ function footprint(sh: MapDefinition["shapes"][number]): Rect {
     hz = rotated ? r : sh.size[2] / 2;
   } else if (sh.kind === "cylinder") {
     hx = hz = Math.max(sh.radius, sh.height / 2 * (sh.rot ? 1 : 0));
+  } else if (sh.kind === "hip") {
+    hx = sh.length / 2;
+    hz = sh.width / 2;
   } else if (sh.kind === "ramp") {
     hx = hz = Math.max(sh.length, sh.width) / 2;
   } else {

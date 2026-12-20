@@ -1,4 +1,4 @@
-import { cylinderPoints, eulerToQuat, prismPoints, quantize, rampPoints } from "../map/geometry.js";
+import { cylinderPoints, eulerToQuat, hipPoints, prismPoints, quantize, rampPoints } from "../map/geometry.js";
 import type { MapShape } from "../map/types.js";
 
 type Quat = { x: number; y: number; z: number; w: number };
@@ -23,6 +23,8 @@ export function shapeVertices(shape: MapShape): Array<[number, number, number]> 
     // Cap centres are on the hull already; nothing else to add.
   } else if (shape.kind === "ramp") {
     local = rampPoints(shape);
+  } else if (shape.kind === "hip") {
+    local = hipPoints(shape);
   } else {
     local = prismPoints(shape);
   }
@@ -47,6 +49,8 @@ export function scaleShape(shape: MapShape, s: number): MapShape {
       return { ...shape, pos, width: shape.width * s, height: shape.height * s, depth: shape.depth * s };
     case "ramp":
       return { ...shape, pos, length: shape.length * s, width: shape.width * s, heightLow: shape.heightLow * s, heightHigh: shape.heightHigh * s };
+    case "hip":
+      return { ...shape, pos, length: shape.length * s, width: shape.width * s, wall: shape.wall * s };
   }
 }
 

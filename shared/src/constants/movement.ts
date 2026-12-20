@@ -234,7 +234,7 @@ function vehicleMove(v: VehicleParams): MoveParams {
   };
 }
 
-/** Sliding off things nobody can stay on (map shapes marked `slippery`: tree canopies, hay piles). */
+/** Sliding off things nobody can stay on (map shapes marked `slippery`: tree canopies, the corn). */
 export const SLIDE = {
   /** Speed away from the shape's middle (m/s): at once, its growth (m/s²) and its top. */
   minSpeed: 1.6,

@@ -1,6 +1,6 @@
 import RAPIER from "@dimforge/rapier3d-compat";
 import { PLAYER_SHAPE } from "../constants/movement.js";
-import { cylinderPoints, eulerToQuat, prismPoints, rampPoints } from "../map/geometry.js";
+import { cylinderPoints, eulerToQuat, hipPoints, prismPoints, rampPoints } from "../map/geometry.js";
 import type { MapDefinition, MapShape } from "../map/types.js";
 import { shapeVertices } from "../props/bounds.js";
 
@@ -14,14 +14,21 @@ export function initPhysics(): Promise<void> {
   return initPromise;
 }
 
-export interface SlipperyShape { x: number; z: number; radius: number; bottom: number; top: number }
+/** Middle, and for a long one half its ridge (`ax`, `az`); its extent from there, its bottom and top. */
+export interface SlipperyShape { x: number; z: number; ax: number; az: number; radius: number; bottom: number; top: number }
 
 function slipperyShape(shape: MapShape): SlipperyShape {
-  const [x, , z] = shape.pos, out = { x, z, radius: 0, bottom: Infinity, top: -Infinity };
+  const [x, , z] = shape.pos, out = { x, z, ax: 0, az: 0, radius: 0, bottom: Infinity, top: -Infinity };
   for (const [vx, vy, vz] of shapeVertices(shape)) {
     out.radius = Math.max(out.radius, Math.hypot(vx - x, vz - z));
     out.bottom = Math.min(out.bottom, vy);
     out.top = Math.max(out.top, vy);
+  }
+  if (shape.kind === "hip") {
+    const l = shape.length / 2, w = shape.width / 2, m = Math.min(l, w);
+    out.ax = l - m;
+    out.az = w - m;
+    out.radius = m * Math.SQRT2;
   }
   return out;
 }
@@ -38,7 +45,7 @@ export interface PhysicsWorld {
   rapier: Rapier;
   world: RAPIER.World;
   controller: RAPIER.KinematicCharacterController;
-  /** Colliders of the map's `slippery` shapes, by handle: the middle bodies slide away from, and their extent. */
+  /** Colliders of the map's `slippery` shapes, by handle: the middle (or ridge) bodies slide away from, and their extent. */
   slippery: ReadonlyMap<number, SlipperyShape>;
   dispose(): void;
 }
@@ -62,6 +69,9 @@ export function colliderDescForShape(shape: MapShape): RAPIER.ColliderDesc | nul
       break;
     case "ramp":
       desc = RAPIER.ColliderDesc.convexHull(new Float32Array(rampPoints(shape)));
+      break;
+    case "hip":
+      desc = RAPIER.ColliderDesc.convexHull(new Float32Array(hipPoints(shape)));
       break;
   }
   if (!desc) return null;
@@ -133,7 +143,7 @@ export function collisionFingerprint(map: MapDefinition, propCollision: (type: s
     const q = eulerToQuat(s.rot);
     values.push(s.pos[0], s.pos[1], s.pos[2], q.x, q.y, q.z, q.w, s.slippery ? 1 : 0);
     if (s.kind === "box") values.push(...s.size);
-    else values.push(...(s.kind === "cylinder" ? cylinderPoints(s) : s.kind === "ramp" ? rampPoints(s) : prismPoints(s)));
+    else values.push(...(s.kind === "cylinder" ? cylinderPoints(s) : s.kind === "ramp" ? rampPoints(s) : s.kind === "hip" ? hipPoints(s) : prismPoints(s)));
   }
   for (const p of map.props) {
     const c = propCollision(p.type);

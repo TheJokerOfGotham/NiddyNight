@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import {
-  cylinderPoints,
+  cylinderPoints, hipPoints,
   eulerToQuat,
   prismPoints,
   rampPoints,
@@ -162,7 +162,7 @@ function addShape(b: Builder, shape: MapShape, index: number, decor: DecorDefini
     return;
   }
 
-  const pts = shape.kind === "cylinder" ? cylinderPoints(shape) : shape.kind === "ramp" ? rampPoints(shape) : prismPoints(shape);
+  const pts = shape.kind === "cylinder" ? cylinderPoints(shape) : shape.kind === "ramp" ? rampPoints(shape) : shape.kind === "hip" ? hipPoints(shape) : prismPoints(shape);
   const v = (i: number) => P(pts[i * 3]!, pts[i * 3 + 1]!, pts[i * 3 + 2]!);
   if (shape.kind === "ramp") {
     // Vertices 0..3 are the -Z side (base, base, top high, top low), 4..7 the +Z side.
@@ -180,6 +180,25 @@ function addShape(b: Builder, shape: MapShape, index: number, decor: DecorDefini
     quad(4, 5, 6, 7, 4); // +Z side
     quad(1, 2, 6, 5, 5); // high end
     quad(0, 3, 7, 4, 6); // low end
+    return;
+  }
+  if (shape.kind === "hip") {
+    // Corners 0..3 at the base, 4..7 above them, then the ends of the ridge (towards -x/-z, +x/+z).
+    const mid = new THREE.Vector3();
+    for (let i = 0; i < 8; i++) mid.add(v(i));
+    mid.multiplyScalar(1 / 8);
+    const alongX = shape.length >= shape.width;
+    const face = (s: number, ...c: number[]) => {
+      const col = shade(base, hash(index, s));
+      for (let i = 2; i < c.length; i++) b.tri(v(c[0]!), v(c[i - 1]!), v(c[i]!), col, mid);
+    };
+    face(1, 0, 1, 2, 3);
+    for (let i = 0; i < 4; i++) face(2 + i, i, (i + 1) % 4, 4 + (i + 1) % 4, 4 + i);
+    // The roof: -z, +x, +z, -x.
+    face(6, 4, 5, ...(alongX ? [9, 8] : [8]));
+    face(7, 5, 6, ...(alongX ? [9] : [9, 8]));
+    face(8, 6, 7, ...(alongX ? [8, 9] : [9]));
+    face(9, 7, 4, ...(alongX ? [8] : [8, 9]));
     return;
   }
   if (shape.kind === "prism") {

@@ -14,8 +14,10 @@ import { CORNFIELD } from "./layout.js";
  * Openings: east edge rows 5, 11 (to the orchard), 21 and 27 (to the yard);
  * south edge cols 2, 7 (cellar stairwell B) and 16.
  *
- * Collision: each horizontal run of corn cells becomes one invisible box,
- * 2.4 m tall (too tall to jump, even for a prop). Visuals: stalks instanced inside the same cells.
+ * Collision: each largest rectangle of corn cells becomes one invisible block, 2.4 m tall at its
+ * edges (too tall to jump, even for a prop) with a hipped, slippery roof. They overlap, and
+ * together the roofs slope down to the nearest path everywhere, so nobody can stay on top of the corn.
+ * Visuals: stalks instanced inside the same cells, as tall as that roof.
  */
 export const CORN_GRID = [
   "####################",
@@ -68,20 +70,40 @@ export function cornCellCenter(col: number, row: number): { x: number; z: number
   return { x: (r.minX + r.maxX) / 2, z: (r.minZ + r.maxZ) / 2 };
 }
 
+/** Every rectangle of corn cells that can't be made any larger, in metres. */
+function largestCornRects(): Rect[] {
+  const corn = (col: number, row: number) => CORN_GRID[row]?.[col] === "#";
+  const span = (a: number, b: number, test: (i: number) => boolean) => { for (let i = a; i <= b; i++) if (!test(i)) return false; return true; };
+  const out: Rect[] = [];
+  for (let row0 = 0; row0 < CORN_GRID.length; row0++) {
+    for (let col0 = 0; col0 < CORN_GRID[row0]!.length; col0++) {
+      let col1 = Infinity;
+      for (let row1 = row0; corn(col0, row1); row1++) {
+        let c = col0;
+        while (c < col1 && corn(c + 1, row1)) c++;
+        col1 = c;
+        const column = (col: number) => span(row0, row1, (r) => corn(col, r)), line = (row: number) => span(col0, col1, (k) => corn(k, row));
+        if (column(col0 - 1) || column(col1 + 1) || line(row0 - 1) || line(row1 + 1)) continue;
+        const a = cornCellRect(col0, row0), b = cornCellRect(col1, row1);
+        out.push({ minX: a.minX, maxX: b.maxX, minZ: a.minZ, maxZ: b.maxZ });
+      }
+    }
+  }
+  return out;
+}
+
 export function buildCornfield(): { shapes: MapShape[]; cornCells: Rect[] } {
   const shapes: MapShape[] = [];
   const cornCells: Rect[] = [];
   CORN_GRID.forEach((line, row) => {
-    let col = 0;
-    while (col < line.length) {
-      if (line[col] !== "#") { col++; continue; }
-      const start = col;
-      while (col < line.length && line[col] === "#") col++;
-      const a = cornCellRect(start, row), b = cornCellRect(col - 1, row);
-      shapes.push(block(a.minX, 0, a.minZ, b.maxX, CORNFIELD.cornHeight, a.maxZ, 0, { visible: false }));
-      for (let c = start; c < col; c++) cornCells.push(cornCellRect(c, row));
-    }
+    for (let col = 0; col < line.length; col++) if (line[col] === "#") cornCells.push(cornCellRect(col, row));
   });
+  for (const r of largestCornRects()) {
+    shapes.push({
+      kind: "hip", pos: [(r.minX + r.maxX) / 2, 0, (r.minZ + r.maxZ) / 2], length: r.maxX - r.minX, width: r.maxZ - r.minZ,
+      wall: CORNFIELD.cornHeight, slope: CORNFIELD.cornSlope, color: 0, visible: false, slippery: true,
+    });
+  }
 
   const find = (ch: string): { x: number; z: number } => {
     const row = CORN_GRID.findIndex((l) => l.includes(ch));

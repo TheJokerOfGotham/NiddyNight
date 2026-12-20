@@ -5,7 +5,7 @@ import { yawToQuat } from "../map/geometry.js";
 import { normalizeAngle } from "../protocols/messages.js";
 import { Button, DRIVE_STEPS, type MoveInput, type MoveState } from "../types/player.js";
 import { leanOf, poseOffset, poseReach, poseRotation } from "./pose.js";
-import type { PhysicsWorld } from "./world.js";
+import type { PhysicsWorld, SlipperyShape } from "./world.js";
 
 /**
  * Advances one player by one fixed timestep. This is the ONLY movement code in
@@ -659,7 +659,7 @@ function slide(phys: PhysicsWorld, collider: RAPIER.Collider, state: MoveState, 
 }
 
 /**
- * Nobody stays on top of a `slippery` shape (tree canopies, hay piles). A body whose last move left
+ * Nobody stays on top of a `slippery` shape (tree canopies, the corn). A body whose last move left
  * it on one, with nothing else under it, gets a velocity outward and down from the shape's middle
  * (along a wall, if one is in the way), can't hold or climb back, and doesn't count as standing:
  * no jump from there. True if it is sliding. Call it right after the move; `collider` is still
@@ -675,8 +675,13 @@ function slideOff(phys: PhysicsWorld, collider: RAPIER.Collider, state: MoveStat
     const top = c?.collider && c.normal1.y > SLIDE.minUp ? phys.slippery.get(c.collider.handle) : undefined;
     if (!top) continue;
     on = true;
-    const x = state.x - top.x, z = state.z - top.z, d = Math.hypot(x, z);
-    if (d < 1e-3) continue;
+    const { x, z } = fromRidge(top, state), d = Math.hypot(x, z);
+    if (d < 1e-3) {
+      // On the ridge of a long one: off it to a side.
+      const l = Math.hypot(top.ax, top.az);
+      if (l > 0) { tx = -top.az / l; tz = top.ax / l; }
+      continue;
+    }
     tx = -z / d; tz = x / d;
     dx += x / d; dz += z / d;
   }
@@ -685,7 +690,8 @@ function slideOff(phys: PhysicsWorld, collider: RAPIER.Collider, state: MoveStat
     if (!ctrl.computedGrounded()) return false;
     let near: number = SLIDE.reach;
     for (const s of phys.slippery.values()) {
-      const x = state.x - s.x, z = state.z - s.z, d = Math.hypot(x, z) - s.radius;
+      if (Math.abs(state.x - s.x) > s.ax + s.radius + near || Math.abs(state.z - s.z) > s.az + s.radius + near) continue;
+      const { x, z } = fromRidge(s, state), d = Math.hypot(x, z) - s.radius;
       if (d >= near || state.y < s.bottom || state.y > s.top + SLIDE.reach) continue;
       near = d;
       on = true;
@@ -726,6 +732,12 @@ function slideOff(phys: PhysicsWorld, collider: RAPIER.Collider, state: MoveStat
   const jammed = Math.hypot(m.x, m.y, m.z) < 1e-3;
   state.vy = jammed ? SLIDE.hop : walls > 0 ? 0 : -speed * SLIDE.fall;
   return true;
+}
+
+/** From the nearest point of a slippery shape's ridge (its middle, if it has none) to a body. */
+function fromRidge(s: SlipperyShape, at: { x: number; z: number }): { x: number; z: number } {
+  const x = at.x - s.x, z = at.z - s.z;
+  return { x: x - Math.max(-s.ax, Math.min(s.ax, x)), z: z - Math.max(-s.az, Math.min(s.az, z)) };
 }
 
 /** Brakes horizontal velocity by up to `decel`·dt. */

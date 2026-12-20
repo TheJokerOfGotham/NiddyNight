@@ -228,10 +228,10 @@ you're using:
   hallway. A staircase in the hallway leads to the attic under the gable roof. Lit windows and the
   porch lamp spill warm light into the yard.
 - **Barn:** big west doors facing the yard, an east side door, and a north back door toward the
-  silos. Stalls, hay piles, tractor, workbench, and a hayloft reached by stairs. Every loose hay pile on
-  the farm is a four-sided pyramid you slide off (see [slippery shapes](#one-map-definition-two-consumers)).
+  silos. Stalls, hay stacks, tractor, workbench, and a hayloft reached by stairs.
 - **Cornfield:** a 20×16 grid of 2 m cells (`shared/src/map/farm/cornfield.ts`). The corn is
-  2.4 m tall, which blocks sight and can't be jumped. There are two clearings (scarecrow, broken
+  2.4 m tall at the paths and rises towards the middle of each stand (2.9 m in a single row), which
+  blocks sight and can't be jumped; nobody can stay on top of it, you slide off into the nearest path. There are two clearings (scarecrow, broken
   cart), no dead ends, and five exits: two east to the yard, three south, one of which is
   stairwell B.
 - **Silo yard:** two silos with a grain auger, a lean-to shed, a fuel tank, a tractor and a plough,
@@ -284,7 +284,7 @@ you're using:
 ### One map definition, two consumers
 
 `shared/src/map/` describes the farm as plain data (`MapDefinition`). It contains primitive
-shapes (boxes, N-sided cylinders and cones, triangular prisms, ramps), point lights, spawn points, and a
+shapes (boxes, N-sided cylinders and cones, triangular prisms, ramps, hipped blocks), point lights, spawn points, and a
 description of visual-only vegetation. Higher-level builders (`wall()` with door/window openings,
 `stairs()`, `gableRoof()`, `slab()` with holes, furniture kits) only produce these primitives.
 `stairs()` draws its steps without collision and adds one invisible ramp along the middle of the
@@ -306,10 +306,12 @@ shared/src/map/farm/*.ts ──► FARM_MAP (shapes, lights, decor)
   with 20,000 random rays cast against both.
 - Shapes can be `collide: false` (rugs, lamp shades, decorative boundary fence) or
   `visible: false` (corn blocks, the invisible boundary walls).
-- A cone can be `slippery: true` (the orchard's canopies, `hayPile()`): whoever comes down on it, as a
+- A shape can be `slippery: true` (the orchard's canopies, the corn): whoever comes down on it, as a
   person or a prop, slides outwards and off at up to 4.5 m/s (`SLIDE` in
-  `shared/src/constants/movement.ts`) and can't jump or come to rest there. Walking against the foot of a
-  hay pile is like walking against a wall.
+  `shared/src/constants/movement.ts`) and can't jump or come to rest there.
+- The corn is made of `hip` shapes, invisible blocks with a hipped roof (a pyramid over a square, a ridge
+  over a row), one for every largest rectangle of corn cells. They overlap into one roof that falls
+  towards the nearest path everywhere, and the stalks are drawn as tall as it (`hipHeight()`).
 - **The cellar is carved, not built.** The ground is a thick slab with the cellar rooms,
   corridors and stairwells cut out (`subtractRects`), so the cellar walls are the faces of the
   surrounding ground. Rooms get a thin ceiling slab whose top is the yard surface.
@@ -1323,7 +1325,7 @@ needs real rendering or input.
 | `npm run test:match` | nothing | unit | Match rules (start needs 2 ready players, countdown/cancel, exactly one hunter (the player who picked it), role selection (exclusive Hunter slot, switching, simultaneous requests, leaving frees the slot, invalid requests, two-hunter guard, changes cancel the countdown, locked during a match, picks kept between matches), fixed roles, spectators, end conditions, back to lobby) and combat rules in the real farm (valid hit, damage, knockback and tip, cooldown incl. same-tick swings, survivors can't attack, inactive match, range, cone, walls, ordinary props, human-form survivors take full damage, health floor and downing, downed/protected survivors can't be hit), round phases (head start, hunter held, timer, time-up, results and their numbers, every win condition) |
 | `npm run test:round` | nothing | unit | Round rules in the real farm: objectives (range, floor, line of sight, persistent progress, interruption by movement / damage / leaving / release, two workers per machine, all 7 machines and all 21 five-of-seven combinations, both doors after 5), **skill checks** (start, success, miss, no press, mashing, frame-exact timing, interruptions, two workers, difficulty), **prisons** (nearest, overflow, rescue at each, simultaneous captures, timeouts), downing (frozen, recovery), capture (range, LOS, interruptions, cage slot, second capture permanent, cage timeout), rescue (interruptions, longest-caged first, health, protection), escape (closed gate, hold time, leaving the zone), disconnects while working / downed / captured / channelling |
 | `npm run test:headjump` | nothing | unit | Milestone 8 head-jump in the real farm physics: a landing on the crown stuns for exactly 6 s (360 ticks), movement / attack / abilities / interact masked, capture interrupted, the longest-held captive freed; misses (beside, sliding off, too slow, from below); one trigger per landing; immunity; per-survivor cooldown; nobody captured gives only a bonk; two jumpers at once; human-form survivors can't |
-| `npm run test:solid` | nothing | unit | What is solid, on the real farm: every prop type's collider follows it falling, rolling and getting up, also against walls; what others bump into is the prop on its side; nobody stays on a canopy or hay pile; the driven tractor and pickup are their parked box, and a minute's drive never ends inside anything; nobody walks, rolls or drives through the dog or a horse |
+| `npm run test:solid` | nothing | unit | What is solid, on the real farm: every prop type's collider follows it falling, rolling and getting up, also against walls; what others bump into is the prop on its side; nobody stays on a canopy or on the corn, whatever form they drop onto it in; the driven tractor and pickup are their parked box, and a minute's drive never ends inside anything; nobody walks, rolls or drives through the dog or a horse |
 | `npm run test:separation` | nothing | unit | Soft body separation (`BALANCE.bodyPush`) in the real farm physics: overlapping bodies pushed apart symmetrically, a walker can't pass through someone in the open, a body pinned against a wall gives way without entering it, hunter / disguised survivor / decoy pairs collide, a prop on the hunter's crown isn't pushed off, the client's predicted share matches the server |
 | `npm run test:placement` | nothing | unit | Milestone 8 seeded placement over hundreds of seeds: deterministic, every prop supported and overlap-free, machines, prison locks, escape zones, door swings, switches, spawns, keep-outs and walking routes clear, fallbacks valid, quantised poses; time per layout |
 | `npm run test:chaos` | nothing | unit | Milestone 6 in the real farm physics: **scan** (only active disguised survivors in range; not ordinary props, decoys, human-form, downed or far ones; quarters relative to facing; result shape; cooldown; roles; phase; mid-slam), **slam** (held during wind-up, recovery, cooldown, air, radius, knockback and tip, damage floor, walls shield, protection, human form hit too, evadable by a large prop 3.2 m out, decoys hit), **decoys** (disguise needed, placement beside you, no overlap, rests on the ground, cooldown, limits, expiry, allowance reset, keep-out at objectives / door swings / escape zone, a swing hits it like a player, three hits down it silently, capture reveals it, never escapes), **burst** (per size: capped speed, distance vs walking; facing; cooldown kept across transforms; walls; air; human form; input rules), **doors** (toggle, blocks movement, cooldown, reopen, anti-trap, range, both sides, reset), **lights** (toggle, groups independent, cooldown, auto-restore with flicker, switch back on, event flicker, groups near a spot), **distractions** (hunter can't, delay, never names who, cooldowns, use limit), **no anti-camping** (Milestone 8: a hunter waiting at a prison or door changes nothing) |

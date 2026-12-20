@@ -2245,8 +2245,12 @@ export class GameSession {
         else if (p.role === "survivor") outcomes.push({ name: p.name, outcome: p.publicStatus === "in_play" ? "survived" : p.publicStatus });
       });
       this.hud.setResultPlayers(outcomes);
+      // Won or lost with our team, as the title says (a captured survivor wins if a teammate got out). Spectators and a round without a winner keep the normal music.
+      const side = role === "survivor" ? "survivors" : role === "hunter" ? "hunter" : null;
+      this.effects.setResult(side === null || room.winner === "none" ? null : side === room.winner ? "win" : "lose");
     } else {
       this.hud.setResults(null);
+      this.effects.setResult(null);
     }
 
     // In-room lobby panel (warm-up / countdown) and the in-match voice widget: 10 times a second is plenty
@@ -2660,6 +2664,7 @@ export class GameSession {
         global: this.room?.voiceGlobal ?? false, allowed: this.voice.allowedPeers, peers: this.voice.peerInfo(), speaking: this.voice.speaking,
       } : null,
       dread: { target: this.dreadTarget, value: this.dreadValue, vignette: Number(getComputedStyle(document.getElementById("dread")!).opacity), downedVignette: document.getElementById("vignette")!.classList.contains("downed"), audio: this.effects.dreadState() },
+      resultMusic: this.effects.resultState(),
       lobbyStatus: this.room && (this.room.phase === "lobby" || this.room.phase === "countdown") ? (document.getElementById("lp-status")?.textContent ?? "") : "",
       copies: this.propView.copyList().map((c) => c.key),
       objectives: this.room ? Array.from({ length: this.room.objectives.length }, (_, i) => ({ ...this.room!.objectives.at(i)! })) : [],

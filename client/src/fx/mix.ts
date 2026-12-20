@@ -13,6 +13,8 @@ import type { SoundName } from "./SoundBank.js";
 export const LEVELS: Record<SoundName, number> = {
   // Loops (ambience bus). Continuous tension sounds stay under the music they replace: they wear the ear out fastest.
   music: -30, chase: -37, downed: -33, wind: -31, crickets: -38, generator: -30, tractor: -21, truck: -20,
+  // The results screen: well over the music bed it replaces, but under the voice chat that opens to everyone then.
+  win: -20, lose: -20,
   // Ambience
   owl: -23, dog: -23, cow: -24, creak: -21, thunder: -20, heartbeat: -31, clock: -30,
   // People

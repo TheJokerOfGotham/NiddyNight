@@ -55,6 +55,7 @@ type Snap = {
   skillResult: boolean | null;
   bangMark: number;
   results: { winner: string; escaped: number; captured: number; objectives: number; seconds: number } | null;
+  resultMusic: { outcome: string | null; started: boolean; musicGain: number };
   camera: { x: number; y: number; z: number };
   crosshair: { state: string };
   viewModelVisible: boolean;
@@ -97,6 +98,12 @@ await victim.page.fill("#code-input", code);
 await victim.page.click("#join-btn");
 await victim.page.waitForSelector("#hud:not([hidden])");
 for (const p of [hunter.page, victim.page]) await p.evaluate(() => { document.getElementById("pause")!.hidden = true; });
+// The hunter skips the lineup, so nothing has unlocked their audio yet: click the farm like a player would.
+await hunter.page.mouse.click(480, 200);
+await sleep(200);
+await hunter.page.evaluate(() => { document.exitPointerLock(); });
+await sleep(200);
+await hunter.page.evaluate(() => { document.getElementById("pause")!.hidden = true; });
 const bots: NetBot[] = [];
 /** A bot teleports (test hook) and waits until the server has moved it. */
 async function botTo(b: NetBot, at: Vec3, dx = 0, dz = 0) {
@@ -500,9 +507,13 @@ check("results screen on both: survivors win", ended && vTitle === "Survivors wi
 check("results list escapes, captures, objectives and round time", vr.results!.escaped === 5 && vr.results!.captured === 0 && vr.results!.objectives === 5 && /Escaped\s*5/.test(table) && /Objectives\s*5 of 7/.test(table) && /Round time\s*\d+:\d\d/.test(table), table.replace(/\s+/g, " "));
 await victim.page.screenshot({ path: `${OUT}/14-results-survivor.png` });
 await hunter.page.screenshot({ path: `${OUT}/15-results-hunter.png` });
+const vm = vr.resultMusic, hm = (await snap(hunter.page)).resultMusic;
+check("results music: the winning tune for the survivor, the losing one for the hunter", vm.outcome === "win" && vm.started && hm.outcome === "lose" && hm.started, `${JSON.stringify(vm)} / ${JSON.stringify(hm)}`);
 const lobbyAgain = await waitFor(async () => (await snap(victim.page)).phase === "lobby" && (await snap(hunter.page)).phase === "lobby", (T.endedHoldTicks / 60) * 1000 + 4000);
 await sleep(400);
 check("back to the lobby: results closed, warm-up again", lobbyAgain && (await victim.page.isHidden("#results")) && (await text(victim.page, "#role-badge")) === "WARM-UP" && (await snap(victim.page)).me!.status === "none");
+const lm = (await snap(victim.page)).resultMusic;
+check("back to the lobby: the results music is over", lm.outcome === null && !lm.started, JSON.stringify(lm));
 
 for (const b of bots) await b.room.leave(true);
 await hunter.ctx.close();

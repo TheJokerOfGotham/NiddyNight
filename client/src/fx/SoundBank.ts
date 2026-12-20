@@ -8,6 +8,8 @@ import { levelGain } from "./mix.js";
 const SOUNDS = {
   // Loops (see `LOOP_SECONDS`)
   music: 1, chase: 1, downed: 1, wind: 1, crickets: 1, generator: 1, tractor: 1, truck: 1,
+  // The results screen: the round won or lost, played once
+  win: 1, lose: 1,
   // Ambience
   owl: 2, dog: 1, cow: 1, creak: 3, thunder: 2, heartbeat: 1, clock: 2,
   // People

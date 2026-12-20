@@ -11,6 +11,14 @@ music_1.mp3
   Atmospheric game music by BloodPixelHero -- https://freesound.org/s/609664/ -- License: Attribution 4.0
   https://creativecommons.org/licenses/by/4.0/
 
+win_1.mp3 (results screen, round won)
+  "Victory Fanfare (Light Wills Ever) no drums" by SilverIllusionist is licensed under CC BY 4.0. To view a copy of this license, visit https://creativecommons.org/licenses/by/4.0/.
+  https://freesound.org/people/SilverIllusionist/sounds/669323
+
+lose_1.mp3 (results screen, round lost)
+  "Scene Ending Music.mp3" by dominictreis is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+  https://freesound.org/people/dominictreis/sounds/400664
+
 
 THE BROKEN PICKUP
 -----------------

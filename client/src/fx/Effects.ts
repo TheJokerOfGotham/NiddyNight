@@ -23,6 +23,9 @@ const PUDDLE_SECONDS = 6;
 /** Prop sound families, counted for tests. */
 export type PropSoundKind = "impact" | "roll" | "squeak" | "rattle" | "creak" | "tick" | "birds" | "cupboard" | "spill";
 
+/** How the round ended for this player. */
+export type RoundOutcome = "win" | "lose";
+
 /**
  * Particles and sound, everything allocated up front:
  *  - pooled particle bursts (dust where a swing lands, sparks at a worked
@@ -76,6 +79,9 @@ export class Effects {
   private dread = 0;
   /** Downed (our survivor): the heartbeat races and a tense drone plays over everything. */
   private downed = false;
+  /** The results screen's music: what this player should hear, and what is playing. */
+  private result: RoundOutcome | null = null;
+  private resultMusic: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
   private nextBeat = 0;
   private beatCount = 0;
   private beatSeed = 3;
@@ -282,6 +288,39 @@ export class Effects {
   /** We're downed (or being carried): intense music until we're up, caged or out. */
   setDowned(on: boolean): void {
     this.downed = on;
+  }
+
+  /**
+   * The results screen: the winning or losing music once, in place of the music bed. Null fades it
+   * out (back to the lobby) and the bed returns. Called every frame; only a change does anything.
+   */
+  setResult(outcome: RoundOutcome | null): void {
+    if (outcome !== this.result) {
+      this.result = outcome;
+      const old = this.resultMusic;
+      this.resultMusic = null;
+      if (old && this.audio) {
+        old.gain.gain.setTargetAtTime(0, this.audio.currentTime, 0.25);
+        old.src.stop(this.audio.currentTime + 1.5);
+      }
+    }
+    const ctx = this.audio;
+    if (!outcome || this.resultMusic || !ctx || !this.ambBus || ctx.state !== "running") return;
+    const take = this.bank.pick(outcome, 0);
+    if (!take) return; // not loaded yet
+    // Not through play(): it must not be dropped when many sounds are playing, and it has to be fadeable.
+    const src = ctx.createBufferSource();
+    src.buffer = take.buffer;
+    const gain = ctx.createGain();
+    gain.gain.value = take.gain;
+    src.connect(gain).connect(this.ambBus);
+    src.start();
+    this.resultMusic = { src, gain };
+  }
+
+  /** Results music state (tests). */
+  resultState(): { outcome: RoundOutcome | null; started: boolean; musicGain: number } {
+    return { outcome: this.result, started: this.resultMusic !== null, musicGain: this.bedGain("music") };
   }
 
   /** Heartbeat / music state (tests and the debug snapshot). */
@@ -845,7 +884,8 @@ export class Effects {
     if (!ctx || !this.beatBus || ctx.state !== "running") return;
     const h = heartbeat(this.downed ? 1 : this.dread);
     const now = ctx.currentTime;
-    this.setBed("music", h.music, 0.8);
+    // The results music has the stage to itself.
+    this.setBed("music", this.result ? 0 : h.music, this.result ? 0.3 : 0.8);
     // The music darkens as the dread grows.
     this.musicFilter?.frequency.setTargetAtTime(MUSIC_OPEN_HZ * Math.pow(0.05, this.dread), now, 0.8);
     // The chase layer follows the dread (silent while downed: the downed drone takes over).

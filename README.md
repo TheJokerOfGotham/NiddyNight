@@ -1073,6 +1073,9 @@ when "guarded") is gone. Survivors answer a camping hunter differently now:
   chase layer builds: a recorded high-tension drone, louder as the hunter closes in. Beats are
   scheduled ahead on the audio clock (steady even when frames hitch), with a little variation in
   timing and pitch.
+- **Results music:** when a round ends, the music bed gives way to a short victory fanfare for the winning side and a
+  mournful piece for the losing side (the team's result, so a captured survivor still wins if a teammate escaped). Each
+  plays once, on the ambience bus, and fades if the lobby comes first. Spectators, and rounds without a winner, keep the bed.
 - All tuning lives in `PROXIMITY` in `shared/src/social.ts`.
 
 ### HUD

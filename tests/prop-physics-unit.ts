@@ -283,7 +283,7 @@ section("Camera");
 // ------------------------------------------------------------------ health
 section("Health rules");
 const player = (health = 100): HealthPlayer & { role: "survivor"; alive: boolean } => ({
-  role: "survivor", alive: true, status: "active", health, propHealth: 0, milkHealth: 0, lastHurtTick: -Infinity, regenCarry: 0, disguiseLockedUntil: 0, breakPending: false,
+  role: "survivor", alive: true, status: "active", sprinting: false, health, propHealth: 0, milkHealth: 0, lastHurtTick: -Infinity, regenCarry: 0, disguiseLockedUntil: 0, breakPending: false,
 });
 check("disguise pools are below the human maximum, larger props sturdier", propHealthMax("small") < propHealthMax("medium") && propHealthMax("medium") < propHealthMax("large") && propHealthMax("large") < BALANCE.survivor.maxHealth,
   `${propHealthMax("small")} / ${propHealthMax("medium")} / ${propHealthMax("large")} (human ${BALANCE.survivor.maxHealth})`);
@@ -334,9 +334,13 @@ check("disguise pools are below the human maximum, larger props sturdier", propH
   check("no regeneration while being hurt (until the delay after the last damage)", p.health === 40);
   run(60 * 5 + 1);
   check(`then slow regeneration: ${BALANCE.survivor.regen.perSecond} health per second`, p.health === 40 + 5 * BALANCE.survivor.regen.perSecond, `${p.health}`);
+  p.sprinting = true; run(60 * 5);
+  check("no regeneration while sprinting", p.health === 40 + 5 * BALANCE.survivor.regen.perSecond, `${p.health}`);
+  p.sprinting = false; run(60);
+  check("...and it resumes right after the sprint (no new wait)", p.health === 40 + 6 * BALANCE.survivor.regen.perSecond, `${p.health}`);
   HealthRules.hurt(p, 1, tick, false, false);
   run(60 * 3);
-  check("a new hit restarts the wait", p.health === 45);
+  check("a new hit restarts the wait", p.health === 46);
   const h = p.health;
   run(D + 60 * 5, false);
   check("no regeneration outside an active round", p.health === h);

@@ -15,7 +15,8 @@ export const BALANCE = {
      * Slow natural recovery of human health (server-side): `perSecond` health
      * points per second, only after `delayTicks` without damage (a hit, a slam,
      * or being rescued / getting up restarts the wait), and only while the
-     * survivor is active in a round (never downed, captured or out).
+     * survivor is active in a round (never downed, captured or out) and not
+     * sprinting (which pauses it without restarting the wait).
      */
     regen: { perSecond: 1, delayTicks: 10 * 60 },
     /**

@@ -453,10 +453,8 @@ export const BALANCE = {
       windupTicks: 36,
       recoveryTicks: 48,
       cooldownTicks: 18 * 60,
-      /** Danger radius around the hunter's feet (horizontal, metres); shown to everyone during the wind-up. */
+      /** Danger radius around the hunter's body centre (3D, metres, like the scan; walls and floors shield); shown to everyone during the wind-up. */
       radius: 4.5,
-      /** Max height difference between the hunter's feet and a target's base (no slamming the floor above). */
-      maxHeightDiff: 1.6,
       knockbackHorizontal: 6.5,
       knockbackVertical: 4,
       knockbackTilt: 5,

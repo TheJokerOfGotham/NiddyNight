@@ -1637,7 +1637,7 @@ export class GameSession {
 
   /**
    * Milestone 6 world: light groups (switches, flicker, thunder), doors,
-   * distraction devices, ability visuals (scan pulse, slam ring and shockwave,
+   * distraction devices, ability visuals (scan pulse, slam sphere and shockwave,
    * burst puffs) and machinery hum. Effects fire on transitions of the synced
    * (or, for ourselves, predicted) skill state, so they line up with movement.
    */

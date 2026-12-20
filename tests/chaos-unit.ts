@@ -172,6 +172,33 @@ section("Ground Slam");
   wall.add("S", "survivor", [-21.2, HOUSE_F(), 5.2], BUCKET);
   const wh = wall.abilities.slam("H", wall.tick, wall.actors());
   check("a wall between the slam and a survivor shields them", wh.length === 0 && Math.hypot(-21.2 + 19.6, 5.2 - 2.6) < AB.slam.radius);
+  // The zone is a sphere: height counts as distance, nothing else.
+  const air = world();
+  air.add("H", "hunter", YARD);
+  air.add("J", "survivor", off(YARD, 2.5, 0)); // raised to 2.5 m: far above any jump, still inside
+  air.add("T", "survivor", off(YARD, -1, 0), BUCKET); // straight above, outside the sphere
+  air.bodies.get("J")!.state.y += 2.5;
+  air.bodies.get("T")!.state.y += AB.slam.radius + 1.5;
+  const ah = air.abilities.slam("H", air.tick, air.actors()).map((h) => h.id).join();
+  check("the zone is a sphere: jumping is no escape, being above it is", ah === "J", ah);
+  // Standing on a prop: its top doesn't shield you from a hunter beside it.
+  const on = world();
+  on.add("H", "hunter", YARD);
+  const perch = off(YARD, 2.5, 0);
+  on.bodies.props.setRest(HAY, { x: perch[0], y: perch[1], z: perch[2], yaw: 0 });
+  on.bodies.props.refresh();
+  const top = propType("hay_bale").collision.height;
+  on.add("S", "survivor", [perch[0], perch[1] + top + 0.02, perch[2]]);
+  const stood = on.bodies.get("S")!;
+  const standing = stood.state.grounded && stood.state.y + stood.form.centerToBase > YARD[1] + top - 0.05;
+  check("standing on a hay bale is no escape", standing && on.abilities.slam("H", on.tick, on.actors()).length === 1, `bale ${top.toFixed(2)} m`);
+  // Floors shield: the hunter under the barn's hayloft, the survivor on it, inside the radius.
+  const lf = world();
+  lf.add("H", "hunter", [25, 0, -11]);
+  lf.add("S", "survivor", [25, 2.55, -11]);
+  const hy = lf.bodies.get("H")!.state, sy = lf.bodies.get("S")!.state;
+  const apart = Math.hypot(sy.x - hy.x, sy.y - hy.y, sy.z - hy.z);
+  check("a floor between the slam and a survivor shields them", apart > 2 && apart < AB.slam.radius && lf.abilities.slam("H", lf.tick, lf.actors()).length === 0, `${apart.toFixed(2)} m apart`);
   // Evading: a large prop 3.2 m away that moves away when the wind-up starts gets clear.
   const ev = world();
   ev.add("H", "hunter", YARD);

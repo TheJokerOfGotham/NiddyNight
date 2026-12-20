@@ -14,6 +14,7 @@ import {
 } from "@niddynight/shared";
 import type { Body, PlayerBodies } from "../physics/PlayerBodies.js";
 import { applyKnockback, type Combatant } from "./CombatSystem.js";
+import { takeDamage } from "./HealthSystem.js";
 import type { RoundPlayer } from "./RoundSystem.js";
 
 type V3 = { x: number; y: number; z: number };
@@ -136,8 +137,7 @@ export class AbilitySystem {
       if (Math.hypot(b.state.x - origin.x, b.state.z - origin.z) > S.slam.radius) continue;
       const mid = { x: b.state.x, y: base + Math.min(0.5, (b.form.type?.collision.height ?? 1) / 2), z: b.state.z };
       if (!this.clear(origin, mid, this.bodies.props.collider(b.form.prop))) continue;
-      const damage = a.health > S.slam.minHealthLeft ? Math.min(S.slam.damage, a.health - S.slam.minHealthLeft) : 0;
-      a.health -= damage;
+      const damage = takeDamage(a, S.slam.damage, S.slam.minHealthLeft);
       applyKnockback(hb, b, S.slam.knockbackHorizontal, S.slam.knockbackVertical, S.slam.knockbackTilt);
       hits.push({ id, damage });
     }

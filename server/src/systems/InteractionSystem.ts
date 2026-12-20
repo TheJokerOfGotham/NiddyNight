@@ -137,7 +137,8 @@ export class InteractionSystem {
     if (!survivor) return { ok: false, kind: "device", reason: "role" };
     if (d.uses >= E.distraction.usesPerRound) return { ok: false, kind: "device", reason: "limit" };
     if (d.firesAt > 0 || tick < d.readyTick || tick < (this.survivorReady.get(id) ?? 0)) return { ok: false, kind: "device", reason: "cooldown" };
-    d.firesAt = tick + E.distraction.armDelayTicks;
+    // At least a tick: update() runs after the presses and sets it off.
+    d.firesAt = tick + (this.defs.devices[i]!.delayTicks ?? E.distraction.armDelayTicks);
     d.uses++;
     d.readyTick = tick + E.distraction.deviceCooldownTicks;
     this.survivorReady.set(id, tick + E.distraction.survivorCooldownTicks);
@@ -180,6 +181,11 @@ export class InteractionSystem {
       }
     });
     return fired;
+  }
+
+  /** No wall or stall partition between someone's knees and a spot on the same floor. */
+  openGround(from: { x: number; z: number }, to: { x: number; z: number }): boolean {
+    return this.clear({ x: from.x, y: 0.9, z: from.z }, { x: to.x, y: 0.9, z: to.z }, false);
   }
 
   /** Anyone (player or decoy) standing in the quarter circle the leaf sweeps through. */

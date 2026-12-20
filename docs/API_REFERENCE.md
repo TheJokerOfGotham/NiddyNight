@@ -47,7 +47,7 @@ message size (`server/src/index.ts`, sized for a WebRTC SDP).
 
 ## Synchronised state
 
-Schema: `server/src/schemas/RoomState.ts` (`NiddyRoomState`). `bodies`, `teams`, `entities` and `dogs` are
+Schema: `server/src/schemas/RoomState.ts` (`NiddyRoomState`). `bodies`, `teams`, `entities`, `dogs`, `horses` and `cows` are
 filtered per client; everything else is public to the room. Who receives what, and why:
 [network security audit](milestone-7-network-security.md). Client-side shapes: the `Net*` types in
 `shared/src/types/player.ts`.

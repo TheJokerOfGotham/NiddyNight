@@ -9,6 +9,8 @@ export interface HealthPlayer {
   health: number;
   /** Health of the current disguise (0 in human form). */
   propHealth: number;
+  /** Extra health from milk: lost first, never regenerated. */
+  milkHealth: number;
   lastHurtTick: number;
   regenCarry: number;
   disguiseLockedUntil: number;
@@ -21,6 +23,18 @@ const REGEN = BALANCE.survivor.regen;
 /** Full disguise pool of a prop size class. */
 export function propHealthMax(size: PropSize): number {
   return PH[size];
+}
+
+/**
+ * Takes up to `amount` off someone: milk first, then health. `floor`: the health this kind of damage
+ * always leaves. Returns the damage done. Every source of damage goes through here.
+ */
+export function takeDamage(p: { health: number; milkHealth?: number }, amount: number, floor = 0): number {
+  const milk = Math.min(p.milkHealth ?? 0, amount);
+  if (milk > 0) p.milkHealth = p.milkHealth! - milk;
+  const rest = Math.max(0, Math.min(amount - milk, p.health - floor));
+  p.health -= rest;
+  return milk + rest;
 }
 
 /**
@@ -53,7 +67,7 @@ export const HealthRules = {
   },
 
   /**
-   * After damage was applied to `p.health` (swing or slam): restart the regen
+   * After damage was applied (takeDamage: swing, slam or bite): restart the regen
    * wait and wear down the disguise. Returns true if the disguise just broke.
    */
   hurt(p: HealthPlayer, damage: number, tick: number, disguised: boolean, downed: boolean): boolean {

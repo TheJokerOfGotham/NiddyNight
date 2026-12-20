@@ -55,6 +55,7 @@ const DEVICES: DeviceDef[] = [
   { id: "crates", name: "Crate stack", kind: "crates", stand: [29.5, 0, -41.3], point: [29.5, 0.6, -42.25], hearRadius: 28, effectTicks: 30 * 60 },
   { id: "dairy_bell", name: "Rusty bell", kind: "bell", stand: [74.3, 0, -64.6], point: [73.75, 1.2, -64.6], hearRadius: 80, effectTicks: 3 * 60 },
   { id: "dairy_crates", name: "Crate stack", kind: "crates", stand: [58.6, 0, -61.05], point: [58.6, 0.6, -62.0], hearRadius: 28, effectTicks: 30 * 60 },
+  { id: "dairy_tap", name: "Wash station tap", kind: "tap", stand: [47.3, 0, -70.5], point: [46.4, 1.3, -70.5], hearRadius: 18, effectTicks: 8 * 60, delayTicks: 0 },
 ];
 
 export const FARM_INTERACTIVES: Interactives = {

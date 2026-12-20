@@ -90,7 +90,9 @@ export interface RoundEventMessage {
     | "dog_chase" // to the survivor it picked: the dog is coming for you
     | "dog_lost" // to that survivor: it gave up
     // The horses
-    | "horse_threw"; // a horse threw `who` off: to them, and to clients that receive their body
+    | "horse_threw" // a horse threw `who` off: to them, and to clients that receive their body
+    // The cows
+    | "hay"; // to everyone within BALANCE.cow.feedHearRadius: hay rustled into a trough `at`; never who
   /** Player concerned (session id), if any. */
   who?: string;
   /** Objective station index, for objective_done. */

@@ -2,6 +2,7 @@ import { block, box, cylinder, gableRoof, place, prism, slab, stairs, wall, wind
 import { C, fenceSegment, hayBale, metalDrum, pallet, shelf, tire } from "../furniture.js";
 import type { MapLight, MapShape } from "../types.js";
 import { bracedPanel, cornerTrim, foundation, streak, type WallRef } from "../details.js";
+import { COW, COWS, cowTrough } from "../../cows.js";
 import { DAIRY } from "./layout.js";
 
 /**
@@ -38,7 +39,24 @@ export function buildDairy(): { shapes: MapShape[]; lights: MapLight[] } {
   buildMilkingRoom(out, lights);
   buildFeedRoom(out, lights);
   buildOutside(out, lights);
+  buildCowStalls(out);
   return { shapes: out, lights };
+}
+
+/** The cows' troughs, and what is solid about a cow (CowView draws the animal itself). */
+function buildCowStalls(out: MapShape[]): void {
+  for (const c of COWS) {
+    const t = cowTrough(c), south = c.heading !== 0;
+    // The west half of the south side has its old trough already.
+    const troughed = south && c.x < 60;
+    if (!troughed) out.push(block(t.x - 0.65, 0, south ? -67.6 : t.z - 0.2, t.x + 0.65, 0.55, south ? -67.15 : t.z + 0.2, C.plank));
+    out.push(box(t.x, 0.56, south ? -67.38 : t.z, 1.1, 0.02, 0.3, C.hay, { collide: false }));
+    const dir = south ? 1 : -1, hide = { visible: false } as const;
+    const span = (from: number, to: number, w: number, y0: number, y1: number) => box(c.x, (y0 + y1) / 2, c.z + dir * ((from + to) / 2), w * 2, y1 - y0, Math.abs(to - from), C.dark, hide);
+    out.push(span(-COW.back, 0.72, COW.halfWidth, COW.belly, COW.top)); // trunk
+    out.push(span(0.72, COW.front - 0.1, 0.18, 0.8, 1.55)); // head and neck
+    out.push(span(-0.85, 0.65, 0.3, 0, 0.2)); // nothing rolls or crawls underneath
+  }
 }
 
 function buildMainBarn(out: MapShape[], lights: MapLight[]): void {
@@ -134,6 +152,7 @@ function buildMilkingRoom(out: MapShape[], lights: MapLight[]): void {
   out.push(block(m.minX + e, 0, -71.6, 46.85, 0.9, -69.4, C.concrete));
   out.push(block(46.3, 0.9, -71.2, 46.75, 0.92, -69.8, C.metal, { collide: false }));
   out.push(box(46.25, 1.25, -70.5, 0.06, 0.4, 0.06, C.metal, { collide: false }));
+  out.push(box(46.36, 1.42, -70.5, 0.2, 0.05, 0.05, C.metal, { collide: false }), box(46.44, 1.385, -70.5, 0.04, 0.05, 0.04, C.metal, { collide: false })); // its spout (DeviceView runs the water)
   out.push(cylinder(46.25, 1.9, -75.5, 0.05, 1.8, C.rust, { segments: 6, collide: false }));
   out.push(box(46.3, 1.0, -75.5, 0.03, 0.03, 0.03, 0x7fa3c0, { collide: false })); // a drip
   out.push(cylinder(46.9, 0.026, -75.4, 0.55, 0.008, PUDDLE, { segments: 10, collide: false }));

@@ -162,7 +162,7 @@ export interface LightSwitchDef {
 export interface DeviceDef {
   id: string;
   name: string;
-  kind: "bell" | "tractor" | "crates";
+  kind: "bell" | "tractor" | "crates" | "tap";
   stand: Vec3;
   /** Where the effect happens (and the panel the player must see). */
   point: Vec3;
@@ -170,6 +170,8 @@ export interface DeviceDef {
   hearRadius: number;
   /** How long the effect runs (ticks): ringing, engine running, crates down. */
   effectTicks: number;
+  /** From the press until it goes off; absent: BALANCE.environment.distraction.armDelayTicks. */
+  delayTicks?: number;
 }
 
 export interface Interactives {

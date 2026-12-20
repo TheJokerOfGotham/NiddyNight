@@ -165,6 +165,34 @@ clock_1.mp3, clock_2.mp3
   "Clock Tick (Tik Tak)" by KaosMakinesi is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
   https://freesound.org/people/KaosMakinesi/sounds/403001
 
+cow_moo_1.mp3
+  "Cow - Moo 2 - 96kHz.wav" by JarredGibb is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+  https://freesound.org/people/JarredGibb/sounds/233129
+
+cow_moo_2.mp3
+  "Cow - Moo 4 - 96kHz.wav" by JarredGibb is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+  https://freesound.org/people/JarredGibb/sounds/233127
+
+cow_moo_3.mp3
+  "Cow moo #4" by spurioustransients is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+  https://freesound.org/people/spurioustransients/sounds/513564
+
+milk_squirt_1.mp3 to milk_squirt_4.mp3
+  "Milking a cow.wav" by soupods is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+  https://freesound.org/people/soupods/sounds/576555
+
+milk_gulp_1.mp3, milk_gulp_2.mp3, milk_ahh_1.mp3
+  "Sip of coffee, swallow then 'ah'" by odditonic is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+  https://freesound.org/people/odditonic/sounds/194808
+
+tap_run_1.mp3
+  "water tap run and gurgle.flac" by kyles is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+  https://freesound.org/people/kyles/sounds/637978
+
+hay_1.mp3, hay_2.mp3
+  "SFX-Dry Grass,Hay,Movement" by soundandmelodies is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+  https://freesound.org/people/soundandmelodies/sounds/776155
+
 cow_1.mp3
   "Cow - Moo 5 - 96kHz.wav" by JarredGibb is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
   https://freesound.org/people/JarredGibb/sounds/233134

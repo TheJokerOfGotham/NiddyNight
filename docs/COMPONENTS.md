@@ -27,6 +27,7 @@ classes and tokens are specified in [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) and are
 | An animal that finds its way over the ground | extend `GroundAnimal` | `server/src/systems/GroundAnimal.ts` |
 | Push a body away from a point | `applyKnockback` | `server/src/systems/CombatSystem.ts` |
 | Damage / disguise health changes | `HealthRules` | `server/src/systems/HealthSystem.ts` |
+| Take health off someone (milk first) | `takeDamage` | `server/src/systems/HealthSystem.ts` |
 | Write a schema field only when changed | the local `set` helper | `server/src/rooms/NiddyRoom.ts` |
 | Send a round event to everyone / to some | `NiddyRoom.sendEvent`, `NiddyRoom.sendTo` | `server/src/rooms/NiddyRoom.ts` |
 | Send an event located at a prop that may be a copy or decoy | `NiddyRoom.sendPropEvent` | `server/src/rooms/NiddyRoom.ts` |
@@ -46,6 +47,7 @@ classes and tokens are specified in [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) and are
 | Turn a hierarchy of box parts into one skinned mesh | `bakeSkinned` | `client/src/player/bakeSkinned.ts` |
 | Draw an animal between server snapshots | `AnimalTrack` | `client/src/world/AnimalTrack.ts` |
 | See our own whole body in first person | `RiderView` | `client/src/player/riding.ts` |
+| See our own arms, seated at a cow | `MilkerView` | `client/src/player/milking.ts` |
 | First-person hands (downed, crawling) | `CrawlHands` | `client/src/player/CrawlHands.ts` |
 | Convert filtered state to client shapes | `seenPlayer`, `makeMe`, `entityAsPlayer` | `client/src/networking/views.ts` |
 | Current server tick | `ServerClock` | `client/src/networking/ServerClock.ts` |

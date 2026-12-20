@@ -28,11 +28,11 @@ export type Seen = {
   name: string; colorIndex: number; connected: boolean; role: Role; alive: boolean; ready: boolean; spawnSeq: number; publicStatus: string; hunts: number; pick: string; mic: string;
   hasBody: boolean; hasTeam: boolean;
   x: number; y: number; z: number; vx: number; vy: number; vz: number; grounded: boolean; heading: number; tiltX: number; tiltZ: number; tiltVX: number; tiltVZ: number;
-  skillCd: number; skillTicks: number; stun: number; pose: number; poseTicks: number; yaw: number; pitch: number; sprinting: boolean; ack: number; prop: number; scanTick: number; flags: number; downed: boolean; rollHeld: boolean; steer: number; driving: boolean; truck: boolean; riding: number;
-  health: number; status: string; captures: number; action: string; actionProgress: number; protectedUntil: number; abilityReadyTick: number; decoysLeft: number; propHealth: number; carrying: boolean; tractorUsed: boolean; tractorFuel: number; downedTick: number; recoverTick: number;
+  skillCd: number; skillTicks: number; stun: number; pose: number; poseTicks: number; yaw: number; pitch: number; sprinting: boolean; ack: number; prop: number; scanTick: number; flags: number; downed: boolean; rollHeld: boolean; steer: number; driving: boolean; truck: boolean; riding: number; milking: number; drinking: boolean;
+  health: number; status: string; captures: number; action: string; actionProgress: number; protectedUntil: number; abilityReadyTick: number; decoysLeft: number; propHealth: number; carrying: boolean; tractorUsed: boolean; tractorFuel: number; milkHealth: number; milked: boolean; milkProgress: number; downedTick: number; recoverTick: number;
 };
-const BODY_KEYS = ["x", "y", "z", "vx", "vy", "vz", "grounded", "heading", "tiltX", "tiltZ", "tiltVX", "tiltVZ", "skillCd", "skillTicks", "stun", "pose", "poseTicks", "yaw", "pitch", "sprinting", "ack", "prop", "scanTick", "flags", "downed", "rollHeld", "steer", "driving", "truck", "riding"] as const;
-const TEAM_KEYS = ["health", "status", "captures", "action", "actionProgress", "protectedUntil", "abilityReadyTick", "decoysLeft", "propHealth", "carrying", "tractorUsed", "tractorFuel", "downedTick", "recoverTick"] as const;
+const BODY_KEYS = ["x", "y", "z", "vx", "vy", "vz", "grounded", "heading", "tiltX", "tiltZ", "tiltVX", "tiltVZ", "skillCd", "skillTicks", "stun", "pose", "poseTicks", "yaw", "pitch", "sprinting", "ack", "prop", "scanTick", "flags", "downed", "rollHeld", "steer", "driving", "truck", "riding", "milking", "drinking"] as const;
+const TEAM_KEYS = ["health", "status", "captures", "action", "actionProgress", "protectedUntil", "abilityReadyTick", "decoysLeft", "propHealth", "carrying", "tractorUsed", "tractorFuel", "milkHealth", "milked", "milkProgress", "downedTick", "recoverTick"] as const;
 const PUBLIC_KEYS = ["name", "colorIndex", "connected", "role", "alive", "ready", "spawnSeq", "publicStatus", "hunts", "pick", "mic", "lineup"] as const;
 
 /** What a client (room) receives about a player: public facts, plus body / team details when it receives them. */
@@ -158,7 +158,7 @@ export class NetBot {
     this.truck.set(st.truckDriver ? null : { x: st.truckX ?? TRUCK.home.x, y: st.truckY ?? TRUCK.home.y, z: st.truckZ ?? TRUCK.home.z, heading: st.truckHeading ?? TRUCK.home.heading });
   }
 
-  /** On a horse: the server holds our body. */
+  /** On a horse or at a cow: the server holds our body. */
   private riding = false;
 
   /** Same algorithm as client/src/player/LocalPlayer.reconcile(). */
@@ -177,8 +177,8 @@ export class NetBot {
     }
     const before = { x: this.state.x, y: this.state.y, z: this.state.z, tiltX: this.state.tiltX, tiltZ: this.state.tiltZ };
     Object.assign(this.state, { x: s.x, y: s.y, z: s.z, vx: s.vx, vy: s.vy, vz: s.vz, grounded: s.grounded, heading: s.heading, tiltX: s.tiltX, tiltZ: s.tiltZ, tiltVX: s.tiltVX, tiltVZ: s.tiltVZ, skillCd: s.skillCd, skillTicks: s.skillTicks, stun: s.stun ?? 0, pose: s.pose ?? 0, poseTicks: s.poseTicks ?? 0, rollHeld: s.rollHeld ?? false, steer: s.steer ?? 0 });
-    const seated = !!s.riding || this.riding;
-    this.riding = !!s.riding;
+    const held = !!s.riding || !!s.milking, seated = held || this.riding;
+    this.riding = held;
     if (!this.riding) for (const p of this.pending) stepMovement(this.phys, this.collider, this.state, p, FIXED_DT, this.form.params);
     if (formChanged || seated) return; // moving into/out of a prop (or a server teleport) is not a misprediction
     this.maxTiltError = Math.max(this.maxTiltError, Math.abs(before.tiltX - this.state.tiltX), Math.abs(before.tiltZ - this.state.tiltZ));

@@ -122,7 +122,7 @@ Bindings are remembered on this computer (`niddynight.keys`, `niddynight.padmap`
 | E (hold) | **Survivor:** work a machine, open a powered escape gate at its switch, or rescue at a prison lock (gates and rescues also work while disguised; machines only in human form). **Hunter:** lock up the carried survivor at a prison lock |
 | E (press, hunter) | Pick up a downed survivor within reach (one press); while carrying, away from a prison lock, put them down again |
 | E (press, during a skill check) | Stop the needle: inside the window is a success, anywhere else a miss (the machine bangs) |
-| E (press) | Open / close a door, flip a light switch; **survivor:** rig a distraction (it goes off 3 s later). A hold-E channel nearby always wins. With none of those in reach: open / close a **small cupboard** (an original or anyone's copy), or send a **birdhouse**'s birds flying |
+| E (press) | Open / close a door, flip a light switch; **survivor:** rig a distraction (it goes off 3 s later), milk a cow (once a round), or put hay in its trough. A hold-E channel nearby always wins. With none of those in reach: open / close a **small cupboard** (an original or anyone's copy), or send a **birdhouse**'s birds flying |
 | Q | **Hunter:** Prop Scan. **Survivor (disguised):** drop a decoy |
 | F | **Hunter:** Ground Slam. **Survivor (disguised):** burst |
 | M | Mute / unmute (volume sliders in the Esc menu's Audio tab; graphics quality in its Graphics tab) |
@@ -256,6 +256,8 @@ you're using:
     and a storage platform up a short stair.
   - Outside: a muddy yard with puddles and a manure cart, a cattle pen with a water trough and a hay
     rack, a lean-to over old equipment, a rusty bell and a second crate stack.
+  - Five cows stand in its stalls, two in the milking room and three in the main barn; seven stalls
+    are empty. See The cows.
   - Every room has two or more ways in and an open doorway, so none can be shut. It holds no
     machine, prison or spawn: it is a place to hide, with 55 props of its own.
 - **Machines (7):** fuse box (kitchen), generator (barn), auger controls (silo yard), pump valve
@@ -789,6 +791,31 @@ which encloses the parts at rest.
   sight); event `horse_threw`. Balance: `BALANCE.horse`; field and homes: `shared/src/horses.ts`; view and
   droppings (drawn by each client, not synced): `client/src/world/HorseView.ts`.
 
+### The cows
+
+- Five cows in the dairy barn: **black and white, brown, black, cream, and brown and white**. They never
+  leave their stalls: they stand, chew, eat, lie down, swish their tails and moo now and then. They are solid.
+- **Milking (survivors, once per round each):** E beside a cow's udder, in normal form. You sit down on a
+  stool, milk into a bucket for **8 s**, lift it and drink (2 s more). In first person you see your arms,
+  hands and knees, the udder and the bucket filling.
+  - It gives **20 extra health** on top of your own, in a bar of its own above the health bar. Hits take it
+    first, it **never regenerates**, and it is gone if you go down. At full health the hunter needs
+    four hits instead of three.
+  - Getting up early (E, jump or a movement key) or being hit by the hunter loses the milk, but not the
+    chance: start again. One milker per cow. In the warm-up it is practice, as often as you like.
+  - The squirts are heard within about **15 m**, by the hunter too.
+- **They warn of the hunter:** with the hunter within 9 m a cow gets restless and moos, at once and every few
+  seconds, heard within about 30 m. They never react to a survivor or to a disguised player, so they don't
+  give one away.
+- **Hay (survivors):** E at a cow's trough. It eats for 40 s and stays quiet, with the hunter beside it too.
+- **The wash station's tap** is a distraction that starts at once (see Environment).
+- **How it works:** `CowSystem` (server), one per cow; `NiddyRoom.tryCow` / `holdMilker`. Every source of
+  damage goes through `takeDamage` (`HealthSystem.ts`), milk first. Room state: `cows` (mode and moo
+  counter, sent only to players within earshot); `milking` / `drinking` on the body; `milkHealth`, `milked`
+  and `milkProgress` in the team details. Balance: `BALANCE.cow`, `BALANCE.milk`; stalls and
+  measures: `shared/src/cows.ts`; views: `client/src/world/CowView.ts`, `MilkingSet.ts` (stool, bucket and
+  milk, which exist only during the milking) and `client/src/player/milking.ts` (first person).
+
 ### Escape
 
 - Two escape gates, the **north gate** (north fence, end of the orchard lane) and the **east
@@ -918,10 +945,11 @@ Defined in `shared/src/map/farm/interactives.ts`; server-authoritative (`Interac
     server tick, so everyone sees the same flicker.
 - **Distractions (survivors only):** the farm bell in the yard and the dairy barn's rusty bell
   (heard everywhere), and crate stacks in the silo yard and the dairy yard (topple with a crash,
-  reset after 30 s; heard within 28 m). `DeviceView` draws any number of bells and crate stacks. (The barn
+  reset after 30 s; heard within 28 m), and the dairy barn's wash station tap (runs for 8 s; heard within
+  18 m). `DeviceView` draws any number of bells and crate stacks. (The barn
   tractor used to be one; it is now drivable, see Tractor.)
   - Press E to rig it; it goes off **3 s later**, so the survivor is gone by then, and nothing
-    says who rigged it.
+    says who rigged it. The tap runs at once.
   - Limits: 45 s per device, 20 s per survivor, 4 uses per device per round.
 
 ### No anti-camping (removed in Milestone 8)
@@ -962,8 +990,8 @@ when "guarded") is gone. Survivors answer a camping hunter differently now:
   shockwave ring and camera shake within 10 m (slam), puff and whoosh (burst), a soft thunk heard
   only by the owner (decoy), creak and thud (doors), click (switches), the bell's strikes, the
   crates' crash, the driven tractor's diesel chug, the broken pickup's rattle, backfires and death,
-  the farm dog's barks, growls, bites, sniffs, panting and whines, and the horses' neighs, snorts, hooves
-  and grazing.
+  the farm dog's barks, growls, bites, sniffs, panting and whines, the horses' neighs, snorts, hooves
+  and grazing, the cows' moos, milk squirting into the bucket, gulps, hay and the running tap.
 - **Pooling:** particles are pooled (10 bursts); the scan sphere, danger ring and shockwave are
   one reusable mesh each; nothing is allocated per frame.
 - **Rain (M7):** light rain everywhere, heavier in bursts. It is derived from the server tick,
@@ -1275,6 +1303,7 @@ needs real rendering or input.
 | `npm run test:truck` | nothing | unit | The broken pickup on the real farm: solid when parked, one 30 s ride per round for everyone, every way a ride ends kills the engine, nobody is left stuck under it, warm-up restarts after a rest |
 | `npm run test:dog` | nothing | unit | The farm dog on the real farm: what it notices, the chase and every way it ends, bites and their floor, going round obstacles, ten minutes of wandering |
 | `npm run test:horse` | nothing | unit | The horses on the real farm: twenty minutes in their field, shying from runners only, the bucking, the rear and the bolt, when and where the rider is thrown, bumping into one |
+| `npm run test:cow` | nothing | unit | The cows: room for a milker at every stall, solid to walk into, half an hour of standing, chewing, eating and lying down, warning of the hunter, hay keeping them quiet; milk health lost first and never regenerated |
 | `npm run test:social` | nothing | unit | Voice permission matrix (lobby / round / Global Voice, spectators), signal validation (sizes, kinds, spoofed sender dropped), the server's `VoiceSystem` (lists only on change, team split, global both ways, drop / reconnect / leave, results), dread levels at several distances (monotonic, one level at a time, whole range), smoothing (rise / fall times, no abrupt change, frame-rate independent, settles at zero), vignette bounds, heartbeat and music at 0 / ½ / 1 and back to normal |
 | `npm run test:prop-physics` | nothing | unit | Prop speeds; jumps for every prop type; landing topples (drum, milk can) vs. stable props (tyre, crate); knockback never topples; rolling (drum, tyre, bucket): lying collider, no-slip spin, speed cap, coasting, stopping, steering, hop, standing up, slopes, walls; determinism and replay; disguise health, breaking, lockout, human health kept, regeneration |
 | `npm run test:prop-variety` | nothing | unit | The prop-variety catalogue (every spec prop exists, parts and motions, materials, sounds, water / birds / doors / seat, hit and bump topples, rollables, parts within bounds); every new prop walks, jumps, lands upright, is stopped by a wall, and can be taken on and reverted on the farm; size agility; wheelbarrow coasting; round bale rolling; drum momentum vs. a default rollable; tyre steering lost at speed; a ladder toppling into a wall (a crate doesn't); knockOver; rockers rocking and settling; server PropActions on the farm: cupboard doors on originals and copies (cooldown, nearest wins, reset on form change), birds on E / strike / knock-over with cooldown |
@@ -1295,6 +1324,7 @@ needs real rendering or input.
 | `npm run test:net-truck` | a server with `TEST_HOOKS=1` (`SERVER_URL`) | integration | The broken pickup with real clients: a full 30 s lobby ride with zero prediction corrections, the engine dying and being cranked again, a fresh truck for the round, one hunter hit knocks the driver off and it is dead for everyone |
 | `npm run test:net-dog` | a server with `TEST_HOOKS=1` (`SERVER_URL`) | integration | The farm dog with real clients: leaves the hunter alone, bites one survivor without downing them, and is withheld from a far hunter |
 | `npm run test:net-horse` | a server with `TEST_HOOKS=1` (`SERVER_URL`) | integration | The horses with real clients: E gets a survivor and the hunter on, they are held for 2 to 3 s and thrown off unhurt, a prop can't try, and a far hunter isn't sent them |
+| `npm run test:net-cow` | a server with `TEST_HOOKS=1` (`SERVER_URL`) | integration | Milking with real clients: held on the stool, interrupted by moving and by a hit, the extra health, once each, one milker per cow; hay; the tap; who is and isn't sent the cows and the milker |
 | `npm run test:net-round` | nothing (starts its own servers) | integration | Full rounds with real clients and short test timings: a 6-player round from lobby to results (head start, closed-gate escape refused, interrupted and contested objectives, gate opening, down → capture → reconnect in the cage → rescue → protection, four escapes, a permanent second capture, survivors' win, identical results everywhere, full reset to the lobby); disconnects in countdown, head start (hunter), active (while working, downed, captured; the last survivor) and results; a downed survivor crawling (slowly, no sprint or jump) and the get-up time sent to their team only; reconnection while downed and captured; the core flow with 80 ms latency and 5% lost inputs; hunter wins by capturing everyone and by time running out. Milestone 8: five of seven machines, skill checks over the wire (miss, mashing, co-workers; check messages only to their survivor), prisons, the head-jump with real clients, and seeded layouts identical on every client |
 | `npm run test:net-chaos` | nothing (starts its own servers) | integration | Milestone 6 with six real clients: scan (result only to the hunter with just `{count, quadrants}`, personal warnings, cooldown), slam (the hunter's client predicts the lock, knockback and damage seen by all, range), burst (prediction agreement), decoys (synced as type + pose with no owner field, a hit is the same broadcast as any hit, no `hurt` to anyone, refusals to the requester only), doors (sync, blocked movement predicted without corrections, anti-trap), lights, the bell (rigger told, everyone gets the firing), capture, then a hunter waiting at the prison (Milestone 8: no alerts, no meter) and the rescue, thunder (same events for all), reconnects mid-burst and with a decoy out, the owner leaving removes their decoy, **leak checks** over every message each client received, the round ending with effects in flight; then everything again with 80 ms latency and 5% input loss |
 | `npm run test:explore` | server | integration | 6 networked bots exploring different areas at the same time (props are solid obstacles); floor checkpoints verified against the server |
@@ -1475,8 +1505,8 @@ Gameplay and content expansion (Milestone 8):
 
 - **Balance is untested with people.** Five of seven machines, the skill-check numbers, the
   6 s stun, the 3 s grace and the 30 s cooldown are all guesses in `balance.ts`, and so is
-  everything about the tractor (`BALANCE.tractor`), the pickup (`BALANCE.truck`), the dog (`BALANCE.dog`)
-  and the horses (`BALANCE.horse`).
+  everything about the tractor (`BALANCE.tractor`), the pickup (`BALANCE.truck`), the dog (`BALANCE.dog`),
+  the horses (`BALANCE.horse`), and the cows and their milk (`BALANCE.cow`, `BALANCE.milk`).
 - **The head-jump uses the hunter's current server position**, not lag-compensated; a jumper with
   high latency must aim a little ahead of a running hunter.
 - **Props jump 2–2.2 m**, so they can now reach some furniture tops and fence rails they couldn't

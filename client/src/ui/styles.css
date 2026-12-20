@@ -379,7 +379,7 @@ input[type="range"].nav-focus { outline-offset: 0; border-radius: 1rem; }
 
 /* Bottom left: voice, then your own state. */
 .hud-vitals { position: absolute; left: var(--edge); bottom: var(--edge); width: 15rem; display: flex; flex-direction: column; align-items: stretch; gap: 0.4rem; }
-#health, #prop-health, #stamina { position: relative; border-radius: 1rem; background: var(--ink-0); border: 1px solid var(--line-strong); overflow: hidden; }
+#health, #prop-health, #milk-health, #stamina { position: relative; border-radius: 1rem; background: var(--ink-0); border: 1px solid var(--line-strong); overflow: hidden; }
 #health { height: 1.35rem; }
 #health-fill { height: 100%; width: 100%; background: linear-gradient(90deg, #4fb35e, #7ee08a); transition: width 150ms ease-out, background-color 150ms linear; }
 #health.injured #health-fill { background: linear-gradient(90deg, #c47b1f, #f0aa45); }
@@ -391,6 +391,9 @@ input[type="range"].nav-focus { outline-offset: 0; border-radius: 1rem; }
 #prop-health { height: 1rem; }
 #prop-health-fill { height: 100%; width: 100%; background: linear-gradient(90deg, #8460c8, #b58cf0); transition: width 150ms ease-out; }
 #prop-health-text { position: absolute; inset: 0; font-size: 0.64rem; font-weight: 700; line-height: 1rem; text-align: center; color: #fff; text-shadow: 0 0 2px #000; }
+#milk-health { height: 1rem; }
+#milk-health-fill { height: 100%; width: 100%; background: linear-gradient(90deg, #9c8a62, #cbb98c); transition: width 150ms ease-out; }
+#milk-health-text { position: absolute; inset: 0; font-size: 0.64rem; font-weight: 700; line-height: 1rem; text-align: center; color: #fff; text-shadow: 0 0 2px #000, 0 0 3px #000; }
 #stamina { height: 0.45rem; }
 #stamina-fill { height: 100%; width: 100%; background: #f2d36b; transform-origin: left center; transition: transform 80ms linear; }
 #stamina.winded #stamina-fill { background: #e8833a; animation: winded 0.6s ease-in-out infinite alternate; }

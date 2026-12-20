@@ -283,7 +283,7 @@ section("Camera");
 // ------------------------------------------------------------------ health
 section("Health rules");
 const player = (health = 100): HealthPlayer & { role: "survivor"; alive: boolean } => ({
-  role: "survivor", alive: true, status: "active", health, propHealth: 0, lastHurtTick: -Infinity, regenCarry: 0, disguiseLockedUntil: 0, breakPending: false,
+  role: "survivor", alive: true, status: "active", health, propHealth: 0, milkHealth: 0, lastHurtTick: -Infinity, regenCarry: 0, disguiseLockedUntil: 0, breakPending: false,
 });
 check("disguise pools are below the human maximum, larger props sturdier", propHealthMax("small") < propHealthMax("medium") && propHealthMax("medium") < propHealthMax("large") && propHealthMax("large") < BALANCE.survivor.maxHealth,
   `${propHealthMax("small")} / ${propHealthMax("medium")} / ${propHealthMax("large")} (human ${BALANCE.survivor.maxHealth})`);

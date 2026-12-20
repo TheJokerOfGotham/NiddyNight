@@ -490,6 +490,40 @@ export class Effects {
   /** Horse sounds so far, by kind (tests). */
   readonly horseSounds = { neigh: 0, snort: 0, hoof: 0, graze: 0, plop: 0, buck: 0 };
 
+  /** A cow. The moo reaches as far as the server lets anyone know about it (BALANCE.cow.earshot). */
+  moo(x: number, y: number, z: number): void {
+    this.cowSounds.moo++;
+    this.play("cow_moo", this.near(x, y, z, BALANCE.cow.earshot + 3, 0.08), { vary: 0.14 });
+  }
+  /** Milk hitting the bucket. */
+  squirt(x: number, y: number, z: number): void {
+    this.cowSounds.squirt++;
+    this.play("milk_squirt", this.near(x, y, z, BALANCE.milk.earshot, 0.12), { vary: 0.1 });
+  }
+  gulp(x: number, y: number, z: number, last: boolean): void {
+    this.cowSounds.gulp++;
+    this.play(last ? "milk_ahh" : "milk_gulp", this.near(x, y, z, BALANCE.milk.earshot, 0.2));
+  }
+  /** Hay going into a trough. */
+  hay(x: number, y: number, z: number): void {
+    this.cowSounds.hay++;
+    this.emit("dust", x, y, z, 0.5, 0.5, 0.5, 3, 0.05);
+    this.play("hay", this.near(x, y, z, BALANCE.cow.feedHearRadius + 2, 0.12));
+  }
+  /** The wash station's tap (called every second while it runs; the pieces overlap). */
+  tap(x: number, y: number, z: number, hearRadius: number): void {
+    this.cowSounds.tap++;
+    this.play("tap_run", this.near(x, y, z, hearRadius, 0.08), { slice: 1.45, vary: 0 });
+  }
+  /** Sounds of the dairy barn so far, by kind (tests). */
+  readonly cowSounds = { moo: 0, squirt: 0, gulp: 0, hay: 0, tap: 0 };
+
+  /** Distance falloff that is down to nothing at `far` (m). */
+  private near(x: number, y: number, z: number, far: number, falloff: number): number {
+    const d = Math.hypot(x - this.listener.x, y - this.listener.y, z - this.listener.z);
+    return d >= far ? 0 : this.at(x, y, z, falloff) * Math.min(1, (far - d) / 4);
+  }
+
   /** A dog relieving itself: a few drops. */
   dogPee(x: number, y: number, z: number): void {
     this.emit("water", x, y, z, 0.35, 0.2, 0.35, 5, 0.035);

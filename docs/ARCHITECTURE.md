@@ -54,8 +54,8 @@ flowchart LR
 2. Flush prop changes; step decoys; expire abilities.
 3. Hold carried survivors on the hunter; detect head-jumps (needs every body to have moved).
 4. `RoundSystem.update`: channels, skill checks, capture, escape. Health regeneration.
-5. Press-E, in priority order: a channel already took it → tractor → pickup → horse → door/switch/device → cupboard/birdhouse.
-6. Tractor and pickup fuel; the farm dog; the horses; match phase transitions; voice permissions; hunter proximity.
+5. Press-E, in priority order: a channel already took it → tractor → pickup → horse → cow (milk or hay) → door/switch/device → cupboard/birdhouse.
+6. Tractor and pickup fuel; the farm dog; the horses; the cows and whoever is milking; match phase transitions; voice permissions; hunter proximity.
 7. Mirror records into schema state, then update each client's `StateView`.
 
 ## State ownership
@@ -72,6 +72,7 @@ flowchart LR
 | Pickup pose, driver and dead engine | `TruckSystem` | root `truck*` fields |
 | The dog's pose and mode | `DogSystem` | gated `dogs` map |
 | The horses' poses and modes | `HorseSystem`, one each | gated `horses` map |
+| The cows' moods and moos; who is milking | `CowSystem`, one each; `NiddyRoom.holdMilker` | `cows` map, gated by earshot for everyone in a round; body flag `milking` |
 | Voice permissions | `VoiceSystem` | per-client `voice_peers` message |
 | Visibility | `VisibilitySystem` | each client's `StateView` |
 | Camera, effects, UI, settings | client only | not synced |

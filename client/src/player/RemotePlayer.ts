@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { NO_PROP, PLAYER_COLORS, PLAYER_SHAPE, type Role } from "@niddynight/shared";
 import type { SeenPlayer } from "../networking/views.js";
+import type { MilkPose } from "./milkPose.js";
 import type { HorseView } from "../world/HorseView.js";
 import { climb, seatRider } from "./riding.js";
 import { CharacterRig } from "./CharacterRig.js";
@@ -148,6 +149,8 @@ export class RemotePlayer {
     this.bodyDowned = p.downed ?? false;
     this._driving = p.driving ?? false;
     this.truck = p.truck ?? false;
+    this.milking = p.milking ?? 0;
+    this.drinking = p.drinking ?? false;
     if (p.alive !== this.alive) {
       this.alive = p.alive;
       this.applyVisibility();
@@ -244,6 +247,10 @@ export class RemotePlayer {
 
   /** The horse they are drawn on (its index + 1, else 0), as of the drawn moment; `horse` is its view, set by the session. */
   renderRiding = 0;
+  /** The cow they are milking (its index + 1, else 0), and how far along (set by the session). */
+  milking = 0;
+  drinking = false;
+  milk: { pose: MilkPose; yaw: number } | null = null;
   horse: HorseView | null = null;
   private onHorse = 0;
   /** They fall the way they sat, wherever they look. */
@@ -334,11 +341,12 @@ export class RemotePlayer {
     this.applyVisibility();
 
     this.root.position.set(x, y, z);
-    this.root.rotation.set(0, this.rig.busy === "thrown" ? this.thrownYaw : yaw, 0);
+    this.root.rotation.set(0, this.rig.busy === "thrown" ? this.thrownYaw : this.milk ? this.milk.yaw : yaw, 0);
     if (this.horse && this.onHorse > 0) {
       seatRider(this.root, this.horse, this.onHorse, this.root.position, this.root.rotation.y, this.survivorRig.root.position.y);
       this.thrownYaw = this.horse.root.rotation.y;
     }
+    this.rig.milk = this.milk?.pose ?? null;
     this.rig.riding = riding > 0;
     this.rig.mountPitch = this.horse?.pitch ?? 0;
     // Animation inputs from the interpolated motion (smoothed), the synced skill and scan state, and status.
@@ -355,8 +363,8 @@ export class RemotePlayer {
     }
     this.prevSkill = skillTicks;
     if (this.root.visible) {
-      this.rig.update(dt, riding ? 0 : sprinting ? Math.max(this.speed, 6) : this.speed, !riding && Math.abs(this.vy) > 1.2, this.status === "captured", this.seated && this.speed < 0.3, this.bodyDowned || this.status === "downed" || this.status === "carried");
-      this.rig.look(pitch);
+      this.rig.update(dt, riding || this.milk ? 0 : sprinting ? Math.max(this.speed, 6) : this.speed, !riding && Math.abs(this.vy) > 1.2, this.status === "captured", this.seated && this.speed < 0.3, this.bodyDowned || this.status === "downed" || this.status === "carried");
+      if (!this.milk) this.rig.look(pitch);
     }
   }
 

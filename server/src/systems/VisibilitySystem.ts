@@ -1,6 +1,6 @@
 import RAPIER from "@dimforge/rapier3d-compat";
 import type { StateView } from "@colyseus/schema";
-import { BALANCE, DOG, HORSES, NO_PROP, type MatchPhase, eyePoint } from "@niddynight/shared";
+import { BALANCE, COWS, DOG, HORSES, NO_PROP, type MatchPhase, eyePoint } from "@niddynight/shared";
 import type { Body, PlayerBodies } from "../physics/PlayerBodies.js";
 import type { PlayerRecord } from "../rooms/PlayerRecord.js";
 
@@ -18,6 +18,8 @@ export const ENGINE_EARSHOT = 40;
 
 /** Keys of the `horses` map. */
 export const HORSE_KEYS = HORSES.home.map((_, i) => `horse${i}`);
+/** Keys of the `cows` map. */
+export const COW_KEYS = COWS.map((_, i) => `cow${i}`);
 
 /** What a client is allowed to receive (keys of the gated maps). */
 export interface VisibleSet {
@@ -26,6 +28,7 @@ export interface VisibleSet {
   entities: Set<string>;
   dogs: Set<string>;
   horses: Set<string>;
+  cows: Set<string>;
 }
 
 /** An entity (copy or decoy) and the body it is drawn from. */
@@ -42,6 +45,7 @@ export interface GatedRefs {
   entities: { get(key: string): object | undefined };
   dogs: AnimalRefs;
   horses: AnimalRefs;
+  cows: { get(key: string): object | undefined };
 }
 interface AnimalRefs { get(key: string): { x: number; y: number; z: number } | undefined }
 
@@ -108,7 +112,7 @@ export class VisibilitySystem {
     for (const [obs, view] of views) {
       const me = players.get(obs);
       if (!me) continue;
-      const want: VisibleSet = { bodies: new Set([obs]), teams: new Set([obs]), entities: new Set(), dogs: new Set([DOG.key]), horses: new Set(HORSE_KEYS) };
+      const want: VisibleSet = { bodies: new Set([obs]), teams: new Set([obs]), entities: new Set(), dogs: new Set([DOG.key]), horses: new Set(HORSE_KEYS), cows: new Set(inRound ? [] : COW_KEYS) };
       if (!inRound) {
         for (const id of players.keys()) { want.bodies.add(id); want.teams.add(id); }
         for (const e of entities) want.entities.add(e.key);
@@ -137,10 +141,17 @@ export class VisibilitySystem {
         if (eyes) {
           for (const [id, p] of players) {
             if (p.role !== "survivor" || !p.alive || p.prop !== NO_PROP) continue;
-            if (this.pvs(tick, eyes, id) || (p.driving && this.within(eyes, id, p.truck ? BALANCE.truck.earshot : ENGINE_EARSHOT))) want.bodies.add(id);
+            if (this.pvs(tick, eyes, id) || (p.driving && this.within(eyes, id, p.truck ? BALANCE.truck.earshot : ENGINE_EARSHOT)) || (p.milking && this.within(eyes, id, BALANCE.milk.earshot))) want.bodies.add(id);
           }
           for (const e of entities) if (this.pvs(tick, eyes, e.bodyId)) want.entities.add(e.key);
         }
+      }
+      if (inRound) {
+        // The cows, for whoever can hear one: survivors too, since a restless cow gives the hunter's place away.
+        const ears = me.role === "survivor" && me.alive ? [obs] : me.role === "survivor" ? living : me.role === "hunter" ? [obs] : hunterId ? [hunterId] : [];
+        COWS.forEach((c, i) => {
+          if (ears.some((id) => this.hears(id, c, BALANCE.cow.earshot))) want.cows.add(COW_KEYS[i]!);
+        });
       }
       this.apply(obs, view, want, refs);
     }
@@ -149,6 +160,11 @@ export class VisibilitySystem {
   private within(a: string, b: string, metres: number): boolean {
     const p = this.bodies.get(a)?.state, q = this.bodies.get(b)?.state;
     return !!p && !!q && Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z) <= metres;
+  }
+
+  private hears(id: string, at: { x: number; z: number }, metres: number): boolean {
+    const p = this.bodies.get(id)?.state;
+    return !!p && Math.hypot(p.x - at.x, p.z - at.z) <= metres;
   }
 
   /** An animal is heard (within its `earshot`) or in plain sight now or within the last second. */
@@ -168,7 +184,7 @@ export class VisibilitySystem {
   private apply(obs: string, view: StateView, want: VisibleSet, refs: GatedRefs): void {
     let cur = this.current.get(obs);
     if (!cur) {
-      cur = { bodies: new Set(), teams: new Set(), entities: new Set(), dogs: new Set(), horses: new Set() };
+      cur = { bodies: new Set(), teams: new Set(), entities: new Set(), dogs: new Set(), horses: new Set(), cows: new Set() };
       this.current.set(obs, cur);
     }
     const sync = (have: Set<string>, need: Set<string>, get: (k: string) => object | undefined) => {
@@ -190,6 +206,7 @@ export class VisibilitySystem {
     sync(cur.teams, want.teams, (k) => refs.teams.get(k));
     sync(cur.entities, want.entities, (k) => refs.entities.get(k));
     sync(cur.dogs, want.dogs, (k) => refs.dogs.get(k));
+    sync(cur.cows, want.cows, (k) => refs.cows.get(k));
     sync(cur.horses, want.horses, (k) => refs.horses.get(k));
   }
 

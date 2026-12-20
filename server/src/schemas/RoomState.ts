@@ -53,6 +53,9 @@ export const BodyState = schema(
     truck: t.boolean().default(false),
     /** On a horse: its index + 1. */
     riding: t.uint8().default(0),
+    /** Milking a cow: its index + 1; then drinking from the bucket. */
+    milking: t.uint8().default(0),
+    drinking: t.boolean().default(false),
     /** Prop body pose (0 upright, 1 falling over, 2 lying / rolling, 3 getting up) and ticks in it (predicted). */
     pose: t.uint8().default(0),
     poseTicks: t.uint16().default(0),
@@ -86,6 +89,10 @@ export const TeamState = schema(
     carrying: t.boolean().default(false),
     /** Survivor: already had their tractor ride this round. */
     tractorUsed: t.boolean().default(false),
+    /** Survivor: extra health from milk, whether they have had theirs this round, and how far along the milking is (0..1). */
+    milkHealth: t.uint8().default(0),
+    milked: t.boolean().default(false),
+    milkProgress: t.float32().default(0),
     /** Survivor driving: fuel left (ticks). */
     tractorFuel: t.uint16().default(0),
     /** Downed survivor: the tick they went down and the tick they get up by themselves (0 = not down). Drive the health bar's red fill. */
@@ -175,6 +182,16 @@ export const DogState = schema(
 );
 export type DogState = SchemaType<typeof DogState>;
 
+/** One of the cows: see NetCow. */
+export const CowState = schema(
+  {
+    mode: t.uint8().default(0),
+    moos: t.uint8().default(0),
+  },
+  "CowState",
+);
+export type CowState = SchemaType<typeof CowState>;
+
 /** One of the horses: see NetHorse. */
 export const HorseState = schema(
   {
@@ -259,6 +276,8 @@ export const NiddyRoomState = schema(
     dogs: t.map(DogState).view(),
     /** The horses (key: index). Gated for the same reason: they shy from people. */
     horses: t.map(HorseState).view(),
+    /** The cows (key: index), gated by earshot for everyone: a restless one means the hunter is beside it. */
+    cows: t.map(CowState).view(),
     doors: t.array(DoorState),
     lights: t.array(LightState),
     devices: t.array(DeviceState),

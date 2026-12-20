@@ -330,6 +330,39 @@ export const BALANCE = {
     /** How far its neigh carries (m): the hunter is sent a horse this far away, or in plain sight. */
     earshot: 40,
   },
+  /** The dairy barn's cows (CowSystem). */
+  cow: {
+    /** A cow is only sent to players this close (m): as far as its moo carries. */
+    earshot: 30,
+    /** The hunter this close makes it restless: it moos at once and then every few seconds, and settles a while after they leave. */
+    warnRange: 9,
+    warnMooMinTicks: 3 * 60,
+    warnMooMaxTicks: 6 * 60,
+    settleTicks: 3 * 60,
+    /** Otherwise a cow moos now and then. */
+    mooMinTicks: 60 * 60,
+    mooMaxTicks: 150 * 60,
+    /** How long it keeps doing one thing. */
+    modeMinTicks: 12 * 60,
+    modeMaxTicks: 40 * 60,
+    /** Hay in its trough: E within this reach (m); it eats this long and doesn't make a sound, whoever comes near. */
+    feedReach: 1.5,
+    fedTicks: 40 * 60,
+    /** The rustle of the hay carries this far. */
+    feedHearRadius: 12,
+  },
+  /** Milking a cow: survivors, once per round each (as often as they like in the warm-up). */
+  milk: {
+    /** E works this close to where the stool goes (m). */
+    reach: 1.3,
+    /** Sitting down and milking; then lifting the bucket and drinking. */
+    milkTicks: 8 * 60,
+    drinkTicks: 130,
+    /** Extra health on top of the normal one: lost first, never regenerated, gone when downed. */
+    health: 20,
+    /** The squirting carries this far: the hunter is sent the milker's body within it, seen or not. */
+    earshot: 15,
+  },
   downed: {
     /** A downed survivor nobody captures gets up again after this long (30 s)... */
     recoverTicks: 30 * 60,

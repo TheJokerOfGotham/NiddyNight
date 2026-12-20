@@ -1,4 +1,6 @@
 import * as THREE from "three";
+import { COW } from "@niddynight/shared";
+import { BUCKET, TEAT, bucketPose, pull, type MilkPose } from "./milkPose.js";
 import { bakeSkinned } from "./bakeSkinned.js";
 
 /**
@@ -23,7 +25,7 @@ import { bakeSkinned } from "./bakeSkinned.js";
  *
  * States: idle (breathing), walk, sprint (bigger stride, forward lean, wobble), air,
  * swing (club), slam (two-handed overhead strike), thrown (off a horse), scan (arm raised, head turns), flinch
- * (hit reaction), slumped (sitting caged), seated (bench), downed (collapse). The feet
+ * (hit reaction), milking (on a low stool, then drinking from the bucket), slumped (sitting caged), seated (bench), downed (collapse). The feet
  * are at the rig's origin.
  */
 export type RigAction = "swing" | "slam" | "scan" | "flinch" | "thrown";
@@ -32,6 +34,7 @@ const box = (w: number, h: number, d: number, x = 0, y = 0, z = 0) => new THREE.
 const lambert = (color: number) => new THREE.MeshLambertMaterial({ color, flatShading: true });
 
 const SKIN = lambert(0xb08a6e);
+const KNUCKLE = lambert(0x9c775c);
 const PALE = lambert(0x8f8a80);
 const TROUSERS = lambert(0x2b2a33);
 const KNEE = lambert(0x24232b);
@@ -65,6 +68,20 @@ const pivot = (x: number, y: number, z: number, ...kids: THREE.Object3D[]) => {
 const smooth = (t: number) => t * t * (3 - 2 * t);
 const mix = (a: number, b: number, k: number) => a + (b - a) * k;
 
+/** Shoulders and arms as built below (m). */
+const SHOULDER = { side: 0.26, up: 0.5 };
+const UPPER = 0.3, FORE = 0.33;
+/**
+ * Arm angles that put a hand at (x, y, ahead) from the feet, for a body whose hips are `hip` up and whose
+ * chest leans `lean` forward. `inward`: toward the middle (rad).
+ */
+function reachFor(side: number, hip: number, lean: number, x: number, y: number, ahead: number): { arm: number; elbow: number; inward: number } {
+  const fwd = ahead - SHOULDER.up * Math.sin(lean), down = hip + SHOULDER.up * Math.cos(lean) - y, across = SHOULDER.side - side * x;
+  const d = Math.min(UPPER + FORE - 0.002, Math.hypot(fwd, down, across));
+  const elbow = Math.acos(Math.min(1, Math.max(-1, (d * d - UPPER * UPPER - FORE * FORE) / (2 * UPPER * FORE))));
+  return { arm: Math.atan2(fwd, down) + lean - Math.atan2(FORE * Math.sin(elbow), UPPER + FORE * Math.cos(elbow)), elbow, inward: Math.asin(Math.min(1, Math.max(-1, across / d))) };
+}
+
 export class CharacterRig {
   readonly root = new THREE.Group();
   private readonly hips: THREE.Group;
@@ -89,7 +106,8 @@ export class CharacterRig {
   /** The one material of the baked mesh (vertex colours). */
   private readonly material = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
 
-  constructor(readonly kind: "survivor" | "hunter", color: number) {
+  /** `bareHands`: for our own eyes, milking a cow: gloves off, and no chest in the way of looking down at them. */
+  constructor(readonly kind: "survivor" | "hunter", color: number, bareHands = false) {
     const hunter = kind === "hunter";
     this.jacket = lambert(hunter ? 0x241a17 : color);
     this.jacketDark = lambert(new THREE.Color(hunter ? 0x241a17 : color).multiplyScalar(0.62).getHex());
@@ -113,7 +131,12 @@ export class CharacterRig {
 
     // Arms (shoulder pivots at the top of the torso): sleeve, cuff, glove.
     const arm = (side: number) => {
-      const hand = mesh(box(0.095, 0.11, 0.1, 0, -0.055), hunter ? LEATHER : GLOVE);
+      const hand = new THREE.Group();
+      if (bareHands) {
+        // Palm, curled fingers and a thumb on the inside.
+        hand.add(mesh(box(0.085, 0.065, 0.085, 0, -0.035), SKIN), mesh(box(0.03, 0.06, 0.035, -side * 0.05, -0.045, -0.03), SKIN));
+        for (let i = 0; i < 4; i++) hand.add(mesh(box(0.08, 0.018, 0.095, 0, -0.07 - i * 0.0005, -0.004).translate(0, -i * 0.0185, 0), i % 2 ? KNUCKLE : SKIN));
+      } else hand.add(mesh(box(0.095, 0.11, 0.1, 0, -0.055), hunter ? LEATHER : GLOVE));
       const elbow = pivot(0, -0.3, 0,
         mesh(box(0.1, 0.28, 0.1, 0, -0.14), sleeve),
         mesh(box(0.11, 0.045, 0.11, 0, -0.255), hunter ? COAT_DARK : this.jacketDark),
@@ -196,7 +219,7 @@ export class CharacterRig {
     }
     // Neck (on the chest, under the head).
     torso.push(mesh(box(0.1, 0.06, 0.1, 0, 0.53), hunter ? PALE : SKIN));
-    this.chest = pivot(0, 0, 0, ...torso, this.head, this.armL, this.armR);
+    this.chest = pivot(0, 0, 0, ...(bareHands ? [] : torso), this.head, this.armL, this.armR);
     // Pelvis and (hunter) coat skirt hang from the hips, not the chest.
     const pelvis: THREE.Object3D[] = hunter
       ? [mesh(box(0.52, 0.55, 0.3, 0, -0.27), COAT)]
@@ -238,6 +261,10 @@ export class CharacterRig {
   riding = false;
   mountPitch = 0;
   private ride = 0;
+  /** Milking a cow: how far along (MilkingSet), or null. */
+  milk: MilkPose | null = null;
+  private milkK = 0;
+  private readonly lastMilk: MilkPose = { t: 0, drinkT: 0 };
   /** Caged blend 0..1 (sitting on the floor against the bars). */
   private slump = 0;
   /** Collapse progress 0..1 (downed): drops to the knees, then falls forward onto the ground. */
@@ -352,6 +379,33 @@ export class CharacterRig {
       chestX = mix(chestX, -0.22 - p * 0.55, k);
       chestY = mix(chestY, Math.sin(t * 5.1 + 1) * 0.18 * wild, k);
       headX = mix(headX, 0.2 + p * 0.25, k);
+      bob *= 1 - k;
+    }
+
+    // Milking: low on the stool, knees apart round the bucket, leaning in, the hands pulling in turn;
+    // then the bucket comes up between both hands and is tipped back.
+    if (this.milk) { this.lastMilk.t = this.milk.t; this.lastMilk.drinkT = this.milk.drinkT; }
+    this.milkK = Math.min(1, Math.max(0, this.milkK + (this.milk ? dt / 0.6 : -dt / 0.35)));
+    let inL = 0, inR = 0;
+    if (this.milkK > 0) {
+      const k = smooth(this.milkK), b = bucketPose(this.lastMilk), tug = pull(this.lastMilk);
+      const hip = COW.stoolHeight + 0.1, lean = 0.25 - 0.3 * b.up - 0.08 * b.tip;
+      hipsY = mix(hipsY, hip - 0.86, k);
+      legL = mix(legL, 1.62, k); legR = mix(legR, 1.62, k);
+      kneeL = mix(kneeL, -1.5, k); kneeR = mix(kneeR, -1.5, k);
+      splayL = mix(splayL, -0.55, k); splayR = mix(splayR, 0.55, k);
+      chestX = mix(chestX, -lean, k); chestY = mix(chestY, 0, k);
+      headX = mix(headX, mix(-0.35, 0.1 + 0.25 * b.tip, b.up), k);
+      const hand = (i: number) => {
+        const side = i ? 1 : -1, down = tug.hand === i ? tug.k * 0.045 : 0;
+        // Round the bucket's sides, a little under its rim.
+        const grip = { x: side * (BUCKET.radius + 0.03), y: b.y + 0.16 * Math.cos(b.tip), ahead: b.ahead - 0.16 * Math.sin(b.tip) };
+        const held = Math.min(1, this.lastMilk.drinkT / 0.2);
+        return reachFor(side, hip, lean, mix(side * TEAT.side, grip.x, held), mix(TEAT.y + 0.03 - down, grip.y, held), mix(TEAT.ahead - 0.02, grip.ahead, held));
+      };
+      const l = hand(0), r = hand(1);
+      armL = mix(armL, l.arm, k); elbowL = mix(elbowL, l.elbow, k); inL = l.inward * k;
+      armR = mix(armR, r.arm, k); elbowR = mix(elbowR, r.elbow, k); inR = r.inward * k;
       bob *= 1 - k;
     }
 
@@ -473,8 +527,8 @@ export class CharacterRig {
     this.legR.rotation.set(legR, 0, splayR);
     this.kneeL.rotation.x = kneeL;
     this.kneeR.rotation.x = kneeR;
-    this.armL.rotation.set(armL, 0, reach - 0.06 * (1 - this.stride));
-    this.armR.rotation.set(armR, 0, 0.06 * (1 - this.stride) - reach);
+    this.armL.rotation.set(armL, 0, reach + inL - 0.06 * (1 - this.stride) * (1 - this.milkK));
+    this.armR.rotation.set(armR, 0, 0.06 * (1 - this.stride) * (1 - this.milkK) - reach - inR);
     this.elbowL.rotation.x = elbowL;
     this.elbowR.rotation.x = elbowR;
   }

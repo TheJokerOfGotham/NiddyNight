@@ -86,6 +86,8 @@ export class LocalPlayer {
   private downed = false;
   /** On a horse (its index + 1, else 0): the server holds our body; inputs are still numbered and sent. */
   riding = 0;
+  /** Milking a cow (its index + 1, else 0): held the same way. */
+  milking = 0;
   private nextSeq = 1;
   private lastAck = 0;
   /** Render-only correction offset (metres). */
@@ -158,7 +160,7 @@ export class LocalPlayer {
     this.pending.push(entry);
     if (this.pending.length > MAX_PENDING) this.pending.shift();
     copyMoveState(this.state, this.prev);
-    if (this.riding) return seq;
+    if (this.riding || this.milking) return seq;
     stepMovement(this.phys, this.collider, this.state, input, FIXED_DT, moveParams(this._form, this.downed));
     // Our share of the push from anyone we now overlap (the server pushes both of us).
     if (this.pushable && this.obstacleCount > 0) {
@@ -203,8 +205,9 @@ export class LocalPlayer {
     this.spawnSeq = server.spawnSeq;
     // Down (or carried): a downed survivor crawls, so prediction steps with the same parameters as the server.
     this.downed = server.downed ?? false;
-    const held = server.riding ?? 0, seated = held > 0 || this.riding > 0;
-    this.riding = held;
+    const held = !!server.riding || !!server.milking, seated = held || this.riding > 0 || this.milking > 0;
+    this.riding = server.riding ?? 0;
+    this.milking = server.milking ?? 0;
 
     const beforeX = this.state.x, beforeY = this.state.y, beforeZ = this.state.z;
 
@@ -245,7 +248,7 @@ export class LocalPlayer {
     }
 
     if (seated) {
-      // Put on the horse, held there or thrown off: not mispredictions either (RiderView draws the way between).
+      // Put on the horse or the milking stool, held there or thrown off: not mispredictions either (RiderView draws the way between).
       copyMoveState(this.state, this.prev);
       this.offset.x = this.offset.y = this.offset.z = 0;
       return false;

@@ -29,6 +29,8 @@ export const LEVELS: Record<SoundName, number> = {
   dog_bark: -14, dog_growl: -19, dog_bite: -15, dog_sniff: -27, dog_whine: -23, dog_pant: -27, dog_pee: -31,
   // The horses: the neigh carries as far as BALANCE.horse.earshot, the rest across the field at most.
   horse_neigh: -15, horse_snort: -23, horse_hoof: -20, horse_graze: -32,
+  // The cows: a moo carries as far as BALANCE.cow.earshot, the squirts about BALANCE.milk.earshot.
+  cow_moo: -15, milk_squirt: -21, milk_gulp: -21, milk_ahh: -24, hay: -23, tap_run: -19,
   // Farm
   door_open: -17, door_close: -16, switch: -21, bell: -15, crash: -13, truck_start: -11, truck_die: -10,
 };

@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { HORSES, type MapDefinition } from "@niddynight/shared";
+import { COWS, HORSES, type MapDefinition } from "@niddynight/shared";
 import { buildDecor } from "./decor.js";
 import { PropView } from "./PropView.js";
 import { RoundView } from "./RoundView.js";
@@ -7,6 +7,8 @@ import { buildShapesGeometry, buildStaticGeometry } from "./staticGeometry.js";
 import { TractorView } from "./TractorView.js";
 import { TruckView } from "./TruckView.js";
 import { DogView } from "./DogView.js";
+import { CowView } from "./CowView.js";
+import { MilkingSet } from "./MilkingSet.js";
 import { Droppings, HorseView } from "./HorseView.js";
 import { DeviceView } from "./DeviceView.js";
 import { DoorView } from "./DoorView.js";
@@ -30,6 +32,9 @@ export interface EnvironmentViews {
   truck: TruckView;
   dog: DogView;
   horses: HorseView[];
+  cows: CowView[];
+  /** Stool and bucket beside each cow, while somebody milks it. */
+  milking: MilkingSet[];
   droppings: Droppings;
   /** The preset currently applied. */
   readonly quality: QualitySettings;
@@ -221,8 +226,11 @@ export function buildEnvironment(scene: THREE.Scene, renderer: THREE.WebGLRender
   const droppings = new Droppings(scene);
   const horses = HORSES.home.map((_, i) => new HorseView(scene, i, droppings));
 
+  const cows = COWS.map((_, i) => new CowView(scene, i));
+  const milking = COWS.map((_, i) => new MilkingSet(scene, i));
+
   const views = {
-    props, round, lights, doors, devices, blobs, assets, assetsReady, rain, tractor, truck, dog, horses, droppings,
+    props, round, lights, doors, devices, blobs, assets, assetsReady, rain, tractor, truck, dog, horses, cows, milking, droppings,
     updateWeather: (serverTick: number, dt: number, camera: THREE.Vector3, underRoof: boolean) => {
       weatherTime += dt;
       rain.update(serverTick, weatherTime, dt, camera, underRoof);

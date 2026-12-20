@@ -1,0 +1,196 @@
+import * as THREE from "three";
+import { COWS, CowMode, type CowCoat, type NetCow } from "@niddynight/shared";
+import { bakeSkinned } from "../player/bakeSkinned.js";
+
+const box = (w: number, h: number, d: number, x = 0, y = 0, z = 0) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
+const lambert = (color: number) => new THREE.MeshLambertMaterial({ color, flatShading: true });
+const mesh = (g: THREE.BufferGeometry, m: THREE.Material) => new THREE.Mesh(g, m);
+const pivot = (x: number, y: number, z: number, ...kids: THREE.Object3D[]) => {
+  const g = new THREE.Group();
+  g.position.set(x, y, z);
+  g.add(...kids);
+  return g;
+};
+const PINK = lambert(0xd99a92), TEAT = lambert(0xc47f78), NOSTRIL = lambert(0x6d3f3c), HORN = lambert(0xd8cbb0), HOOF = lambert(0x2a2422), HAY = lambert(0xb09a4e);
+const EYE = new THREE.MeshBasicMaterial({ color: 0x0c0a0a });
+
+interface Coat { base: THREE.Material; patch: THREE.Material | null; head: THREE.Material; blaze: THREE.Material | null; muzzle: THREE.Material; sock: THREE.Material; tuft: THREE.Material }
+const WHITE = lambert(0xe4dfd5), BLACK = lambert(0x1d1b1e), BROWN = lambert(0x74401f), DARK = lambert(0x4d2a15), CREAM = lambert(0xd3b98c), TAN = lambert(0xb3925f), RUST = lambert(0x8d4724);
+const COATS: Record<CowCoat, Coat> = {
+  holstein: { base: WHITE, patch: BLACK, head: BLACK, blaze: WHITE, muzzle: PINK, sock: WHITE, tuft: BLACK },
+  brown: { base: BROWN, patch: null, head: DARK, blaze: null, muzzle: PINK, sock: DARK, tuft: DARK },
+  black: { base: BLACK, patch: null, head: BLACK, blaze: null, muzzle: lambert(0x4a3d40), sock: BLACK, tuft: BLACK },
+  cream: { base: CREAM, patch: null, head: CREAM, blaze: null, muzzle: PINK, sock: TAN, tuft: TAN },
+  brownWhite: { base: WHITE, patch: RUST, head: RUST, blaze: WHITE, muzzle: PINK, sock: WHITE, tuft: RUST },
+};
+/** Patches: which side (-1, 1; 0: over the back), along the body, up, and size along and up. */
+const PATCHES: Record<"holstein" | "brownWhite", Array<[number, number, number, number, number]>> = {
+  holstein: [[0, -0.42, 0, 0.34, 0], [0, 0.42, 0, 0.42, 0], [-1, -0.42, 1.2, 0.42, 0.3], [1, -0.4, 1.16, 0.36, 0.38], [-1, 0.1, 1.02, 0.3, 0.3], [1, 0.44, 1.17, 0.5, 0.36], [-1, 0.55, 1.2, 0.4, 0.3], [1, 0.03, 0.96, 0.22, 0.2]],
+  brownWhite: [[0, -0.15, 0, 0.7, 0], [0, 0.66, 0, 0.3, 0], [-1, -0.2, 1.14, 0.75, 0.42], [1, -0.24, 1.18, 0.62, 0.34], [1, 0.6, 1.14, 0.36, 0.42], [-1, 0.64, 1.1, 0.3, 0.3]],
+};
+
+/** Hip height and half a leg; the body sinks this far to lie down. */
+const HIP = 0.7;
+const BONE = 0.35;
+const LIE = 0.5;
+const MOO_SECONDS = 1.7;
+
+interface Pose { drop: number; neck: number; head: number }
+const POSES: Record<number, Pose> = {
+  [CowMode.Stand]: { drop: 0, neck: 0.3, head: -0.75 },
+  [CowMode.Chew]: { drop: 0, neck: 0.2, head: -0.6 },
+  [CowMode.Eat]: { drop: 0, neck: -0.85, head: 0.15 },
+  [CowMode.Lie]: { drop: LIE, neck: 0.4, head: -0.8 },
+  [CowMode.Restless]: { drop: 0, neck: 0.7, head: -0.75 },
+};
+
+/**
+ * One of the dairy barn's cows: built from boxes like the people and the other animals, one draw call
+ * plus its eyes. It never leaves its stall, so it is always drawn; out of earshot, where the server
+ * says nothing about it, it just stands and chews.
+ */
+export class CowView {
+  readonly root = new THREE.Group();
+  onMoo: ((x: number, y: number, z: number) => void) | null = null;
+  mode: number = CowMode.Stand;
+  private readonly body: THREE.Group;
+  private readonly neck: THREE.Group;
+  private readonly head: THREE.Group;
+  private readonly jaw: THREE.Group;
+  private readonly ears: THREE.Group[] = [];
+  private readonly tail: THREE.Group;
+  private readonly tailEnd: THREE.Group;
+  private readonly legs: Array<{ hip: THREE.Group; knee: THREE.Group }> = [];
+  private readonly hay: THREE.Mesh;
+  private readonly skin: THREE.SkinnedMesh;
+  private readonly pose: Pose = { ...POSES[CowMode.Stand]! };
+  private time: number;
+  private moos = -1;
+  private mooT = MOO_SECONDS;
+  private uneasy = 0;
+  private hayK = 0;
+
+  constructor(scene: THREE.Scene, index: number) {
+    const def = COWS[index]!, c = COATS[def.coat];
+    this.time = index * 11.7; // no two in step
+    const trunk = [
+      mesh(box(0.7, 0.56, 1.4, 0, 1.06, 0.1), c.base), // barrel
+      mesh(box(0.5, 0.2, 1.2, 0, 0.74, 0.06), c.base), // belly, narrower
+      mesh(box(0.6, 0.06, 1.46, 0, 1.36, 0.12), c.base), // a flat, bony back
+      mesh(box(0.66, 0.5, 0.14, 0, 1.08, 0.86), c.base),
+      mesh(box(0.5, 0.56, 0.2, 0, 1.0, -0.64), c.base), // chest
+    ];
+    if (c.patch) for (const [side, z, y, d, h] of PATCHES[def.coat as "holstein" | "brownWhite"]) {
+      trunk.push(side === 0 ? mesh(box(0.715, 0.2, d, 0, 1.3, z), c.patch) : mesh(box(0.02, h, d, side * 0.352, y, z), c.patch));
+      if (side === 0) trunk.push(mesh(box(0.62, 0.03, d, 0, 1.385, z), c.patch));
+    }
+    // Udder and teats, behind the belly and as wide as its edge.
+    trunk.push(mesh(box(0.53, 0.2, 0.38, 0, 0.61, 0.5), PINK), mesh(box(0.44, 0.07, 0.3, 0, 0.5, 0.5), PINK));
+    for (const x of [-0.17, 0.17]) for (const z of [0.415, 0.585]) trunk.push(mesh(box(0.045, 0.11, 0.045, x * 1.2, 0.44, z), TEAT));
+
+    const ear = (side: number) => {
+      const e = pivot(side * 0.115, 0.08, 0.03, mesh(box(0.17, 0.09, 0.04, side * 0.085), c.head), mesh(box(0.12, 0.05, 0.012, side * 0.085, -0.005, -0.024), PINK));
+      this.ears.push(e);
+      return e;
+    };
+    this.jaw = pivot(0, -0.07, -0.1, mesh(box(0.13, 0.04, 0.26, 0, -0.02, -0.12), c.muzzle));
+    this.head = pivot(0, 0, -0.26,
+      mesh(box(0.23, 0.24, 0.2, 0, 0.02, -0.02), c.head), mesh(box(0.18, 0.18, 0.18, 0, 0.0, -0.19), c.head),
+      mesh(box(0.195, 0.14, 0.1, 0, -0.01, -0.31), c.muzzle),
+      mesh(box(0.03, 0.03, 0.01, -0.05, 0.015, -0.362), NOSTRIL), mesh(box(0.03, 0.03, 0.01, 0.05, 0.015, -0.362), NOSTRIL),
+      ...(c.blaze ? [mesh(box(0.08, 0.012, 0.26, 0, 0.1, -0.16), c.blaze), mesh(box(0.1, 0.13, 0.012, 0, 0.08, -0.122), c.blaze)] : []),
+      ...[-1, 1].flatMap((s) => [mesh(box(0.1, 0.045, 0.045, s * 0.13, 0.145, 0.04), HORN), mesh(box(0.035, 0.09, 0.035, s * 0.175, 0.2, 0.035), HORN), mesh(box(0.012, 0.045, 0.05, s * 0.117, 0.045, -0.07), EYE)]),
+      mesh(box(0.13, 0.05, 0.09, 0, 0.155, 0), c.head), // poll
+      this.jaw, ear(-1), ear(1));
+    this.neck = pivot(0, 1.14, -0.62, mesh(box(0.28, 0.42, 0.3, 0, -0.03, 0), c.head === c.base || c.patch ? c.head : c.base), mesh(box(0.23, 0.3, 0.26, 0, -0.01, -0.18), c.head), this.head);
+    this.tailEnd = pivot(0, -0.36, 0, mesh(box(0.035, 0.3, 0.035, 0, -0.14), c.base), mesh(box(0.075, 0.19, 0.075, 0, -0.36), c.tuft), mesh(box(0.04, 0.08, 0.04, 0, -0.48), c.tuft));
+    this.tail = pivot(0, 1.34, 0.94, mesh(box(0.045, 0.37, 0.045, 0, -0.18), c.base), this.tailEnd);
+    for (const front of [true, false]) for (const side of [-1, 1]) {
+      const knee = pivot(0, -BONE, 0, mesh(box(0.13, 0.11, 0.14), c.base), mesh(box(0.1, BONE - 0.06, 0.11, 0, -BONE / 2 + 0.02), c.sock), mesh(box(0.135, 0.085, 0.16, 0, -BONE + 0.0425, -0.015), HOOF));
+      const hip = pivot(side * 0.22, HIP, front ? -0.55 : 0.8, mesh(box(0.16, BONE + 0.12, front ? 0.18 : 0.22, 0, -BONE / 2 + 0.06), c.base), knee);
+      this.legs.push({ hip, knee });
+    }
+    this.body = pivot(0, 0, 0, ...trunk, this.neck, this.tail, ...this.legs.map((l) => l.hip));
+    this.root.add(this.body);
+    this.root.name = `cow-view-${index}`;
+    this.skin = bakeSkinned(this.root, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), new THREE.Sphere(new THREE.Vector3(0, 0.9, 0), 2));
+    // What is left of the hay in front of it.
+    this.hay = mesh(box(0.6, 0.12, 0.26, def.heading === 0 ? 0.15 : -0.15, 0.6, -1.26), HAY);
+    this.hay.visible = false;
+    this.root.add(this.hay);
+    this.root.position.set(def.x, 0, def.z);
+    this.root.rotation.y = def.heading;
+    scene.add(this.root);
+  }
+
+  setCastShadow(on: boolean): void {
+    this.skin.castShadow = on;
+  }
+
+  /** What the server says (null: we are out of earshot). */
+  set(c: NetCow | null): void {
+    if (!c) {
+      this.moos = -1;
+      if (this.mode !== CowMode.Lie) this.mode = CowMode.Chew;
+      return;
+    }
+    this.mode = c.mode;
+    if (this.moos >= 0 && c.moos !== this.moos) {
+      this.mooT = 0;
+      const p = this.root.position;
+      this.onMoo?.(p.x, 1.3, p.z);
+    }
+    this.moos = c.moos;
+  }
+
+  update(dt: number): void {
+    if (dt <= 0) return;
+    this.time += dt;
+    const t = this.time, m = this.mode, want = POSES[m] ?? POSES[CowMode.Stand]!, q = this.pose;
+    const k = Math.min(1, dt * (m === CowMode.Restless ? 6 : 2));
+    q.drop += (want.drop - q.drop) * k;
+    q.neck += (want.neck - q.neck) * k;
+    q.head += (want.head - q.head) * k;
+    this.uneasy += ((m === CowMode.Restless ? 1 : 0) - this.uneasy) * Math.min(1, dt * 4);
+    this.mooT += dt;
+    const low = this.mooT < MOO_SECONDS ? Math.sin(Math.PI * Math.min(1, this.mooT / MOO_SECONDS)) ** 0.6 : 0;
+    const u = this.uneasy, lie = q.drop / LIE, eat = m === CowMode.Eat ? 1 : 0, chew = m === CowMode.Chew || m === CowMode.Lie ? 1 : 0;
+    const breath = Math.sin(t * 1.4);
+
+    // Weight from one side to the other: slowly at rest, shuffling when uneasy.
+    const sway = Math.sin(t * 0.4) * 0.012 * (1 - lie) + Math.sin(t * 5) * 0.03 * u;
+    this.body.position.set(sway, -q.drop + breath * 0.005, 0);
+    this.body.rotation.z = -sway * 0.7;
+    this.legs.forEach(({ hip, knee }, i) => {
+      const front = i < 2, right = i % 2;
+      const step = u * Math.max(0, Math.sin(t * 5 + right * Math.PI + (front ? 0 : 1.3)));
+      const rest = !front && right ? Math.max(0, Math.sin(t * 0.17)) ** 4 * (1 - u) * (1 - lie) : 0;
+      // Lying: every leg folded under.
+      hip.rotation.set((front ? 1.5 : 1.35) * lie + 0.35 * step + 0.25 * rest, 0, -this.body.rotation.z);
+      knee.rotation.x = -(front ? 2.95 : 2.75) * lie - 0.75 * step - 0.5 * rest;
+    });
+
+    this.neck.rotation.x = q.neck + 0.3 * low + eat * Math.sin(t * 0.9) * 0.06 + breath * 0.01;
+    this.neck.rotation.y = eat * Math.sin(t * 0.5) * 0.14 + (1 - eat) * Math.sin(t * 0.31) * Math.sin(t * 0.13) * 0.45 * (1 - u) + u * Math.sin(t * 1.9) * 0.55;
+    this.head.rotation.x = q.head + 0.45 * low + eat * Math.max(0, Math.sin(t * 4.4)) * 0.1;
+    this.head.rotation.z = Math.sin(t * 0.7) * 0.05;
+    // Cud: the jaw goes round and round; a moo opens it.
+    this.jaw.rotation.set(-0.55 * low - (chew + eat) * 0.07 * (1 + Math.sin(t * 6.2)), (chew + eat) * 0.14 * Math.cos(t * 6.2), 0);
+    this.ears.forEach((e, i) => {
+      const flick = Math.sin(t * 0.8 + i * 1.9) > 0.9 ? Math.sin(t * 26) * 0.4 : 0;
+      e.rotation.z = (i ? -1 : 1) * (0.22 + flick - 0.35 * u);
+    });
+    const lash = 0.2 + 0.5 * Math.max(0, Math.sin(t * 0.39)) ** 4 + 0.5 * u, beat = t * (2 + 2.5 * u);
+    this.tail.rotation.set(-0.06 - 0.5 * lie, 0, Math.sin(t * 2.2) * 0.6 * lash + Math.sin(beat) * 0.25 * u);
+    this.tailEnd.rotation.set(-0.5 * lie, 0, Math.sin(t * 2.2 - 0.9) * 0.9 * lash);
+
+    this.hayK += (eat - this.hayK) * Math.min(1, dt * (eat ? 5 : 0.8));
+    this.hay.visible = this.hayK > 0.05;
+    this.hay.scale.set(1, this.hayK, 1);
+    this.hay.position.y = 0.55 * (1 - this.hayK); // it grows from the trough's floor
+  }
+
+  debug(): { x: number; z: number; mode: number; moos: number } {
+    return { x: this.root.position.x, z: this.root.position.z, mode: this.mode, moos: this.moos };
+  }
+}

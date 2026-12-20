@@ -58,6 +58,9 @@ import {
   BARN,
   DOG,
   HORSES,
+  COWS,
+  cowInReach,
+  cowStool,
   HorseMode,
   horsePoint,
   TRUCK,
@@ -92,6 +95,7 @@ import { PropFx } from "../world/PropFx.js";
 import { CollisionDebug, type DebugBody } from "../world/CollisionDebug.js";
 import { IdLabels } from "../world/IdLabels.js";
 import { CrawlHands } from "../player/CrawlHands.js";
+import { MilkerView } from "../player/milking.js";
 import { RiderView } from "../player/riding.js";
 import type { Renderer } from "./Renderer.js";
 
@@ -274,6 +278,10 @@ export class GameSession {
   private thrownT = THROWN_SECONDS;
   /** Our own body, seen while we climb onto a horse, hold on and fall off. */
   private readonly rider: RiderView;
+  /** Our own body while we milk a cow. */
+  private readonly milker: MilkerView;
+  /** When hay last went into each cow's trough, as far as we heard (ms). */
+  private readonly hayAt = COWS.map(() => -Infinity);
   private riderYaw: number | null = null;
   private riderGlance = 0;
   private stunned = "";
@@ -316,6 +324,7 @@ export class GameSession {
     this.collisionDebug = new CollisionDebug(renderer.scene, localStorage.getItem(COLLIDERS_KEY) === "1");
     this.crawlHands = new CrawlHands(renderer.scene);
     this.rider = new RiderView(renderer.scene);
+    this.milker = new MilkerView(renderer.scene);
     this.idLabels = new IdLabels(FARM_MAP);
     this.idLabels.enabled = this.collisionDebug.enabled;
     renderer.scene.add(this.abilityFx.group);
@@ -348,9 +357,9 @@ export class GameSession {
         const [x, y, z] = d.point;
         if (d.kind === "bell") this.effects.bell(x, y + 1.2, z);
         else if (d.kind === "crates") this.effects.crash(x, y, z);
-        else this.effects.tractorChug(x, y + 1.2, z);
+        else if (d.kind === "tractor") this.effects.tractorChug(x, y + 1.2, z);
       },
-      running: (d) => this.effects.tractorChug(d.point[0] + 0.3, d.point[1] + 1.4, d.point[2] - 0.4),
+      running: (d) => d.kind === "tap" ? this.effects.tap(d.point[0], d.point[1], d.point[2], d.hearRadius) : this.effects.tractorChug(d.point[0] + 0.3, d.point[1] + 1.4, d.point[2] - 0.4),
     };
     this.wireAnimals();
     env.truck.onBackfire = (x, y, z) => this.effects.truckBackfire(x, y, z);
@@ -598,6 +607,11 @@ export class GameSession {
     this.minimap.update(v);
   }
 
+  /** The cows as drawn here, who we see milking, and the dairy barn's sounds so far (tests). */
+  debugCows() {
+    return { self: this.local?.milking ?? 0, body: this.milker.visible, milkHealth: this.me?.milkHealth ?? 0, milked: this.me?.milked ?? false, cows: this.env.cows.map((c) => c.debug()), milking: this.env.milking.map((m) => m.active), sounds: { ...this.effects.cowSounds } };
+  }
+
   /** The horses as drawn here, their sounds so far and what they left on the ground (tests). */
   debugHorses() {
     return { self: this.local?.riding ?? 0, body: this.rider.visible, horses: this.env.horses.map((h) => h.debug()), sounds: { ...this.effects.horseSounds }, droppings: this.env.droppings.count };
@@ -753,6 +767,9 @@ export class GameSession {
       else if (newTick) view.push(t, h);
     });
 
+    this.localDrinking = state.bodies?.get(this.selfId)?.drinking ?? false;
+    this.env.cows.forEach((view, i) => view.set(state.cows?.get(`cow${i}`) ?? null));
+
     this.hud.updateRoster(state, this.selfId, pub?.role === "hunter");
   }
 
@@ -760,7 +777,7 @@ export class GameSession {
   applyQuality(q: QualitySettings): void {
     for (const r of this.remotes.values()) r.setCastShadow(q.dynamicShadows !== "none");
     this.env.dog.setCastShadow(q.dynamicShadows !== "none");
-    for (const h of this.env.horses) h.setCastShadow(q.dynamicShadows !== "none");
+    for (const a of [...this.env.horses, ...this.env.cows]) a.setCastShadow(q.dynamicShadows !== "none");
   }
 
   /** Hunter only: the Prop Scan result. */
@@ -888,6 +905,7 @@ export class GameSession {
         : "",
       dog_chase: "The farm dog is after you — sprint, or hide as a prop and hold still",
       dog_lost: "The farm dog gave up on you",
+      hay: "",
       horse_threw: name === "You" ? "The horse threw you off" : `A horse threw ${name || "someone"} off`,
       room_setting: `${name || "Someone"} turned ${e.setting === "short_timers" ? "short timers" : e.setting === "team_map" ? "teammates on the map" : "the round time limit"} ${e.on ? "on" : "off"} (from the next round)`,
       voice_mode: e.global ? `${name || "Someone"} turned Global Voice on — everyone can hear everyone` : `${name || "Someone"} turned Global Voice off — team voice only`,
@@ -900,6 +918,11 @@ export class GameSession {
       if (e.kind === "skill_ok") return; // no feed line for routine success
     }
     if (e.kind === "birds" && e.at) this.effects.birds(e.at[0], e.at[1], e.at[2]);
+    if (e.kind === "hay" && e.at) {
+      const [x, y, z] = e.at;
+      this.effects.hay(x, y, z);
+      COWS.forEach((c, i) => { if (Math.hypot(c.x - x, c.z - z) < 2) this.hayAt[i] = performance.now(); });
+    }
     if (e.kind === "truck_on" && e.at) {
       this.effects.truckStart(e.at[0], e.at[1] + 1, e.at[2]);
       this.env.truck.start();
@@ -1079,6 +1102,8 @@ export class GameSession {
     const renderTime = this.clock.renderTime(now);
     // Before anyone who might be on one.
     for (const h of this.env.horses) h.update(renderTime, frameDt);
+    for (const c of this.env.cows) c.update(frameDt);
+    this.updateMilkingSets(local, frameDt);
     for (const remote of this.remotes.values()) {
       if (remote.renderRiding) remote.horse = this.env.horses[remote.renderRiding - 1] ?? null;
       // Standing still on a bench seat: sit down (pose only, derived on every client).
@@ -1089,6 +1114,7 @@ export class GameSession {
     this.updatePushObstacles(local);
     if (this.status === "carried") this.holdOnHunter();
     this.updateRider(local, frameDt);
+    this.updateMilker(local, frameDt);
 
     this.updateCamera(frameDt);
     this.updateProps(alpha, frameDt);
@@ -1106,7 +1132,7 @@ export class GameSession {
     this.effects.update(frameDt);
     this.voice?.update(frameDt);
     this.updateDread(frameDt);
-    if (this.inPlay && this.status !== "carried" && !local.riding) this.updateCrosshair();
+    if (this.inPlay && this.status !== "carried" && !local.riding && !local.milking) this.updateCrosshair();
     else this.hud.setCrosshair("none");
     this.updateHeadJumpCue();
     this.updateHud(now);
@@ -1182,6 +1208,47 @@ export class GameSession {
     if (!this.rider.climbing && this.riderYaw !== null) this.look.yaw = normalizeAngle(this.look.yaw + wrap(heading - this.riderYaw));
     this.riderYaw = heading;
   }
+  /** Stools and buckets: one beside each cow somebody is milking, and the milker's pose follows it. */
+  private updateMilkingSets(local: LocalPlayer, dt: number): void {
+    this.env.milking.forEach((set, i) => {
+      let seated = this.inPlay && local.milking === i + 1, drinking = seated && this.localDrinking;
+      for (const r of this.remotes.values()) {
+        if (r.milking === i + 1 && r.inPlay && r.isConnected) { seated = true; drinking = r.drinking; r.milk = { pose: set, yaw: cowStool(COWS[i]!).yaw }; }
+        else if (r.milk?.pose === set) r.milk = null;
+      }
+      set.update(dt, seated, drinking);
+    });
+  }
+  private localDrinking = false;
+
+  /** At a cow: our own arms and the bucket, from the stool. The view turns to the udder as we sit, and up as we drink; looking around still works. */
+  private updateMilker(local: LocalPlayer, dt: number): void {
+    const i = this.inPlay ? local.milking - 1 : -1, p = this.renderPos, set = i >= 0 ? this.env.milking[i]! : null;
+    const stool = set ? cowStool(COWS[i]!) : null;
+    const before = this.milkerWas, drank = this.milkerDrank;
+    this.milkerWas = i >= 0;
+    this.milkerDrank = i >= 0 && this.localDrinking;
+    if (stool && !before) this.pad.rumble(0.2, 120);
+    if (before && !stool && this.inPlay) {
+      if (this.me?.milked) {
+        this.hud.flashNotice(`+${BALANCE.milk.health} health from the milk`);
+        this.effects.chime(true);
+      } else if (drank && this.role === "none") this.hud.flashNotice(`Fresh milk! In a round it gives ${BALANCE.milk.health} extra health, once`);
+      else if (this.room?.phase === "active" && this.status === "active") this.hud.flashNotice("No milk this time. You can start again");
+    }
+    this.milker.update(dt, set, stool, { x: p.x, y: p.y + local.form.centerToBase, z: p.z }, this.role as Role, PLAYER_COLORS[this.me?.colorIndex ?? 0] ?? 0xffffff);
+    if (!set || !stool) return;
+    const turn = (yaw: number, pitch: number, rate: number) => {
+      const d = yaw - this.look.yaw;
+      this.look.yaw = normalizeAngle(this.look.yaw + Math.atan2(Math.sin(d), Math.cos(d)) * Math.min(1, dt * rate));
+      this.look.pitch += (pitch - this.look.pitch) * Math.min(1, dt * rate);
+    };
+    if (set.t < 0.9) turn(stool.yaw, -1.1, 7);
+    else if (set.drinkT > 0 && set.drinkT < 0.7) turn(stool.yaw, -0.25, 6);
+  }
+  private milkerWas = false;
+  private milkerDrank = false;
+
   private readonly riderFeet = { x: 0, y: 0, z: 0 };
   /** Where we stood when we got on. */
   private riderGround = { x: 0, y: 0, z: 0 };
@@ -1235,6 +1302,7 @@ export class GameSession {
       const w = this.rider.weight;
       this.eye.lerp(this.rider.eye, w * w * (3 - 2 * w));
     }
+    if (this.milker.weight > 0) this.eye.lerp(this.milker.eye, this.milker.weight);
     if (this.camBlend) {
       this.camBlend.t = Math.min(1, this.camBlend.t + dt / CAMERA_BLEND_S);
       const k = this.camBlend.t * this.camBlend.t * (3 - 2 * this.camBlend.t);
@@ -1394,7 +1462,8 @@ export class GameSession {
     // Stunned by a head-jump: the server ignores these too (movement is frozen by the shared step).
     if (local.state.stun > 0) buttons &= ~(Button.Attack | Button.Ability1 | Button.Ability2 | Button.Interact);
     // Both hands full: the server ignores everything but the frame itself.
-    if (local.riding) { buttons = 0; this.pendingSwing = this.pendingClick = false; }
+    // At a cow a press of a movement key or E still gets us up.
+    if (local.riding || local.milking) { if (local.riding) buttons = 0; this.pendingSwing = this.pendingClick = false; }
     if (this.pendingSwing) {
       this.pendingSwing = false;
       buttons |= Button.Attack;
@@ -1504,6 +1573,7 @@ export class GameSession {
     if (q.dynamicShadows === "none") for (const h of this.env.horses) if (h.root.visible) {
       for (const f of [0.5, -0.5]) { const p = horsePoint({ x: h.root.position.x, z: h.root.position.z, heading: h.root.rotation.y }, f); blobs.add(p.x, 0, p.z, 0.6); }
     }
+    if (q.dynamicShadows === "none") for (const c of COWS) for (const f of [0.5, -0.5]) blobs.add(c.x, 0, c.z + f, 0.55);
     if (q.dynamicShadows === "none" && this.env.dog.root.visible) blobs.add(this.env.dog.root.position.x, 0, this.env.dog.root.position.z, 0.42);
     if (q.dynamicShadows !== "all") {
       for (let id = 0; id < this.propState.length; id++) {
@@ -1665,6 +1735,11 @@ export class GameSession {
   /** What the dog and the horses do, heard and seen. */
   private wireAnimals(): void {
     const { dog, horses } = this.env, fx = this.effects;
+    for (const c of this.env.cows) c.onMoo = (x, y, z) => fx.moo(x, y, z);
+    for (const m of this.env.milking) {
+      m.onSquirt = (x, y, z) => fx.squirt(x, y, z);
+      m.onGulp = (x, y, z, last) => fx.gulp(x, y, z, last);
+    }
     for (const h of horses) h.onSound = (sound, x, y, z, strength) => fx.horse(sound, x, y, z, strength);
     dog.onSound = (sound, x, y, z) => fx.dog(sound, x, y, z);
     dog.onStep = (x, y, z, running) => fx.paws(x, y, z, x > BARN.area.minX && x < BARN.area.maxX && z > BARN.area.minZ && z < BARN.area.maxZ ? "wood" : "grass", running);
@@ -1788,6 +1863,17 @@ export class GameSession {
         if (at && at.mode !== HorseMode.Buck && at.mode !== HorseMode.Rear && at.mode !== HorseMode.Bolt && Math.abs(feet - at.y) < 0.5 && Math.hypot(at.x - s.x, at.z - s.z) <= BALANCE.horse.mountRange) return `${this.k("interact")}  Get on the horse`;
       }
     }
+    // The cows: the nearer of milking one and feeding it (the server asks the same cowInReach).
+    const cow = !local.form.type && Math.abs(feet) < 0.5 && s.stun === 0 && (warmup ? this.role === "none" : this.role === "survivor" && (room.phase === "active" || room.phase === "preparation")) ? cowInReach(s.x, s.z) : null;
+    if (cow) {
+      if (cow.kind === "feed") {
+        if (performance.now() - this.hayAt[cow.index]! > (BALANCE.cow.fedTicks / 60) * 1000) return `${this.k("interact")}  Put hay in the trough (the cow eats and keeps quiet)`;
+        return "The cow is busy with its hay";
+      }
+      if (this.env.milking[cow.index]!.active) return "Somebody is milking this cow";
+      if (warmup) return `${this.k("interact")}  Milk the cow (warm-up: as often as you like; in a round, once each)`;
+      return this.me?.milked ? "You've had your milk this round" : `${this.k("interact")}  Milk the cow (once per round: ${Math.round(BALANCE.milk.milkTicks / 60)} s, then ${BALANCE.milk.health} extra health)`;
+    }
     FARM_MAP.interactives.doors.forEach((d, i) => {
       const c = doorCenter(d);
       const dist = Math.hypot(c[0] - s.x, c[2] - s.z);
@@ -1819,7 +1905,7 @@ export class GameSession {
         const dist = Math.hypot(dv.stand[0] - s.x, dv.stand[2] - s.z);
         if (dist <= ENV.distraction.range && Math.abs(feet - dv.stand[1]) < 0.6 && dist < bestD) {
           bestD = dist;
-          best = `${this.k("interact")}  Rig the ${dv.name.toLowerCase()} (goes off in ${Math.round(ENV.distraction.armDelayTicks / 60)} s)`;
+          best = dv.kind === "tap" ? `${this.k("interact")}  Turn on the ${dv.name.toLowerCase()} (${Math.round(dv.effectTicks / 60)} s of noise)` : `${this.k("interact")}  Rig the ${dv.name.toLowerCase()} (goes off in ${Math.round(ENV.distraction.armDelayTicks / 60)} s)`;
         }
       });
     }
@@ -1867,7 +1953,7 @@ export class GameSession {
 
   /** Hunter's first-person club: shown only for the hunter in play; swings on attack. */
   private updateViewModel(dt: number): void {
-    this.viewModel.visible = this.role === "hunter" && this.inPlay && !this.rider.visible;
+    this.viewModel.visible = this.role === "hunter" && this.inPlay && !this.rider.visible && !this.milker.visible;
     // Ground Slam in first person: the club rises over the head during the wind-up, then drives down.
     const st = this.local?.state.skillTicks ?? 0;
     const club = this.viewModel.children[0]!;
@@ -2076,7 +2162,8 @@ export class GameSession {
     }
 
     // Channel progress (objective work shows the station's total progress).
-    this.hud.setAction(me.action ? ACTION_TEXT[me.action] ?? me.action : null, me.actionProgress);
+    const milking = this.inPlay && (this.local?.milking ?? 0) > 0;
+    this.hud.setAction(milking ? (this.localDrinking ? "Drinking the milk" : "Milking the cow") : me.action ? ACTION_TEXT[me.action] ?? me.action : null, milking ? me.milkProgress ?? 0 : me.actionProgress);
 
     // Down: the bar fills with red as the wait to get back up runs out.
     const downFor = (me.recoverTick ?? 0) - (me.downedTick ?? 0);
@@ -2087,6 +2174,7 @@ export class GameSession {
     // Sprint stamina (predicted with movement): only for forms that use it (survivors in human form).
     const lp = this.local;
     this.hud.setStamina(lp && lp.form.params.stamina && me.alive && (status === "active" || status === "none") ? lp.state.stamina / STAMINA.full : null, lp?.state.winded ?? false);
+    this.hud.setMilkHealth(role === "survivor" && me.alive && room.phase !== "lobby" ? me.milkHealth ?? 0 : 0, BALANCE.milk.health);
     this.hud.setPropHealth(disguise && role === "survivor" && status === "active" && room.phase !== "lobby" && me.propHealth > 0 ? me.propHealth : null, disguise ? BALANCE.propHealth[disguise.size] : 1);
     const swingReady = Math.min(1, (now - this.lastSwingAt) / SWING_COOLDOWN_MS);
     this.hud.setCooldown(role === "hunter" && room.phase === "active" ? swingReady : null);
@@ -2125,9 +2213,10 @@ export class GameSession {
     }
 
     const local = this.local!;
-    const interact = this.inPlay && status !== "downed" && status !== "carried" && !local.riding && me.action === "" ? this.interactPrompt() : "";
+    const interact = this.inPlay && status !== "downed" && status !== "carried" && !local.riding && !local.milking && me.action === "" ? this.interactPrompt() : "";
     const driving = local.form.params.vehicle !== undefined;
     const prompt = !this.inPlay || status === "downed" || status === "carried" || local.riding ? ""
+      : local.milking ? `${this.k("interact")} or move to get up`
       : driving ? `${this.usingPad ? `${padTok(bindings.padOf("primary"))} drive  ·  ${padTok(bindings.padOf("sprint"))} brake / reverse  ·  left stick steer` : `${keyTok(bindings.keyLabel("forward"))} drive  ·  ${keyTok(bindings.keyLabel("back"))} brake / reverse  ·  ${keyTok(bindings.keyLabel("left"))} ${keyTok(bindings.keyLabel("right"))} steer`}  ·  ${local.form.key === "truck" ? "engine dies in" : "fuel"} ${Math.ceil((me.tractorFuel ?? 0) / 60)} s  ·  ${this.k("interact")} to get off${room.phase === "lobby" || room.phase === "countdown" ? "" : " (you can't get back on)"}`
       : role === "hunter" && me.carrying && me.action === "" ? `Carrying a survivor  ·  hold ${this.k("interact")} at a prison lock to lock them in  ·  ${this.k("interact")} elsewhere to put them down`
       : interact ? interact
@@ -2654,6 +2743,7 @@ export class GameSession {
     this.idLabels.dispose();
     this.crawlHands.dispose();
     this.rider.clear();
+    this.milker.clear();
     window.clearInterval(this.pingTimer);
     this.renderer.canvas.removeEventListener("click", this.requestLock);
     window.removeEventListener("blur", this.onFocusLost);

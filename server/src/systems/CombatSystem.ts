@@ -14,6 +14,7 @@ import {
   createMoveState,
   type MoveState,
 } from "@niddynight/shared";
+import { takeDamage } from "./HealthSystem.js";
 import type { Body, PlayerBodies } from "../physics/PlayerBodies.js";
 
 type V3 = { x: number; y: number; z: number };
@@ -23,6 +24,8 @@ export interface Combatant {
   role: string;
   alive: boolean;
   health: number;
+  /** Extra health from milk (takeDamage). */
+  milkHealth?: number;
   /** Only "active" survivors can be hit (not downed, captured, escaped...). */
   status: string;
   /** Rescued survivors can't be hurt until this tick. */
@@ -139,8 +142,7 @@ export class CombatSystem {
     if (!best) return { ok: true, impact: this.worldImpact(eye, dir), victim: null, damage: 0, downed: false };
 
     const victim = players.get(best.id)!;
-    const damage = Math.min(victim.health, victim.driving ? BALANCE.tractor.knockOffDamage : M.damage);
-    victim.health -= damage;
+    const damage = takeDamage(victim, victim.driving ? BALANCE.tractor.knockOffDamage : M.damage);
     const downed = victim.health <= 0;
     // A downing blow doesn't push: the downed prop stays where it fell. A driver is pushed once off the tractor (by the room).
     if (!downed && !victim.driving) applyKnockback(body, best.body, M.knockbackHorizontal, M.knockbackVertical, M.knockbackTilt);

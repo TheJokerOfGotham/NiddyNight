@@ -5,7 +5,7 @@ import type { DeviceDef, NetDevice } from "@niddynight/shared";
 export interface DeviceHooks {
   /** The device went off within earshot (once per firing). */
   fired(def: DeviceDef, index: number): void;
-  /** While the tractor runs: an exhaust puff now and then. */
+  /** While the tractor or the tap runs: an exhaust puff, a second of running water. */
   running(def: DeviceDef, index: number): void;
 }
 
@@ -21,7 +21,7 @@ const STACK: Array<{ rest: [number, number, number, number]; down: [number, numb
 /**
  * Distraction devices: bells (swing while ringing), the barn tractor
  * (exhaust puffs while it runs) and crate stacks (topple, come back
- * later). A map can have several bells and crate stacks. Driven by each device's synced `firedTick`, so a late joiner sees
+ * later) and the wash station tap (runs water). A map can have several bells and crate stacks. Driven by each device's synced `firedTick`, so a late joiner sees
  * the stack already down. Only players within the device's hearing radius get
  * the sound and the "fired" hook.
  */
@@ -38,6 +38,7 @@ export class DeviceView {
   private readonly p = new THREE.Vector3();
   private readonly one = new THREE.Vector3(1, 1, 1);
   private puffAt = 0;
+  private readonly water = new Map<number, THREE.Mesh>();
   private first = true;
 
   /** Set by the session (sounds and puffs live in its Effects). */
@@ -59,6 +60,13 @@ export class DeviceView {
       } else if (d.kind === "crates") {
         this.stackBase.set(i, stacks * STACK.length);
         stacks++;
+      } else if (d.kind === "tap") {
+        // From the spout to the basin (dairy.ts).
+        const w = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.02, 0.44, 6), new THREE.MeshLambertMaterial({ color: 0xa9cbd8, transparent: true, opacity: 0.75 }));
+        w.position.set(46.44, 1.14, d.point[2]);
+        w.visible = false;
+        this.group.add(w);
+        this.water.set(i, w);
       }
     });
     this.crates = new THREE.InstancedMesh(new THREE.BoxGeometry(CRATE, CRATE, CRATE).translate(0, CRATE / 2, 0), new THREE.MeshLambertMaterial({ color: 0x8b6a45, flatShading: true }), Math.max(1, stacks * STACK.length));
@@ -93,7 +101,13 @@ export class DeviceView {
         // Topples in 0.5 s; comes back over 0.6 s when the effect ends.
         const k = !active ? 0 : since < 30 ? since / 30 : since > d.effectTicks - 36 ? (d.effectTicks - since) / 36 : 1;
         this.placeCrates(i, k);
-      } else if (d.kind === "tractor" && active && tick - this.puffAt > 18) {
+      } else if (d.kind === "tap" || d.kind === "tractor") {
+        const w = this.water.get(i);
+        if (w) {
+          w.visible = active;
+          w.scale.set(1 + 0.2 * Math.sin(tick * 0.9), 1, 1 + 0.2 * Math.sin(tick * 1.1));
+        }
+        if (!active || Math.abs(tick - this.puffAt) <= (w ? 60 : 18)) return;
         this.puffAt = tick;
         if (Math.hypot(listener.x - d.point[0], listener.z - d.point[2]) <= d.hearRadius) this.hooks?.running(d, i);
       }

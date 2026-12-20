@@ -3,6 +3,7 @@ import type { MapDefinition, Vec3 } from "../types.js";
 import { buildBarn } from "./barn.js";
 import { buildCornfield } from "./cornfield.js";
 import { buildFarmhouse } from "./farmhouse.js";
+import { COWS } from "../../cows.js";
 import { BARN, BOUNDS, CELLAR, CELLAR_SHAFTS, CORNFIELD, DAIRY, HOUSE, MACHINE_SHED, NORTH_CORN, ORCHARD, PASTURE, SILO_AREA, SPAWN_CENTER, STABLE } from "./layout.js";
 import { PICKERS_HUT, PRESS_SHED, buildOrchard } from "./orchard.js";
 import { COOP, buildPasture } from "./pasture.js";
@@ -36,6 +37,8 @@ const PLACEMENT_KEEP_OUT: MapDefinition["placementKeepOut"] = [
   { rect: rect(59.0, 64.8, -7.9, -6.2), y: 0 }, { rect: rect(63.6, 65.6, -7.9, -6.2), y: STABLE.loftY }, // stable stairs
   { rect: rect(50.5, 54.0, -2.8, 2.8), y: 0 }, { rect: rect(68.6, 71.4, 2.8, 6.8), y: 0 }, // stable big doors
   { rect: rect(31.8, 34.2, -78.2, -75.6), y: 0 }, // pickers' hut doorway
+  // The cows, with room for a milker beside them and for getting there.
+  ...COWS.map((c) => ({ rect: rect(c.x - 0.75, c.x + 1.35, c.z - 1.6, c.z + 1.6), y: 0 })),
   // Dairy barn: both stairs (foot and landing), the doorways between and out of its rooms.
   { rect: rect(74.4, 75.85, -76.2, -68.6), y: 0 }, { rect: rect(74.0, 75.85, -76.6, -75.0), y: DAIRY.loftY },
   { rect: rect(82.4, 83.85, -77.5, -71.9), y: 0 }, { rect: rect(82.0, 83.85, -78.85, -76.3), y: DAIRY.platformY },

@@ -175,6 +175,7 @@ async function main(): Promise<void> {
         minimap: () => session?.debugMinimap() ?? null,
         dog: () => session?.debugDog() ?? null,
         horses: () => session?.debugHorses() ?? null,
+        cows: () => session?.debugCows() ?? null,
         /** Hash of all collision inputs; must equal the server's (tests/browser-props.ts). */
         collisionFingerprint: () => collisionFingerprint(FARM_MAP, (t) => propType(t).collision),
         freezeCamera: (frozen: boolean) => session?.debugFreezeCamera(frozen),

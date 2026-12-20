@@ -33,6 +33,8 @@ sequenceDiagram
 | Objectives, doors, lights, tractor, pickup | server systems | root schema state | reset each round |
 | Farm dog | `DogSystem` | gated `dogs` map | reset each round |
 | Horses | `HorseSystem` | gated `horses` map | reset each round |
+| Cows | `CowSystem` | `cows` map, gated by earshot | reset each round |
+| Milk health, milked this round | `NiddyRoom.holdMilker`, `takeDamage` | gated `teams` map | reset each round; health gone when downed |
 | One-off happenings (hit, thunder, birds) | server | messages only, not state | instant |
 | Voice audio | microphones | peer-to-peer WebRTC | never on the server |
 | Player preferences | the player | browser `localStorage` | persistent |

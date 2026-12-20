@@ -67,6 +67,13 @@ export class PlayerRecord implements MoveState {
   riding = 0;
   /** Had their tractor ride this round (team field), and fuel left while driving either vehicle. */
   tractorUsed = false;
+  /** Milking a cow (its index in COWS + 1) since `milkSince`; then drinking. */
+  milking = 0;
+  milkSince = 0;
+  drinking = false;
+  milkHealth = 0;
+  /** Had their milk this round. */
+  milked = false;
   tractorFuel = 0;
   heading = 0;
   tiltX = 0;

@@ -170,6 +170,10 @@ export interface NetBody extends MoveState {
   truck?: boolean;
   /** On a horse's back (its index in HORSES.home + 1; 0: not): the server holds the body there until it throws them. */
   riding?: number;
+  /** Milking a cow (its index in COWS + 1; 0: not): seated at it, held there by the server. */
+  milking?: number;
+  /** Milking done: drinking from the bucket. */
+  drinking?: boolean;
 }
 
 /** Round details only the player and their team receive (state.teams, keyed by session id). */
@@ -193,6 +197,11 @@ export interface NetTeam {
   carrying?: boolean;
   /** Survivor: already had their tractor ride this round. */
   tractorUsed?: boolean;
+  /** Survivor: extra health from drinking milk (0: none), and whether they have had their milk this round. */
+  milkHealth?: number;
+  milked?: boolean;
+  /** While milking and drinking: 0..1 of the whole. */
+  milkProgress?: number;
   /** Driving (the tractor or the pickup): fuel left (ticks). */
   tractorFuel?: number;
   /** Downed survivor: the server tick they went down, and the tick they get up by themselves (0 = not down). */
@@ -267,6 +276,14 @@ export interface NetDog {
   /** Counters (wrapping): each change is one bark / one bite. */
   barks: number;
   bites: number;
+}
+
+/** One cow (key `cow` + index in COWS); where it stands is fixed. */
+export interface NetCow {
+  /** CowMode. */
+  mode: number;
+  /** Counts its moos. */
+  moos: number;
 }
 
 /** One horse (key `horse` + index in HORSES.home): feet position, heading (0 faces -z), what it is doing. */
@@ -353,6 +370,8 @@ export interface NetRoomState {
   dogs?: NetMap<NetDog>;
   /** The horses, under the same rule. */
   horses?: NetMap<NetHorse>;
+  /** The cows within earshot (their moods give the hunter's presence away). */
+  cows?: NetMap<NetCow>;
   doors: { at(i: number): NetDoor | undefined; forEach(cb: (d: NetDoor, i: number) => void): void; readonly length: number };
   lights: { at(i: number): NetLightGroup | undefined; forEach(cb: (l: NetLightGroup, i: number) => void): void; readonly length: number };
   devices: { at(i: number): NetDevice | undefined; forEach(cb: (d: NetDevice, i: number) => void): void; readonly length: number };

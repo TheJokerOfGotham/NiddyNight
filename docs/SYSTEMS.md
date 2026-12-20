@@ -135,6 +135,26 @@ Read the one section you need. Behaviour is described at length in the linked RE
 - **Tests:** `test:horse`; `test:net-horse` (needs a `TEST_HOOKS=1` server)
 - **More:** [README › The horses](../README.md#the-horses)
 
+## Cows
+
+- **Code:** `server/src/systems/CowSystem.ts` (one per cow: moods, moos, hay), wired by `NiddyRoom.updateCows` /
+  `tryCow` / `holdMilker` / `stopMilking`; `shared/src/cows.ts` (stalls, coats, measures, `cowInReach`), numbers in
+  `BALANCE.cow` and `BALANCE.milk`; `takeDamage` in `HealthSystem.ts`; client `client/src/world/CowView.ts`,
+  `client/src/world/MilkingSet.ts` (stool, bucket, milk, and the clock of it), `client/src/player/milkPose.ts` (timing and
+  bucket path, shared by the set and the rig), `client/src/player/milking.ts` (first person), the `milk` pose of
+  `CharacterRig`, `GameSession.updateMilkingSets` / `updateMilker`, `Hud.setMilkHealth`, `Effects.moo` / `squirt` / `gulp` / `hay` / `tap`
+- **State:** mode and moo counter per cow (synced in `cows`); `milking` (cow index + 1) and `drinking` on the body;
+  `milkHealth`, `milked`, `milkProgress` in the team record. All reset on match `start` and `reset`; a milker who
+  leaves frees the cow. While `milking`, the server holds the body on the stool as it holds a rider, but a fresh
+  press of a movement key, jump or E gets them up.
+- **Constraints:** a cow reacts to the hunter only; `CowSystem` is never even given anyone else. `cows` is gated for
+  survivors too, because a restless cow gives the hunter's place away. Any new source of damage must go
+  through `takeDamage`, or it skips the milk. The cows' colliders are part of the map (`dairy.ts`, plain boxes, so
+  headings are north or south only), and `placementKeepOut` keeps seeded props off them and their stools. The stool
+  and bucket of a milking are not props: the loose ones may be players.
+- **Tests:** `test:cow`; `test:net-cow` (needs a `TEST_HOOKS=1` server)
+- **More:** [README › The cows](../README.md#the-cows)
+
 ## Voice and hunter proximity
 
 - **Code:** `server/src/systems/VoiceSystem.ts`, `server/src/voiceIce.ts`, `shared/src/social.ts`, `client/src/networking/VoiceChat.ts`

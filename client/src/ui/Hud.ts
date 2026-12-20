@@ -108,6 +108,10 @@ export class Hud {
   private readonly stamina = el("stamina");
   private readonly staminaFill = el("stamina-fill");
   private lastStamina = -2;
+  private readonly milkHealth = el("milk-health");
+  private readonly milkHealthFill = el("milk-health-fill");
+  private readonly milkHealthText = el("milk-health-text");
+  private lastMilkHealth = -1;
   private readonly propHealth = el("prop-health");
   private readonly propHealthFill = el("prop-health-fill");
   private readonly propHealthText = el("prop-health-text");
@@ -910,6 +914,15 @@ export class Hud {
     this.health.classList.toggle("injured", f < 1 && f > 0.34);
     this.health.classList.toggle("critical", f <= 0.34);
     this.vignette.classList.toggle("injured", f < 1 && health > 0);
+  }
+
+  /** Extra health from milk, on top of the normal bar (0 hides it). */
+  setMilkHealth(value: number, max: number): void {
+    if (value === this.lastMilkHealth) return;
+    this.lastMilkHealth = value;
+    this.milkHealth.hidden = value <= 0;
+    this.milkHealthFill.style.width = `${((Math.max(0, value) / max) * 100).toFixed(0)}%`;
+    this.milkHealthText.textContent = `Milk +${value}`;
   }
 
   /** Health of the survivor's disguise (null hides the bar: human form, or not a survivor). */

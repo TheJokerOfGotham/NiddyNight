@@ -9,7 +9,7 @@ non-zero on failure. What each suite asserts, in detail: [README › Automated](
 |---|---|---|---|
 | Unit | `tests/*-unit.ts`, `tests/map-validation.ts`, `tests/physics-sanity.ts` | nothing; `npm test` runs all | run freely |
 | Network, self-hosted | `net-match`, `net-round`, `net-chaos`, `net-security`, `net-lobby` | nothing; each starts its own server on its own port | slower |
-| Network, external server | `net-integration` (`test:net`), `net-props`, `net-tractor`, `net-truck`, `net-dog`, `net-horse`, `net-prop-variety`, `explore-bots` | a running server (`SERVER_URL`); tractor, truck, dog, horse and prop-variety need `TEST_HOOKS=1` | slower |
+| Network, external server | `net-integration` (`test:net`), `net-props`, `net-tractor`, `net-truck`, `net-dog`, `net-horse`, `net-cow`, `net-prop-variety`, `explore-bots` | a running server (`SERVER_URL`); tractor, truck, dog, horse, cow and prop-variety need `TEST_HOOKS=1` | slower |
 | Browser | `tests/browser-*.ts` | server with `TEST_HOOKS=1`, client dev server, Playwright Chromium | slowest |
 | Performance and screenshots | `perf-*.ts`, `area-screenshots.ts` | client, usually a server | manual tools |
 
@@ -30,6 +30,7 @@ non-zero on failure. What each suite asserts, in detail: [README › Automated](
 | Broken pickup | `test:truck`, `test:net-truck`; `test:tractor` if `TractorSystem` changed |
 | Farm dog | `test:dog`, `test:net-dog` |
 | Horses | `test:horse`, `test:net-horse` |
+| Cows, milking, milk health | `test:cow`, `test:net-cow`; placement changes: `test:map`, `test:placement` |
 | Schema, messages, visibility | `test:net-security` plus the feature's `net-*` suite |
 | Voice, proximity | `test:social`, `test:net-lobby`, `test:browser-voice` |
 | Menus, HUD | `test:browser-ui` |

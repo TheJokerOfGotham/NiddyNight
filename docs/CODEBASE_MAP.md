@@ -21,7 +21,7 @@ Where things live. Important files only; paths are from the repository root.
 | A building or area | `shared/src/map/farm/` | `tests/map-validation.ts`, `tests/routes.ts` |
 | Machines, prisons, gates positions | `shared/src/map/farm/sitePositions.ts`, `shared/src/map/farm/objectives.ts` | `tests/round-unit.ts` |
 | Doors, switches, devices | `shared/src/map/farm/interactives.ts` | `server/src/systems/InteractionSystem.ts` |
-| Character look or animation | `client/src/player/CharacterRig.ts`; first-person hands while downed: `client/src/player/CrawlHands.ts` | `client/src/player/RemotePlayer.ts`, `client/src/core/GameSession.ts` |
+| Character look or animation | `client/src/player/CharacterRig.ts`; first-person hands while downed: `client/src/player/CrawlHands.ts`; milking: `client/src/player/milkPose.ts`, `milking.ts` | `client/src/player/RemotePlayer.ts`, `client/src/core/GameSession.ts` |
 | A sound | `client/src/fx/mix.ts` (how loud), `client/src/fx/Effects.ts` (when, and distance falloff), `client/src/fx/SoundBank.ts` and `client/public/assets/audio/` (the recordings) | — |
 | Lighting, sky, weather | `client/src/world/Environment.ts`, `client/src/world/LightView.ts`, `client/src/world/Rain.ts` | `client/src/core/quality.ts` |
 
@@ -45,6 +45,7 @@ Where things live. Important files only; paths are from the repository root.
 | `shared/src/physics/truck.ts`, `shared/src/map/truck.ts` | Broken pickup: parked collider and home; its model | `TRUCK`, `brokenTruck` |
 | `shared/src/dog.ts` | Farm dog: home, yard, what it can be doing | `DOG`, `DogMode` |
 | `shared/src/horses.ts` | The two horses: field, homes, body, what they can be doing | `HORSES`, `HorseMode`, `horsePoint` |
+| `shared/src/cows.ts` | The five cows: stalls, coats, measures, where the stool and the hay go, what E does beside them | `COWS`, `COW`, `CowMode`, `cowStool`, `cowTrough`, `cowInReach` |
 | `shared/src/props/catalog.ts` | Prop type definitions | `PROP_TYPES`, `propType` |
 | `shared/src/props/physics.ts` | Forms, prop colliders, targeting, fit tests | `formFor`, `PropColliders`, `findTransformTarget`, `findFreeSpot` |
 | `shared/src/props/placement.ts` | Seeded per-match layout | `generatePropLayout` |
@@ -75,7 +76,7 @@ Where things live. Important files only; paths are from the repository root.
 | `client/src/input/` | Rebindable actions (`bindings.ts`), active input device (`device.ts`) |
 | `client/src/camera/FirstPersonLook.ts` | Pointer lock and look |
 | `client/src/ui/` | HUD, lobby, lineup, settings, dialogs, menu navigation, minimap, tutorial |
-| `client/src/world/` | Environment and one view class per world feature (props, doors, lights, round, tractor, pickup, dog, horses) |
+| `client/src/world/` | Environment and one view class per world feature (props, doors, lights, round, tractor, pickup, dog, horses, cows, the milking stool and bucket) |
 | `client/src/render/` | Detail textures, height fog, post-processing |
 | `client/src/fx/` | Particles, audio (recorded sounds), ability effects |
 | `client/src/assets/` | glTF loader with procedural fallbacks |

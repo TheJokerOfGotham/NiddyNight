@@ -26,6 +26,7 @@ import {
   findFreeSpot,
   ClientMessage,
   FIXED_DT,
+  FIXED_DT_MS,
   HUMAN_FORM,
   carryPose,
   HUNTER_FORM,
@@ -87,6 +88,7 @@ import { BodyState, CowState, DeviceState, DogState, DoorState, EntityState, Hor
 import { PlayerRecord } from "./PlayerRecord.js";
 import { COW_KEYS, HORSE_KEYS, VisibilitySystem, type EntitySource } from "../systems/VisibilitySystem.js";
 import { InputQueue } from "../systems/InputQueue.js";
+import { PingMeter } from "../systems/PingMeter.js";
 import { HealthRules, seenByHunter, takeDamage } from "../systems/HealthSystem.js";
 import { VoiceSystem } from "../systems/VoiceSystem.js";
 import { PropActions } from "../systems/PropActions.js";
@@ -147,6 +149,8 @@ interface PlayerRuntime {
   pressedInteract: boolean;
   /** Sequence number of the first frame simulated this tick that freshly pressed E (skill checks), else null. */
   pressedSeq: number | null;
+  /** How long their messages take (measured for the hunter only, for their swings). */
+  ping: PingMeter;
 }
 
 export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
@@ -248,6 +252,7 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     void this.setPrivate(true);
 
     this.onMessage(ClientMessage.Input, (client: Client, raw: unknown) => this.handleInput(client, raw));
+    this.onMessage(ClientMessage.ProbeReply, (client: Client, raw: unknown) => this.runtime.get(client.sessionId)?.ping.answer(raw, performance.now()));
     if (config.testHooks) {
       // Test-only: put a player somewhere (browser tests set up scenes quickly). Never enabled in production.
       this.onMessage(ClientMessage.TestTeleport, (client: Client, raw: unknown) => {
@@ -340,6 +345,7 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
       prevButtons: 0,
       pressedInteract: false,
       pressedSeq: null,
+      ping: new PingMeter(),
     });
 
     // ICE servers first: they must be known before the first voice peer list arrives.
@@ -371,7 +377,7 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     if (player) player.connected = true;
     // Same session, same body, same prop (if transformed): nothing to rebuild.
     const rt = this.runtime.get(client.sessionId);
-    if (rt) rt.client = client;
+    if (rt) { rt.client = client; rt.ping.reset(); }
     // A fresh view: everything this client may see is re-sent.
     client.view = new StateView();
     this.visibility.reset(client.sessionId);
@@ -455,6 +461,7 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
 
   private simulate(): void {
     this.state.tick++;
+    this.measureHunterPing();
 
     for (const [id, rt] of this.runtime) {
       const player = this.players.get(id);
@@ -1110,10 +1117,21 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     return this.stepBody(id, input);
   }
 
+  private measureHunterPing(): void {
+    if (!this.match.inRound) return;
+    const now = performance.now();
+    for (const [id, rt] of this.runtime) {
+      const p = this.players.get(id);
+      if (p?.role !== "hunter" || !p.connected) continue;
+      const probe = rt.ping.probe(now);
+      if (probe !== null) rt.client.send(ServerMessage.Probe, probe);
+    }
+  }
+
   /** A hunter swing (rising edge of the Attack button), fully validated and resolved here. */
   private swing(id: string, input: { buttons: number; yaw: number; pitch: number }, tick: number): void {
     const actors = this.actorMap();
-    const result = this.combat.swing(id, input, tick, actors, this.match.active);
+    const result = this.combat.swing(id, input, tick, actors, this.match.active, (this.runtime.get(id)?.ping.ms ?? 0) / FIXED_DT_MS);
     if (!result.ok) return;
     // Identical for a wall, an ordinary prop, a decoy or a disguised player.
     const msg: AttackMessage = { by: id, impact: result.impact ? [result.impact.x, result.impact.y, result.impact.z] : null };

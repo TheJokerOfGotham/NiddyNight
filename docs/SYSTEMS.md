@@ -57,15 +57,16 @@ Read the one section you need. Behaviour is described at length in the linked RE
 
 ## Combat, health and head-jump
 
-- **Code:** `server/src/systems/CombatSystem.ts`, `server/src/systems/HealthSystem.ts`, `server/src/systems/HeadJumpSystem.ts`; orchestration in `NiddyRoom.swing` / `hurt`
+- **Code:** `server/src/systems/CombatSystem.ts`, `server/src/systems/HealthSystem.ts`, `server/src/systems/HeadJumpSystem.ts`, `server/src/systems/PingMeter.ts` (the hunter's ping); orchestration in `NiddyRoom.swing` / `hurt`
 - **State:** swing cooldown, human and disguise health pools, stun (in the hunter's `MoveState.stun`).
 - **Constraints:** a swing's broadcast is identical for a wall, a prop, a decoy or a survivor;
   only the hunter is told the health of a survivor or decoy they hit (`NiddyRoom.reportHits`, the
   same for both, and as if a survivor had drunk no milk, `seenByHunter`; drawn by `client/src/ui/HitHealth.ts`);
   health never refills by transforming; head-jump is a crossing test because colliders are
   sensors; a swing is swept over the target's last `BALANCE.melee.sweepTicks` server ticks (a
-  fixed window, never client-claimed) and still needs the target in sight now.
-- **Tests:** `test:match`, `test:headjump`, `test:prop-physics`; `test:net-match`
+  fixed window, never client-claimed), moved back by the hunter's ping as the server measured it (at most
+  `maxPingTicks`), and still needs the target in sight now.
+- **Tests:** `test:match`, `test:headjump`, `test:prop-physics`; `test:net-match`, `test:net-lag`
 - **More:** [README › Hunter and combat](../README.md#hunter-and-combat), [Head-jump](../README.md#head-jump)
 
 ## Abilities

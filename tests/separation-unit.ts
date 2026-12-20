@@ -194,7 +194,7 @@ section("Client prediction: the local share");
   // Apply the client's push to a copy at the pre-push position (the server already moved A).
   const serverA = { ...a.state };
   copyMoveState(local, a.state);
-  applyPush(w.bodies.phys, a.collider, a.state, acc.x, acc.z);
+  applyPush(w.bodies.phys, a.collider, a.state, acc.x, acc.z, a.form.params);
   check("the client's predicted push equals the server's for that body", Math.abs(a.state.x - serverA.x) < 1e-6 && Math.abs(a.state.z - serverA.z) < 1e-6,
     `client (${a.state.x.toFixed(4)}, ${a.state.z.toFixed(4)}) vs server (${serverA.x.toFixed(4)}, ${serverA.z.toFixed(4)})`);
 }

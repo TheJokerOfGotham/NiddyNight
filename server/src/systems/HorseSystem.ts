@@ -1,5 +1,5 @@
-import { BALANCE, HORSES, HorseMode } from "@niddynight/shared";
-import { GroundAnimal, type AnimalSpec, type GroundObstacle } from "./GroundAnimal.js";
+import { BALANCE, HORSES, HorseMode, PLAYER_SHAPE } from "@niddynight/shared";
+import { GroundAnimal, nearsAnyone, type AnimalSpec, type GroundObstacle } from "./GroundAnimal.js";
 
 const H = BALANCE.horse;
 const SPEC: AnimalSpec = { area: HORSES.field, radius: HORSES.radius, height: 2.2, accel: H.accel, turnRate: H.turnRate };
@@ -30,6 +30,7 @@ export class HorseSystem extends GroundAnimal {
   private lookAgainAt = 0;
   private spin = 1;
   private poopAt = 0;
+  private people: readonly HorsePerson[] = [];
 
   constructor(private readonly index: number, private readonly random: () => number = Math.random) {
     super(SPEC);
@@ -85,6 +86,7 @@ export class HorseSystem extends GroundAnimal {
   }
 
   update(tick: number, people: readonly HorsePerson[], obstacles: () => Iterable<GroundObstacle>): void {
+    this.people = people;
     if (tick % OBSTACLES_EVERY === this.index % OBSTACLES_EVERY) this.mark(obstacles());
     if (this.mode === HorseMode.Buck) {
       if (tick < this.until) { this.buck(tick); return; }
@@ -115,9 +117,12 @@ export class HorseSystem extends GroundAnimal {
     else this.rest(HorseMode.Stand, tick, 5);
   }
 
-  /** Paths are laid round where the other horse was: if both move, they could still walk into each other. */
+  /**
+   * Paths are laid round where the other horse was: if both move, they could still walk into each
+   * other. Nor does it walk into people: it is solid, and would shove them along.
+   */
   protected override refuses(x: number, z: number): boolean {
-    return this.herd.some((o) => {
+    return nearsAnyone(this, x, z, this.people, HORSES.body.reach + HORSES.body.radius + PLAYER_SHAPE.radius) || this.herd.some((o) => {
       const d = Math.hypot(x - o.x, z - o.z);
       return o !== this && d < APART && d < Math.hypot(this.x - o.x, this.z - o.z);
     });

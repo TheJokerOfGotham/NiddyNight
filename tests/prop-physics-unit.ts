@@ -9,7 +9,7 @@
 import RAPIER from "@dimforge/rapier3d-compat";
 import {
   BALANCE, FARM_MAP, FIXED_DT, HOUSE, HUMAN_FORM, PLAYER_SHAPE, POSE, PROP_TYPES, ROLLING, TIPPING, Button, applyTipImpulse, createFormCollider,
-  createMoveState, createPhysicsWorld, formSpec, initPhysics, propType, stepMovement, viewOrigin,
+  createMoveState, createPhysicsWorld, formSpec, initPhysics, posedCollider, propType, stepMovement, viewOrigin,
   type FormSpec, type MapDefinition, type MoveInput, type MoveState, type PropInstance,
 } from "@niddynight/shared";
 import { TEST_LEVEL } from "./fixtures/testLevel.js";
@@ -56,7 +56,7 @@ class Body {
   /** Base of the body (on the ground when resting, in every pose). */
   get base(): number { return this.s.y + this.f.centerToBase; }
   /** Lowest point of the lying cylinder (pose LYING). */
-  get lyingBottom(): number { const p = this.f.params.pose!; return this.s.y + p.lyingOffY - p.radius; }
+  get lyingBottom(): number { const p = this.f.params.pose!; return this.s.y + posedCollider(p, this.s)!.offset.y - p.radius; }
   dispose(): void { phys.world.removeCollider(this.c, false); }
 }
 
@@ -276,7 +276,7 @@ section("Camera");
   b.run(input(Button.Forward), 30);
   const p = b.f.params.pose!;
   const v = viewOrigin(phys, b.f, b.s, Math.PI, -0.2);
-  check("lying, the camera pivot sits inside the lying body (under its top)", Math.abs(v.eye.y - (b.s.y + p.lyingEye)) < 1e-6 && v.eye.y < b.s.y + p.lyingOffY + p.radius);
+  check("lying, the camera pivot sits inside the lying body (under its top)", Math.abs(v.eye.y - (b.lyingBottom + 2 * p.radius - ROLLING.lyingEyeBelowTop)) < 1e-6 && v.eye.y < b.lyingBottom + 2 * p.radius);
   b.dispose();
 }
 

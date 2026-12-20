@@ -9,7 +9,7 @@ import {
   viewDirection,
   type MoveInput,
   eyePoint,
-  bodyBounds,
+  boundsFrom,
   copyMoveState,
   createMoveState,
   type MoveState,
@@ -191,7 +191,7 @@ export class CombatSystem {
   private reach(eye: V3, dir: V3, target: Body, s: MoveState): Reach | null {
     const base = s.y + target.form.centerToBase;
     // Pose-aware: a copy lying on its side is longer across and lower.
-    const { radius, height } = bodyBounds(target.form, s);
+    const { radius, height } = boundsFrom(target.form, s, eye.x, eye.z);
     const pr = radius + M.reachPadding, pb = base - M.verticalTolerance, ph = height + 2 * M.verticalTolerance;
     const original = target.form.prop >= 0 ? this.bodies.props.collider(target.form.prop) : undefined;
     const candidates: V3[] = [];
@@ -222,7 +222,7 @@ export class CombatSystem {
   private visibleNow(eye: V3, target: Body): boolean {
     const s = target.state;
     const base = s.y + target.form.centerToBase;
-    const { radius, height } = bodyBounds(target.form, s);
+    const { radius, height } = boundsFrom(target.form, s, eye.x, eye.z);
     const original = target.form.prop >= 0 ? this.bodies.props.collider(target.form.prop) : undefined;
     const hx = eye.x - s.x, hz = eye.z - s.z;
     const hl = Math.hypot(hx, hz) || 1;

@@ -1,5 +1,5 @@
 import { block, box, cylinder, place, wall } from "../builders.js";
-import { C, crate, hayBale, pallet, tractor } from "../furniture.js";
+import { C, crate, hayPile, pallet, tractor } from "../furniture.js";
 import type { MapLight, MapShape } from "../types.js";
 
 /** Silo yard, x 16..42, z -46..-22: two silos, machinery, a lean-to shed and outdoor storage. */
@@ -42,7 +42,7 @@ export function buildSiloArea(): { shapes: MapShape[]; lights: MapLight[] } {
   // Outdoor storage: pallets of crates, hay, barrels, water trough.
   out.push(...place(pallet(), 36.5, 0, -43), ...place(crate(1.0), 36.5, 0.16, -43), ...place(crate(1.0), 36.5, 1.16, -43, 0.3));
   out.push(...place(pallet(), 38.2, 0, -43), ...place(crate(1.0), 38.2, 0.16, -43, -0.2));
-  out.push(...place(hayBale(), 40, 0, -38, Math.PI / 2), ...place(hayBale(), 40, 0, -35.8, Math.PI / 2), ...place(hayBale(), 40, 1, -36.9, Math.PI / 2));
+  out.push(...place(hayPile(2.6), 40, 0, -36.9));
   out.push(block(26.5, 0, -25.2, 29.5, 0.6, -24.4, C.metal));
 
   // Floodlight on a pole.

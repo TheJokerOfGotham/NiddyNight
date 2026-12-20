@@ -73,6 +73,10 @@ export const BALANCE = {
     maxPerTick: 0.06,
     /** Bodies must overlap vertically by more than this (metres): a prop on the hunter's head (head-jump) isn't pushed off. */
     minVerticalOverlap: 0.35,
+    /** The dog and the horses are solid: whoever runs into one is put back outside at once, at most this far in a tick (metres; a tractor does 0.19). */
+    maxBlock: 0.25,
+    /** A disguised player bumps into an animal only while moving at least this fast (m/s); standing still, nothing about the copy changes. */
+    blockPropSpeed: 0.5,
   },
   melee: {
     /** Reach from the hunter's eye to the target's surface (metres). */
@@ -321,8 +325,6 @@ export const BALANCE = {
     shyRange: 5,
     shySpeed: 5.2,
     shyDistance: 8,
-    /** A disguised player bumps into a horse only while moving at least this fast (m/s); standing still, nothing about the copy changes. */
-    pushPropSpeed: 0.5,
     /** It relieves itself every 1 to 2 minutes, standing for 3.5 s. */
     poopMinTicks: 60 * 60,
     poopMaxTicks: 120 * 60,

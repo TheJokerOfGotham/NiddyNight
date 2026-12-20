@@ -11,6 +11,10 @@ import {
   FARM_MAP,
   formFor,
   pushBodyAt,
+  type PushBody,
+  poseFromLean,
+  dogBody,
+  horseBody,
   FIXED_DT,
   FIXED_DT_MS,
   NO_PROP,
@@ -194,7 +198,7 @@ export class GameSession {
   private readonly truckLast = { x: TRUCK.home.x, z: TRUCK.home.z, speed: 0 };
   private readonly renderTilt = { x: 0, z: 0 };
   /** Rendered position plus pose, for the pose-aware eye (camera pivot) of a fallen / rolling prop. */
-  private readonly anchor = { x: 0, y: 0, z: 0, tiltX: 0, tiltZ: 0, pose: 0 };
+  private readonly anchor = { x: 0, y: 0, z: 0, tiltX: 0, tiltZ: 0, pose: 0, heading: 0 };
   private latestPing = 0;
   private fps = 0;
   private lastDebugUpdate = 0;
@@ -256,6 +260,7 @@ export class GameSession {
   /** Testing branch: object ids floating over the map, toggled with the collision outlines. */
   private readonly idLabels: IdLabels;
   private readonly debugBodies: DebugBody[] = [];
+  private readonly debugAnimals: PushBody[] = [];
   private readonly roundView: RoundView;
   private readonly abilityFx = new AbilityFx();
   /** Decoys, interpolated like remote players (no label, no body: drawn as prop copies). */
@@ -1254,11 +1259,12 @@ export class GameSession {
   private riderGround = { x: 0, y: 0, z: 0 };
 
   /** Where the local body is drawn, with its pose (see eyePoint). */
-  private viewAnchor(): { x: number; y: number; z: number; tiltX: number; tiltZ: number; pose: number } {
+  private viewAnchor(): { x: number; y: number; z: number; tiltX: number; tiltZ: number; pose: number; heading: number } {
     const a = this.anchor;
     a.x = this.renderPos.x; a.y = this.renderPos.y; a.z = this.renderPos.z;
     a.tiltX = this.renderTilt.x; a.tiltZ = this.renderTilt.z;
     a.pose = this.local?.state.pose ?? 0;
+    a.heading = this.local?.state.heading ?? 0;
     return a;
   }
 
@@ -2039,8 +2045,7 @@ export class GameSession {
         if (r.renderProp === NO_PROP || !r.inPlay) continue;
         const f = this.formOf(r.renderProp);
         // Pose-aware like the server's swing: a copy lying on its side is longer and lower.
-        const lying = Math.hypot(r.renderTiltX, r.renderTiltZ) > ROLLING.lieRampFrom;
-        const c = bodyBounds(f, { pose: lying ? POSE.lying : POSE.upright });
+        const c = bodyBounds(f, { pose: poseFromLean(f, r.renderTiltX, r.renderTiltZ), tiltX: r.renderTiltX, tiltZ: r.renderTiltZ, heading: r.renderHeading });
         const d = rayUprightCylinder(cam, dir, r.renderPos.x, r.renderPos.y + f.centerToBase, r.renderPos.z, c.radius, c.height);
         if (d !== null && d <= nearest && fromEye({ x: cam.x + dir.x * d, y: cam.y + dir.y * d, z: cam.z + dir.z * d }) <= range) {
           nearest = d;
@@ -2683,8 +2688,9 @@ export class GameSession {
    */
   private updatePushObstacles(local: LocalPlayer): void {
     const st = this.status;
-    local.pushable = !!this.me?.alive && !this.lineupShown && local.form.params.vehicle === undefined
+    local.blockable = !!this.me?.alive && !this.me.lineup
       && st !== "downed" && st !== "carried" && st !== "captured" && st !== "escaped" && st !== "eliminated";
+    local.pushable = local.blockable && local.form.params.vehicle === undefined;
     let n = 0;
     if (local.pushable) {
       const players = this.room?.players;
@@ -2696,7 +2702,9 @@ export class GameSession {
         const prop = r.latestPose(ahead, p);
         if (prop === null) return;
         const o = local.obstacles[n] ?? (local.obstacles[n] = { x: 0, z: 0, bottom: 0, top: 0, radius: 0 });
-        pushBodyAt(formFor(FARM_MAP.props, prop, r.role, false, false), p.x, p.y, p.z, o);
+        const form = formFor(FARM_MAP.props, prop, r.role, false, false);
+        p.pose = poseFromLean(form, p.tiltX, p.tiltZ);
+        pushBodyAt(form, p.x, p.y, p.z, o, p);
         n++;
       };
       for (const [id, r] of this.remotes) {
@@ -2705,26 +2713,25 @@ export class GameSession {
         add(r);
       }
       for (const t of this.entityTracks.values()) if (t.inPlay) add(t);
-      // The horses are solid to people, and to a disguised player who moves (NiddyRoom.separateBodies).
-      if (!local.form.type || Math.hypot(local.state.vx, local.state.vz) >= BALANCE.horse.pushPropSpeed) {
-        const { radius, reach, height } = HORSES.body;
-        for (const h of this.env.horses) {
-          const at = h.track.latest;
-          if (!at) continue;
-          for (const f of [reach, -reach]) {
-            const o = local.obstacles[n] ?? (local.obstacles[n] = { x: 0, z: 0, bottom: 0, top: 0, radius: 0 }), c = horsePoint(at, f);
-            o.x = c.x; o.z = c.z; o.bottom = at.y; o.top = at.y + height; o.radius = radius;
-            n++;
-          }
-        }
-      }
     }
     local.obstacleCount = n;
+    // The dog and the horses are solid, at their newest known position.
+    n = 0;
+    if (local.blockable) {
+      const slot = () => local.animals[n] ?? (local.animals[n] = { x: 0, z: 0, bottom: 0, top: 0, radius: 0 });
+      const dog = this.env.dog.track.latest;
+      if (dog) { dogBody(dog, slot()); n++; }
+      for (const h of this.env.horses) {
+        const at = h.track.latest;
+        if (at) { horseBody(at, slot()); n++; }
+      }
+    }
+    local.animalCount = n;
   }
 
-  private readonly pushPose = { x: 0, y: 0, z: 0 };
+  private readonly pushPose = { x: 0, y: 0, z: 0, heading: 0, tiltX: 0, tiltZ: 0, pose: 0 };
 
-  /** Red outlines: the local physics world, plus remote players and prop copies (not in that world). */
+  /** Red outlines: the local physics world, plus remote players, prop copies and the animals (not in that world). */
   private updateCollisionDebug(): void {
     this.idLabels.update(this.renderer.camera);
     if (!this.collisionDebug.enabled || !this.local) return;
@@ -2732,9 +2739,16 @@ export class GameSession {
     bodies.length = 0;
     for (const r of [...this.remotes.values(), ...this.entityTracks.values()]) {
       if (!r.inPlay) continue;
-      bodies.push({ form: formFor(FARM_MAP.props, r.renderProp, r.role, r.driving, this.room?.shortTimers ?? false, r.truck), x: r.renderPos.x, y: r.renderPos.y, z: r.renderPos.z, heading: r.renderHeading });
+      const form = formFor(FARM_MAP.props, r.renderProp, r.role, r.driving, this.room?.shortTimers ?? false, r.truck);
+      bodies.push({ form, x: r.renderPos.x, y: r.renderPos.y, z: r.renderPos.z, heading: r.renderHeading, tiltX: r.renderTiltX, tiltZ: r.renderTiltZ, pose: poseFromLean(form, r.renderTiltX, r.renderTiltZ) });
     }
-    this.collisionDebug.update(this.local.phys, bodies, this.local.form.cameraDistance === 0 ? this.local.collider : null);
+    const animals = this.debugAnimals;
+    animals.length = 0;
+    const none = { x: 0, z: 0, bottom: 0, top: 0, radius: 0 };
+    const at = (o: THREE.Object3D) => ({ x: o.position.x, y: o.position.y, z: o.position.z, heading: o.rotation.y });
+    if (this.env.dog.root.visible) animals.push(dogBody(at(this.env.dog.root), { ...none }));
+    for (const h of this.env.horses) if (h.root.visible) animals.push(horseBody(at(h.root), { ...none }));
+    this.collisionDebug.update(this.local.phys, bodies, animals, this.local.form.cameraDistance === 0 ? this.local.collider : null);
   }
 
   dispose(): void {

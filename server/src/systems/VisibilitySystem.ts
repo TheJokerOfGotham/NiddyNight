@@ -258,7 +258,8 @@ export class VisibilitySystem {
     if (Math.hypot(dx, t.y - o.y, dz) <= ALWAYS_VISIBLE_RADIUS) return true;
     const base = t.y + tgt.form.centerToBase;
     const h = tgt.form.type ? tgt.form.type.collision.height : 1.8;
-    const r = tgt.form.shape.radius;
+    const sh = tgt.form.shape;
+    const r = tgt.form.params.vehicle && sh.kind === "box" ? sh.hx : sh.radius; // a vehicle: never wider than it is from any side
     const len = Math.hypot(dx, dz) || 1;
     const px = -dz / len, pz = dx / len;
     const core = [

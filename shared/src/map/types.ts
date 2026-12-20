@@ -30,6 +30,8 @@ interface ShapeBase {
   emissive?: boolean;
   /** Emissive shapes that belong to a switchable light group go dark with it. */
   lightGroup?: string;
+  /** Nobody can stay on top of it: bodies slide off, away from its middle (SLIDE). */
+  slippery?: boolean;
   /** Surface detail pattern (client rendering only); inferred from the colour when absent. */
   detail?: string;
 }

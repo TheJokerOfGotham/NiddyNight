@@ -42,14 +42,14 @@ export function buildOrchard(): { shapes: MapShape[]; lights: MapLight[] } {
 
   // Apple trees: a slightly leaning trunk, a fork, and two stacked canopy cones. The canopies collide
   // (no hiding on a trunk inside the leaves); they start at 1.9 m or more, over a 1.8 m player's head,
-  // and only 0.1 m above the trunk top, too little for any prop.
+  // and only 0.1 m above the trunk top, too little for any prop. Nobody stays on top: they are slippery.
   ORCHARD_TREES.forEach(([x, z], i) => {
     const h = 1.8 + ((i * 37) % 5) * 0.08;
     out.push(cylinder(x, h / 2, z, 0.17, h, C.plankDark, { segments: 6 }));
     out.push(cylinder(x + 0.25, h + 0.3, z - 0.1, 0.08, 0.8, C.plankDark, { segments: 5, rot: [0, 0, -0.5], collide: false }));
     const leaf = i % 3 === 0 ? 0x2f3d24 : i % 3 === 1 ? 0x34452a : 0x2b3a22;
-    out.push(cylinder(x, h + 0.9, z, 1.6, 1.6, leaf, { segments: 7, radiusTop: 0.9 }));
-    out.push(cylinder(x, h + 2.1, z, 1.0, 1.1, leaf, { segments: 7, radiusTop: 0 }));
+    out.push(cylinder(x, h + 0.9, z, 1.6, 1.6, leaf, { segments: 7, radiusTop: 0.9, slippery: true }));
+    out.push(cylinder(x, h + 2.1, z, 1.0, 1.1, leaf, { segments: 7, radiusTop: 0, slippery: true }));
     // Windfall apples under some trees (tiny, visual).
     if (i % 4 === 0) out.push(box(x + 0.6, 0.05, z + 0.4, 0.1, 0.1, 0.1, 0x7a2a1e, { collide: false }));
   });

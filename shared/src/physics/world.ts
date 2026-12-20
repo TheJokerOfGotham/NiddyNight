@@ -2,6 +2,7 @@ import RAPIER from "@dimforge/rapier3d-compat";
 import { PLAYER_SHAPE } from "../constants/movement.js";
 import { cylinderPoints, eulerToQuat, prismPoints, rampPoints } from "../map/geometry.js";
 import type { MapDefinition, MapShape } from "../map/types.js";
+import { shapeVertices } from "../props/bounds.js";
 
 export type Rapier = typeof RAPIER;
 
@@ -11,6 +12,18 @@ let initPromise: Promise<void> | null = null;
 export function initPhysics(): Promise<void> {
   initPromise ??= RAPIER.init();
   return initPromise;
+}
+
+export interface SlipperyShape { x: number; z: number; radius: number; bottom: number; top: number }
+
+function slipperyShape(shape: MapShape): SlipperyShape {
+  const [x, , z] = shape.pos, out = { x, z, radius: 0, bottom: Infinity, top: -Infinity };
+  for (const [vx, vy, vz] of shapeVertices(shape)) {
+    out.radius = Math.max(out.radius, Math.hypot(vx - x, vz - z));
+    out.bottom = Math.min(out.bottom, vy);
+    out.top = Math.max(out.top, vy);
+  }
+  return out;
 }
 
 /**
@@ -25,6 +38,8 @@ export interface PhysicsWorld {
   rapier: Rapier;
   world: RAPIER.World;
   controller: RAPIER.KinematicCharacterController;
+  /** Colliders of the map's `slippery` shapes, by handle: the middle bodies slide away from, and their extent. */
+  slippery: ReadonlyMap<number, SlipperyShape>;
   dispose(): void;
 }
 
@@ -56,11 +71,13 @@ export function colliderDescForShape(shape: MapShape): RAPIER.ColliderDesc | nul
 export function createPhysicsWorld(map: MapDefinition): PhysicsWorld {
   const world = new RAPIER.World({ x: 0, y: 0, z: 0 });
 
+  const slippery = new Map<number, SlipperyShape>();
   for (const shape of map.shapes) {
     if (shape.collide === false) continue;
     const desc = colliderDescForShape(shape);
     if (!desc) throw new Error(`Degenerate collider for ${shape.kind} at ${shape.pos.join(",")}`);
-    world.createCollider(desc);
+    const collider = world.createCollider(desc);
+    if (shape.slippery) slippery.set(collider.handle, slipperyShape(shape));
   }
 
   // Populate the query structures with the static geometry.
@@ -78,6 +95,7 @@ export function createPhysicsWorld(map: MapDefinition): PhysicsWorld {
     rapier: RAPIER,
     world,
     controller,
+    slippery,
     dispose() {
       world.removeCharacterController(controller);
       world.free();
@@ -113,7 +131,7 @@ export function collisionFingerprint(map: MapDefinition, propCollision: (type: s
   for (const s of map.shapes) {
     if (s.collide === false) continue;
     const q = eulerToQuat(s.rot);
-    values.push(s.pos[0], s.pos[1], s.pos[2], q.x, q.y, q.z, q.w);
+    values.push(s.pos[0], s.pos[1], s.pos[2], q.x, q.y, q.z, q.w, s.slippery ? 1 : 0);
     if (s.kind === "box") values.push(...s.size);
     else values.push(...(s.kind === "cylinder" ? cylinderPoints(s) : s.kind === "ramp" ? rampPoints(s) : prismPoints(s)));
   }

@@ -1,5 +1,5 @@
 import { block, box, door, gableRoof, place, prism, slab, stairs, wall, windowAt } from "../builders.js";
-import { C, crate, hayBale, shelf, table } from "../furniture.js";
+import { C, crate, hayPile, shelf, table } from "../furniture.js";
 import type { MapLight, MapShape } from "../types.js";
 import { BARN } from "./layout.js";
 import { bracedPanel, cornerTrim, foundation, streak, windowFrame, type WallRef } from "../details.js";
@@ -55,13 +55,11 @@ export function buildBarn(): { shapes: MapShape[]; lights: MapLight[] } {
 
   // Stalls along the south wall.
   for (const x of [9, 12, 15]) out.push(block(x - 0.06, 0, 0.6, x + 0.06, 1.4, a.maxZ - e, C.plankDark));
-  out.push(...place(hayBale(), 7.6, 0, 2.9, Math.PI / 2));
+  out.push(...place(hayPile(), 6.95, 0, 1.85));
 
-  // Hay stacks (good hiding spots) by the south-east corner and on the loft.
-  out.push(...place(hayBale(), 22.4, 0, 2.8), ...place(hayBale(), 22.4, 1, 2.8), ...place(hayBale(), 24.3, 0, 2.8, 0));
-  out.push(...place(hayBale(), 20.5, 0, 0.6, Math.PI / 2));
-  out.push(...place(hayBale(), 23.5, ly, -12.5), ...place(hayBale(), 23.5, ly + 1, -12.5), ...place(hayBale(), 23.5, ly, -10.8));
-  out.push(...place(hayBale(), 24.8, ly, -7, Math.PI / 2));
+  // Hay piles (to hide behind, not on) along the south wall and on the loft.
+  out.push(...place(hayPile(2.4), 23.2, 0, 2.65), ...place(hayPile(), 20.5, 0, 0.6));
+  out.push(...place(hayPile(2.4), 23.5, ly, -11.9), ...place(hayPile(), 25.05, ly, -7));
 
   // Machinery and storage.
   // (The barn tractor is drivable: drawn and simulated as a movable object, see physics/tractor.ts.)

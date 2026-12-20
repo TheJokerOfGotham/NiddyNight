@@ -19,17 +19,17 @@ non-zero on failure. What each suite asserts, in detail: [README › Automated](
 
 | You changed | Run at least |
 |---|---|
-| Movement or anything predicted | `test:physics`, `test:prop-physics`, `test:separation`, `test:net-props` |
+| Movement or anything predicted | `test:physics`, `test:prop-physics`, `test:separation`, `test:solid`, `test:net-props` |
 | Round rules | `test:round`, `test:net-round` |
 | Match phases, roles, lobby | `test:match`, `test:net-match`, `test:net-lobby` |
 | Props, catalogue | `test:props`, `test:prop-variety`, `test:net-props` |
-| Map or placement | `test:map`, `test:placement`; `test:browser-props` if collision inputs changed |
+| Map or placement | `test:map`, `test:placement`, `test:solid`; `test:browser-props` if collision inputs changed |
 | Abilities, doors, lights | `test:chaos`, `test:net-chaos` |
 | Head-jump | `test:headjump`, `test:net-round` |
-| Tractor | `test:tractor`, `test:net-tractor` |
+| Tractor | `test:tractor`, `test:solid`, `test:net-tractor` |
 | Broken pickup | `test:truck`, `test:net-truck`; `test:tractor` if `TractorSystem` changed |
-| Farm dog | `test:dog`, `test:net-dog` |
-| Horses | `test:horse`, `test:net-horse` |
+| Farm dog | `test:dog`, `test:solid`, `test:net-dog` |
+| Horses | `test:horse`, `test:solid`, `test:net-horse` |
 | Cows, milking, milk health | `test:cow`, `test:net-cow`; placement changes: `test:map`, `test:placement` |
 | Schema, messages, visibility | `test:net-security` plus the feature's `net-*` suite |
 | Voice, proximity | `test:social`, `test:net-lobby`, `test:browser-voice` |

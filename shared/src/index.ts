@@ -14,6 +14,7 @@ export { drivableTractor } from "./map/furniture.js";
 export { brokenTruck } from "./map/truck.js";
 export * from "./rules.js";
 export * from "./physics/world.js";
+export * from "./physics/pose.js";
 export * from "./physics/movement.js";
 export * from "./physics/doors.js";
 export * from "./physics/tractor.js";

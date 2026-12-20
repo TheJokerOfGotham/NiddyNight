@@ -1,5 +1,5 @@
 import { block, box, cylinder, gableRoof, place, prism, slab, stairs, wall, windowAt } from "../builders.js";
-import { C, barrel, crate, fenceSegment, hayBale, metalDrum, pallet, shelf, table, tire, tractor } from "../furniture.js";
+import { C, barrel, crate, fenceSegment, hayPile, metalDrum, pallet, shelf, table, tire, tractor } from "../furniture.js";
 import { rect } from "../geometry.js";
 import type { MapLight, MapShape } from "../types.js";
 import { bracedPanel, cornerTrim, foundation, type WallRef } from "../details.js";
@@ -45,7 +45,7 @@ export function buildPasture(): { shapes: MapShape[]; lights: MapLight[] } {
   out.push(box(W.x, W.tankY + 4.15, W.z, 0.16, 0.16, 0.16, 0xff3a2a, { emissive: true, collide: false })); // red beacon
   // A trough under the tower, hay by the fence.
   out.push(block(76.6, 0, -20.4, 79.4, 0.6, -19.6, C.metal));
-  out.push(...place(hayBale(), 84.5, 0, -12, Math.PI / 2), ...place(hayBale(), 84.5, 0, -9.9, Math.PI / 2), ...place(hayBale(), 84.5, 1, -11, Math.PI / 2));
+  out.push(...place(hayPile(2.4), 84.9, 0, -10));
 
   // Paddock fences (solid, 1 m: jumpable), with gaps of 4 m or more.
   const fence = (x: number, z: number, len: number, rotY = 0) => out.push(...place(fenceSegment(len), x, 0, z, rotY));
@@ -79,7 +79,7 @@ function buildStable(out: MapShape[], lights: MapLight[]): void {
   // Horse stalls along the north wall (west of the loft stairs): low partitions (1.4 m), open fronts.
   for (const x of [54.6, 57.2]) out.push(block(x - 0.06, 0, a.minZ + e, x + 0.06, 1.4, -4.2, C.plankDark));
   out.push(block(52.2, 0, -4.3, 53.4, 1.1, -4.1, C.plankDark), block(55.4, 0, -4.3, 56.2, 1.1, -4.1, C.plankDark));
-  out.push(...place(hayBale(), 53.3, 0, -6.6, Math.PI / 2));
+  out.push(...place(hayPile(1.2), 52.75, 0, -5.85));
 
   // Tack-room loft over the east end, stairs along the north wall rising east.
   const L = STABLE.loft, ly = STABLE.loftY;
@@ -88,7 +88,7 @@ function buildStable(out: MapShape[], lights: MapLight[]): void {
   const across: [number, number] = [a.minZ + e + 0.05, a.minZ + e + 1.05];
   out.push(...stairs("x", 59.6, L.minX, across, 0, ly, 9, C.plank));
   out.push(block(L.minX, ly, across[1], L.minX + 0.1, ly + 0.95, L.maxZ, C.plankDark), block(L.minX, ly, L.maxZ - 0.1, L.maxX, ly + 0.95, L.maxZ, C.plankDark));
-  out.push(...place(hayBale(), 68.4, ly, -5.5), ...place(hayBale(), 68.4, ly + 1, -5.5), ...place(crate(0.8), 66.2, ly, 0.6, 0.3));
+  out.push(...place(hayPile(2.4), 68.65, ly, -5.5), ...place(crate(0.8), 66.2, ly, 0.6, 0.3));
   // Saddle rack and a workbench under the loft.
   out.push(...place(table(1.8, 0.7, 0.9), 68.9, 0, -1.2, Math.PI / 2));
   out.push(...place(shelf(2), 69.6, 0, -4.6, -Math.PI / 2));

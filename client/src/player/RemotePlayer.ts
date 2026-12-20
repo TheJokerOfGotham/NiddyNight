@@ -197,13 +197,16 @@ export class RemotePlayer {
    * ahead of the server, while the drawn pose is ~100 ms behind it). Returns
    * the form's prop, or null with no snapshot.
    */
-  latestPose(aheadMs: number, out: { x: number; y: number; z: number }): number | null {
+  latestPose(aheadMs: number, out: { x: number; y: number; z: number; heading: number; tiltX: number; tiltZ: number }): number | null {
     const n = this.snapshots.length;
     if (n === 0) return null;
     const b = this.snapshots[n - 1]!;
     out.x = b.x;
     out.y = b.y;
     out.z = b.z;
+    out.heading = b.heading;
+    out.tiltX = b.tiltX;
+    out.tiltZ = b.tiltZ;
     const a = n > 1 ? this.snapshots[n - 2]! : null;
     if (a && b.t > a.t && aheadMs > 0) {
       const k = Math.min(aheadMs, 250) / (b.t - a.t);

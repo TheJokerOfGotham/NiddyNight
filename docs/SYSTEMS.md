@@ -13,8 +13,14 @@ Read the one section you need. Behaviour is described at length in the linked RE
   input per tick on average (anti-speedhack budget in `InputQueue`); player colliders are sensors,
   so bodies are kept apart by a separate soft push after movement (`shared/src/physics/separation.ts`,
   `BALANCE.bodyPush`; the server pushes every pair, the client predicts its own share and replays it).
+  The dog and the horses are solid through the same file (`blockPush`, replayed as `blockX/Z`); a disguised
+  player is moved only while moving (`blockPropSpeed`), or an animal would give the disguise away.
+  A body that isn't upright has one geometry, `shared/src/physics/pose.ts`: collider, drawing, push,
+  aim and outlines all read it, so change it there. After moving a body outside `stepMovement`, put its
+  collider back with `placeCollider`, not at the upright height. Slippery shapes (`PhysicsWorld.slippery`)
+  are never ground: `slideOff` takes a body off them.
 - **Extend:** a new way of moving is a form (`formFor` in `shared/src/props/physics.ts`) with its own `MoveParams`.
-- **Tests:** `test:physics`, `test:prop-physics`, `test:clock`, `test:separation`; with a server, `test:net`.
+- **Tests:** `test:physics`, `test:prop-physics`, `test:clock`, `test:separation`, `test:solid`; with a server, `test:net`.
 - **More:** [README › Multiplayer synchronisation](../README.md#multiplayer-synchronisation)
 
 ## Match lifecycle and roles
@@ -84,8 +90,8 @@ Read the one section you need. Behaviour is described at length in the linked RE
 - **Input:** direction buttons, or `MoveInput.drive` (analog throttle and steering, from
   `client/src/player/padDrive.ts`); `stepVehicle` reads either.
 - **State:** one tractor per room: parked pose, driver, fuel; `tractorUsed` per survivor per round.
-- **Constraints:** while driven, the driver's body *is* the tractor (`TRACTOR_FORM`, `driving`
-  flag); while parked it is a solid `TractorCollider` on both sides. Every way a ride can end has
+- **Constraints:** while driven, the driver's body *is* the tractor (`TRACTOR_FORM`, the parked box turned
+  with its heading; `driving` flag); while parked it is a solid `TractorCollider` on both sides. Every way a ride can end has
   to park it and place the driver. Warm-up rides are unlimited. The public `tractor*` pose is only
   written while parked: never put the live position of a driven tractor in room state.
 - **Tests:** `test:tractor`; `test:net-tractor` (needs a `TEST_HOOKS=1` server)
@@ -119,7 +125,7 @@ Read the one section you need. Behaviour is described at length in the linked RE
 ## Horses
 
 - **Code:** `server/src/systems/HorseSystem.ts` (one per horse, a `GroundAnimal` like the dog), wired by
-  `NiddyRoom.updateHorses` / `tryHorse` / `holdRider` / `horseBodies`; `shared/src/horses.ts` (`HORSES`, `HorseMode`,
+  `NiddyRoom.updateHorses` / `tryHorse` / `holdRider` / `animalBodies`; `shared/src/horses.ts` (`HORSES`, `HorseMode`,
   `horsePoint`), numbers in `BALANCE.horse`; client `client/src/world/HorseView.ts` (also the droppings),
   `client/src/player/riding.ts` (a rider on the horse; our own body in first person), the `riding` pose and
   `thrown` action of `CharacterRig`, `GameSession.updateRider`, `Effects.horse` / `thrownOff` / `fallen`
@@ -128,7 +134,7 @@ Read the one section you need. Behaviour is described at length in the linked RE
   horse: their inputs are still acknowledged but do nothing, and `LocalPlayer` doesn't step. The throw is
   ordinary, predicted movement again: velocity plus stun on the rider's `MoveState`.
 - **Constraints:** horses see people in human form only, treat copies and decoys as the obstacles the
-  originals are, and push a disguised player only while that one moves; otherwise they would give a
+  originals are, and block a disguised player only while that one moves; otherwise they would give a
   disguise away. Gated like the dog. `LANDED_MS` in `GameSession` (the thump) follows the flight that
   `BALANCE.horse` gives. The two keep `APART` from each other by refusing the step, because
   paths are laid round where the other one *was*.

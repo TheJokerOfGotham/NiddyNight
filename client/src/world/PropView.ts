@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { BALANCE, MAX_PLAYERS, PROP_FLAG, PROP_TYPES, ROLLING, propType, type MapDefinition, type PropPose, type PropType } from "@niddynight/shared";
+import { BALANCE, MAX_PLAYERS, PROP_FLAG, PROP_TYPES, ROLLING, poseReach, propType, type MapDefinition, type PropPose, type PropType } from "@niddynight/shared";
 import { buildShapesGeometry } from "./staticGeometry.js";
 
 /** One drawn prop (an original or a copy): its body instance plus one instance per animated part. */
@@ -195,7 +195,7 @@ export class PropView {
   /**
    * Shows `key`'s copy of a prop type at a base pose (centre of the base, yaw),
    * tipped by (tiltX, tiltZ): rotations about the world X and Z axes. The tip
-   * pivots at the base centre and the copy is lifted by radius·sin(tilt), so it
+   * pivots at the base centre and the copy is lifted by its reach to that side·sin(tilt), so it
    * rocks on its lower base edge instead of sinking into the floor.
    */
   setCopy(key: string, type: string, x: number, y: number, z: number, yaw: number, tiltX: number, tiltZ: number, flags = 0): void {
@@ -221,8 +221,9 @@ export class PropView {
       this.qTilt.setFromAxisAngle(this.axis.set(tiltX / tilt, 0, tiltZ / tilt), tilt);
       this.q.premultiply(this.qTilt);
     }
-    const { radius, height } = c.type.collision;
-    const lift = radius * Math.sin(tilt);
+    const { height } = c.type.collision;
+    // It rests on the edge it tips over, as its collider does (pose.ts).
+    const lift = tilt > 1e-6 ? poseReach(c.type.movement.pose!, yaw, -tiltZ / tilt, tiltX / tilt) * Math.sin(tilt) : 0;
     // Lying on its side (see ROLLING.lieRampFrom): the body's anchor is the middle of
     // the fallen prop, so its base sits half a length back along the lean.
     const back = tilt > ROLLING.lieRampFrom ? (height / 2) * Math.min(1, (tilt - ROLLING.lieRampFrom) / (ROLLING.lieTilt - ROLLING.lieRampFrom)) / tilt : 0;

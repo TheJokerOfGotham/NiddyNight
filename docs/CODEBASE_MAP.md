@@ -40,11 +40,13 @@ Where things live. Important files only; paths are from the repository root.
 | `shared/src/social.ts` | Role picks, voice permission, dread curves | `voiceAllowed`, `dreadLevel` |
 | `shared/src/physics/world.ts` | Rapier world from a map | `initPhysics`, `createPhysicsWorld`, `collisionFingerprint` |
 | `shared/src/physics/movement.ts` | The one movement step, all forms | `stepMovement`, `knockOver`, `applyTipImpulse` |
+| `shared/src/physics/pose.ts` | A falling, lying or rolling prop's shape and place, for everything that needs it | `posedCollider`, `poseOffset`, `poseReach` |
+| `shared/src/physics/separation.ts` | Bodies pushed apart; solid animals | `addPush`, `blockPush`, `pushBodyAt` |
 | `shared/src/physics/doors.ts` | Door leaf colliders | `DoorColliders` |
 | `shared/src/physics/tractor.ts` | Tractor dimensions and parked collider | `TRACTOR`, `TractorCollider` |
 | `shared/src/physics/truck.ts`, `shared/src/map/truck.ts` | Broken pickup: parked collider and home; its model | `TRUCK`, `brokenTruck` |
-| `shared/src/dog.ts` | Farm dog: home, yard, what it can be doing | `DOG`, `DogMode` |
-| `shared/src/horses.ts` | The two horses: field, homes, body, what they can be doing | `HORSES`, `HorseMode`, `horsePoint` |
+| `shared/src/dog.ts` | Farm dog: home, yard, body, what it can be doing | `DOG`, `DogMode`, `dogBody` |
+| `shared/src/horses.ts` | The two horses: field, homes, body, what they can be doing | `HORSES`, `HorseMode`, `horsePoint`, `horseBody` |
 | `shared/src/cows.ts` | The five cows: stalls, coats, measures, where the stool and the hay go, what E does beside them | `COWS`, `COW`, `CowMode`, `cowStool`, `cowTrough`, `cowInReach` |
 | `shared/src/props/catalog.ts` | Prop type definitions | `PROP_TYPES`, `propType` |
 | `shared/src/props/physics.ts` | Forms, prop colliders, targeting, fit tests | `formFor`, `PropColliders`, `findTransformTarget`, `findFreeSpot` |

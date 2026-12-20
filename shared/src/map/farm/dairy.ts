@@ -1,5 +1,5 @@
 import { block, box, cylinder, gableRoof, place, prism, slab, stairs, wall, windowAt } from "../builders.js";
-import { C, fenceSegment, hayBale, metalDrum, pallet, shelf, tire } from "../furniture.js";
+import { C, fenceSegment, hayPile, metalDrum, pallet, shelf, tire } from "../furniture.js";
 import type { MapLight, MapShape } from "../types.js";
 import { bracedPanel, cornerTrim, foundation, streak, type WallRef } from "../details.js";
 import { COW, COWS, cowTrough } from "../../cows.js";
@@ -97,8 +97,8 @@ function buildMainBarn(out: MapShape[], lights: MapLight[]): void {
   out.push(...stairs("z", -69.8, L.maxZ, across, 0, ly, 11, C.plank));
   out.push(block(L.minX, ly, L.maxZ - 0.1, across[0], ly + 0.95, L.maxZ, C.plankDark));
   out.push(block(across[0] - 0.1, 0.9, -75.4, across[0], ly + 0.95, -69.9, C.plankDark, { collide: false })); // stair handrail
-  // Loft: big bales along the back wall (static), leaving the floor in front open to search.
-  out.push(...place(hayBale(), 58.2, ly, -79.2), ...place(hayBale(), 58.2, ly + 1, -79.2), ...place(hayBale(), 67.6, ly, -79.2));
+  // Loft: hay piles along the back wall (static), leaving the floor in front open to search.
+  out.push(...place(hayPile(2.4), 59, ly, -78.65), ...place(hayPile(), 67.6, ly, -79.05));
 
   // Stalls under the loft (open fronts) and along the south wall, both sides of the doorway.
   for (const x of [60.5, 64, 68, 71.5]) out.push(block(x - 0.05, 0, L.minZ, x + 0.05, 1.3, -77.3, C.plankDark));

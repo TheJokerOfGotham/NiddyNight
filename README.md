@@ -228,7 +228,8 @@ you're using:
   hallway. A staircase in the hallway leads to the attic under the gable roof. Lit windows and the
   porch lamp spill warm light into the yard.
 - **Barn:** big west doors facing the yard, an east side door, and a north back door toward the
-  silos. Stalls, hay stacks, tractor, workbench, and a hayloft reached by stairs.
+  silos. Stalls, hay piles, tractor, workbench, and a hayloft reached by stairs. Every loose hay pile on
+  the farm is a four-sided pyramid you slide off (see [slippery shapes](#one-map-definition-two-consumers)).
 - **Cornfield:** a 20×16 grid of 2 m cells (`shared/src/map/farm/cornfield.ts`). The corn is
   2.4 m tall, which blocks sight and can't be jumped. There are two clearings (scarecrow, broken
   cart), no dead ends, and five exits: two east to the yard, three south, one of which is
@@ -240,7 +241,7 @@ you're using:
   floor. There are no dead ends: yard → A → cellar → kitchen → house → yard is a loop.
 - **North cornfield (Milestone 8):** 16 more rows of maze (x −46..−6, z −80..−48), joined to the
   old field through gaps in its north edge. The middle clearing holds the irrigation pump.
-- **Orchard (Milestone 8):** rows of fruit trees with solid trunks and canopies (over head height), a central lane (x 16.5–23.5)
+- **Orchard (Milestone 8):** rows of fruit trees with solid trunks and canopies (over head height; nobody can stay on top: you slide off), a central lane (x 16.5–23.5)
   running to the north gate, the cider-press shed (a machine, with a lantern and a light switch),
   the pickers' hut and the orchard pen (a prison).
 - **East pasture (Milestone 8):** the stable (doors west, east and south; stalls; a loft up a
@@ -305,6 +306,10 @@ shared/src/map/farm/*.ts ──► FARM_MAP (shapes, lights, decor)
   with 20,000 random rays cast against both.
 - Shapes can be `collide: false` (rugs, lamp shades, decorative boundary fence) or
   `visible: false` (corn blocks, the invisible boundary walls).
+- A cone can be `slippery: true` (the orchard's canopies, `hayPile()`): whoever comes down on it, as a
+  person or a prop, slides outwards and off at up to 4.5 m/s (`SLIDE` in
+  `shared/src/constants/movement.ts`) and can't jump or come to rest there. Walking against the foot of a
+  hay pile is like walking against a wall.
 - **The cellar is carved, not built.** The ground is a thick slab with the cellar rooms,
   corridors and stairwells cut out (`subtractRects`), so the cellar walls are the faces of the
   surrounding ground. Rooms get a thin ceiling slab whose top is the yard surface.
@@ -490,9 +495,12 @@ model in the shared movement step (`stepTip()` in `shared/src/physics/movement.t
   can topple; a tyre, keg or crate can't.
 - **Poses** (`MoveState.pose`): upright → falling → lying → rising → upright. While falling or
   rising the tilt rate follows gravity about the base edge. While lying, the collider really is the
-  prop's cylinder on its side (`Cylinder(h/2, r)` rotated onto the lean direction), so it rolls,
-  collides and pushes like the real shape. Every pose change first checks the new shape fits
-  (`intersectionsWithShape`); if it doesn't, the prop rocks back instead of clipping.
+  prop on its side (a roller's cylinder, `Cylinder(h/2, r)`, or the box of one that doesn't roll,
+  rotated onto the lean direction), so it rolls, collides and pushes like the real shape. While it
+  falls or gets up the collider leans with it, tick by tick. Every pose change first checks the new
+  shape fits (`intersectionsWithShape`); against a wall the foot slips away from it if there is room,
+  otherwise the prop rocks back instead of clipping. One geometry (`shared/src/physics/pose.ts`)
+  places the collider, the drawn prop, the body others bump into, the hunter's aim and the outlines.
 - **Rolling** (rollable props only): no slip (spin += distance / r, stored in `heading`), slope
   gravity, rolling resistance 1.4 m/s², damping 0.15/s, sideways slide friction 9 m/s², steering
   1.6 rad/s, speed capped at min(1.1 × walk, 4.6 m/s, 13 rad/s × r). Non-rollable props that topple
@@ -503,8 +511,8 @@ model in the shared movement step (`stepTip()` in `shared/src/physics/movement.t
 
 Because it runs in the shared step, tipping is deterministic, predicted and reconciled exactly
 like position, and synchronised through four float fields of `PlayerState`. With 100 ms simulated
-latency the client's tilt matches the server's to the bit. It is visual only: the collider stays
-upright, so tipping never changes movement or collision.
+latency the client's tilt matches the server's to the bit. Wobbling on its base is visual only: the
+collider stays upright until the prop actually falls over, so it never changes movement or collision.
 
 ### Prop variety and interactive physics
 
@@ -514,7 +522,7 @@ the furniture kits in `shared/src/map/furniture.ts` with the map's single vertex
 material (no GLB props, no new textures or shaders). A type can now have **animated parts**
 (`PropType.parts`: separate shapes turning about a pivot) and a **behaviour**
 (`PropType.behaviour`: material, idle rocking, movement / ambient sound, water, birds, doors,
-seat). Collision stays the type's upright box or cylinder (a lying cylinder when on its side),
+seat). Collision stays the type's upright box or cylinder (that shape on its side when it has fallen over),
 which encloses the parts at rest.
 
 | Prop | Behaviour |
@@ -717,13 +725,14 @@ which encloses the parts at rest.
   The third-person camera swings back behind the tractor whenever you stop turning the view.
 - **Walls and clutter:** it rolls over things up to 0.45 m high. Meeting a wall at an angle, the
   nose swings along it and it keeps its speed along the wall; met square, it stops until you
-  reverse or steer away. A hard knock vibrates the controller.
+  reverse or steer away. It is a box, so its corners count: in a tight spot it shifts sideways a
+  little to make room for a turn, and otherwise doesn't turn. A hard knock vibrates the controller.
 - **One hunter hit knocks the driver off** for **45 damage**, thrown clear. A hit that takes them
   to zero downs them as usual. The engine is loud, heard across much of the farm.
 - While driving: no disguising, no abilities, no channels (repairs, gates, rescues). The driver
   counts as a human survivor, so the hunter sees them, can hit them, and they can't head-jump.
-- **How it works:** the driver's body *becomes* the tractor (`TRACTOR_FORM`: a cylinder of radius
-  1.2 m, and `TRACTOR_MOVE` with car steering in the shared `stepMovement`; the steering angle is `MoveState.steer`), so the driver's
+- **How it works:** the driver's body *becomes* the tractor (`TRACTOR_FORM`: the same
+  box it is parked as, turned with its heading, and `TRACTOR_MOVE` with car steering in the shared `stepMovement`; the steering angle is `MoveState.steer`), so the driver's
   own prediction matches the server exactly. Parked, it is a solid box (`TractorCollider`) in the
   server's and every client's physics world. The pose and driver are in the room state
   (`tractorX/Y/Z/Heading`, updated only while it is parked, and `tractorDriver`; a driven tractor
@@ -744,7 +753,7 @@ which encloses the parts at rest.
 - Top speed **8.5 m/s**: quicker than the hunter's sprint, slower and lazier than the tractor. It is
   **very loud**: the rattle, the backfires, the start and the death carry about 120 m, most of the farm.
 - **How it works:** `TruckSystem` extends `TractorSystem` with the once-only rule; the driver's body
-  becomes `TRUCK_FORM` (body flags `driving` and `truck`; `tractorFuel` counts the engine's life).
+  becomes `TRUCK_FORM`, a box the size of its body (body flags `driving` and `truck`; `tractorFuel` counts the engine's life).
   Parked, it collides with two boxes, body and cab (`TRUCK.boxes`), so its bed can be stood on. Room
   state: `truckX/Y/Z/Heading` (only while parked), `truckDriver`, `truckDead`. Balance:
   `BALANCE.truck`. Model: `shared/src/map/truck.ts`; view and smoke: `client/src/world/TruckView.ts`.
@@ -757,6 +766,8 @@ which encloses the parts at rest.
 - **In a round it goes for survivors, never the hunter.** One who comes within **8 m** with nothing
   solid between is growled at for 0.6 s, then chased. It sticks to that one survivor until it gives up.
   Everyone else can walk past.
+- **It is solid**, to people, moving props and the tractor and pickup alike: go round it. It doesn't
+  walk into anyone, and never moves a disguised player who is holding still.
 - **Disguised and still is safe.** A prop that moves near it is noticed, and holding still as a prop
   for 1.5 s ends a chase (but the hunter can see where the dog stopped).
 - **Getting away:** it runs at 5.6 m/s, quicker than a walk (4.5) and slower than a sprint (7.5). It
@@ -785,7 +796,7 @@ which encloses the parts at rest.
   a plain drop, without your body.
 - **Noise:** the neigh carries about **40 m**, to the hunter too.
 - They look up at people within 6 m and trot off from anyone **sprinting** within 5 m. They never react
-  to a disguised player, so they don't give one away. They are solid to walk into.
+  to a disguised player, so they don't give one away. They are solid, to walkers, moving props and vehicles.
 - **How it works:** `HorseSystem` (server), one per horse, on the same ground grid as the dog
   (`GroundAnimal`). Room state: `horses` (two entries, sent to the hunter only within earshot or in plain
   sight); event `horse_threw`. Balance: `BALANCE.horse`; field and homes: `shared/src/horses.ts`; view and
@@ -1298,11 +1309,11 @@ needs real rendering or input.
 
 | Command | Needs | Layer | What it checks |
 |---|---|---|---|
-| `npm test` | nothing | unit | Runs the offline suites below (including `test:clock`, `test:prop-physics`, `test:prop-variety`, `test:social`, `test:gamepad`, `test:tractor` and `test:truck`) |
+| `npm test` | nothing | unit | Runs the offline suites below (including `test:clock`, `test:prop-physics`, `test:prop-variety`, `test:social`, `test:gamepad`, `test:tractor`, `test:truck` and `test:solid`) |
 | `npm run test:tractor` | nothing | unit | Tractor driving in the shared step (no turning on the spot, top speed above the hunter's sprint and capped, gradual acceleration, smooth steering arcs, S brakes then reverses, reverse steering, coasting, no jump or tilt, analog throttle and steering), walls and clutter (scraping along a wall, stopping square on, getting off it, rolling over low things, out of the barn without jamming), analog input validation, the C roll toggle (press tips, hold doesn't re-toggle, press again stands up), and the server ride rules on the real farm (refusals, mount, fuel, once per round, parked where left, a teammate takes over, one hit = 45 damage and off, drop-out, reset, solid when parked) |
 | `npm run test:truck` | nothing | unit | The broken pickup on the real farm: solid when parked, one 30 s ride per round for everyone, every way a ride ends kills the engine, nobody is left stuck under it, warm-up restarts after a rest |
 | `npm run test:dog` | nothing | unit | The farm dog on the real farm: what it notices, the chase and every way it ends, bites and their floor, going round obstacles, ten minutes of wandering |
-| `npm run test:horse` | nothing | unit | The horses on the real farm: twenty minutes in their field, shying from runners only, the bucking, the rear and the bolt, when and where the rider is thrown, bumping into one |
+| `npm run test:horse` | nothing | unit | The horses on the real farm: twenty minutes in their field, shying from runners only, the bucking, the rear and the bolt, when and where the rider is thrown, nobody walks into one, a still copy isn't shoved |
 | `npm run test:cow` | nothing | unit | The cows: room for a milker at every stall, solid to walk into, half an hour of standing, chewing, eating and lying down, warning of the hunter, hay keeping them quiet; milk health lost first and never regenerated |
 | `npm run test:social` | nothing | unit | Voice permission matrix (lobby / round / Global Voice, spectators), signal validation (sizes, kinds, spoofed sender dropped), the server's `VoiceSystem` (lists only on change, team split, global both ways, drop / reconnect / leave, results), dread levels at several distances (monotonic, one level at a time, whole range), smoothing (rise / fall times, no abrupt change, frame-rate independent, settles at zero), vignette bounds, heartbeat and music at 0 / ½ / 1 and back to normal |
 | `npm run test:prop-physics` | nothing | unit | Prop speeds; jumps for every prop type; landing topples (drum, milk can) vs. stable props (tyre, crate); knockback never topples; rolling (drum, tyre, bucket): lying collider, no-slip spin, speed cap, coasting, stopping, steering, hop, standing up, slopes, walls; determinism and replay; disguise health, breaking, lockout, human health kept, regeneration |
@@ -1312,6 +1323,7 @@ needs real rendering or input.
 | `npm run test:match` | nothing | unit | Match rules (start needs 2 ready players, countdown/cancel, exactly one hunter (the player who picked it), role selection (exclusive Hunter slot, switching, simultaneous requests, leaving frees the slot, invalid requests, two-hunter guard, changes cancel the countdown, locked during a match, picks kept between matches), fixed roles, spectators, end conditions, back to lobby) and combat rules in the real farm (valid hit, damage, knockback and tip, cooldown incl. same-tick swings, survivors can't attack, inactive match, range, cone, walls, ordinary props, human-form survivors take full damage, health floor and downing, downed/protected survivors can't be hit), round phases (head start, hunter held, timer, time-up, results and their numbers, every win condition) |
 | `npm run test:round` | nothing | unit | Round rules in the real farm: objectives (range, floor, line of sight, persistent progress, interruption by movement / damage / leaving / release, two workers per machine, all 7 machines and all 21 five-of-seven combinations, both doors after 5), **skill checks** (start, success, miss, no press, mashing, frame-exact timing, interruptions, two workers, difficulty), **prisons** (nearest, overflow, rescue at each, simultaneous captures, timeouts), downing (frozen, recovery), capture (range, LOS, interruptions, cage slot, second capture permanent, cage timeout), rescue (interruptions, longest-caged first, health, protection), escape (closed gate, hold time, leaving the zone), disconnects while working / downed / captured / channelling |
 | `npm run test:headjump` | nothing | unit | Milestone 8 head-jump in the real farm physics: a landing on the crown stuns for exactly 6 s (360 ticks), movement / attack / abilities / interact masked, capture interrupted, the longest-held captive freed; misses (beside, sliding off, too slow, from below); one trigger per landing; immunity; per-survivor cooldown; nobody captured gives only a bonk; two jumpers at once; human-form survivors can't |
+| `npm run test:solid` | nothing | unit | What is solid, on the real farm: every prop type's collider follows it falling, rolling and getting up, also against walls; what others bump into is the prop on its side; nobody stays on a canopy or hay pile; the driven tractor and pickup are their parked box, and a minute's drive never ends inside anything; nobody walks, rolls or drives through the dog or a horse |
 | `npm run test:separation` | nothing | unit | Soft body separation (`BALANCE.bodyPush`) in the real farm physics: overlapping bodies pushed apart symmetrically, a walker can't pass through someone in the open, a body pinned against a wall gives way without entering it, hunter / disguised survivor / decoy pairs collide, a prop on the hunter's crown isn't pushed off, the client's predicted share matches the server |
 | `npm run test:placement` | nothing | unit | Milestone 8 seeded placement over hundreds of seeds: deterministic, every prop supported and overlap-free, machines, prison locks, escape zones, door swings, switches, spawns, keep-outs and walking routes clear, fallbacks valid, quantised poses; time per layout |
 | `npm run test:chaos` | nothing | unit | Milestone 6 in the real farm physics: **scan** (only active disguised survivors in range; not ordinary props, decoys, human-form, downed or far ones; quarters relative to facing; result shape; cooldown; roles; phase; mid-slam), **slam** (held during wind-up, recovery, cooldown, air, radius, knockback and tip, damage floor, walls shield, protection, human form hit too, evadable by a large prop 3.2 m out, decoys hit), **decoys** (disguise needed, placement beside you, no overlap, rests on the ground, cooldown, limits, expiry, allowance reset, keep-out at objectives / door swings / escape zone, a swing hits it like a player, three hits down it silently, capture reveals it, never escapes), **burst** (per size: capped speed, distance vs walking; facing; cooldown kept across transforms; walls; air; human form; input rules), **doors** (toggle, blocks movement, cooldown, reopen, anti-trap, range, both sides, reset), **lights** (toggle, groups independent, cooldown, auto-restore with flicker, switch back on, event flicker, groups near a spot), **distractions** (hunter can't, delay, never names who, cooldowns, use limit), **no anti-camping** (Milestone 8: a hunter waiting at a prison or door changes nothing) |
@@ -1606,9 +1618,8 @@ Props (Milestone 3):
   sensor: you can stand on top of the original prop, while on a copy you sink in and get pushed
   off the side.
 - **One copier per original.** Two players can't copy the same prop at the same time.
-- **Collision is a bounding cylinder.** Props turn freely without rotating into walls, and their
-  visuals never clip. Long props like the hay bale (1.2 × 0.6 m, radius 0.69 m) stop a little
-  before their visible edge, and the crosshair is equally generous.
+- **The crosshair uses a bounding cylinder.** Long props like the hay bale (1.2 × 0.6 m, radius
+  0.69 m) can be picked a little beyond their visible edge. They collide as a box.
 - **The transform waits for the server** (about one round trip plus up to one input batch). The
   camera glide hides most of it.
 - **Props don't cast moon shadows**, deliberately, since the shadow map is static. Ordinary and
@@ -1634,7 +1645,8 @@ Carried over from Milestones 1–2:
   sensors (rays, swings and the head-jump test ignore players). Downed, carried, caged and
   out-of-play players, tractor drivers and players in the lineup aren't pushed. The client
   predicts only its own share against where it draws the others, so a contact can cause a small
-  correction.
+  correction. The dog and the horses are solid: whoever overlaps one is put back outside in the same
+  tick (`blockPush`), drivers included.
 - **Point lights are unshadowed**, so interior lamps also faintly light the outside of nearby
   walls. It reads as light spill, but it isn't physically accurate.
 - **Static shadows.** The moon's shadow map is rendered once; since M7 moving things get blob

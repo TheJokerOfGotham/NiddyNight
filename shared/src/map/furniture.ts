@@ -128,7 +128,13 @@ export const crate = (s = 1): MapShape[] => {
   }
   return out;
 };
-export const hayBale = (): MapShape[] => [box(0, 0.5, 0, 1.8, 1.0, 1.0, C.hay)];
+/**
+ * A pile of loose hay: a square pyramid, as steep as `side` (its base, m) and `height` make it. Too
+ * steep to walk up, and nobody can sit on it (slippery). The hay bales players copy are props.
+ * Keep it out of corners, where a body sliding down it would be caught between two walls.
+ */
+export const hayPile = (side = 1.6, height = side * 0.69): MapShape[] =>
+  [cylinder(0, height / 2, 0, side * Math.SQRT1_2, height, C.hay, { segments: 4, radiusTop: 0, rot: [0, Math.PI / 4, 0], slippery: true })];
 /** Wooden barrel with iron hoops. The hoops (r 0.42) are the outermost surface. */
 export const barrel = (): MapShape[] => [
   cylinder(0, 0.6, 0, 0.4, 1.2, C.barrelWood, { segments: 10 }),

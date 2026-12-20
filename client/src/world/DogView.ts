@@ -80,7 +80,7 @@ export class DogView {
   private readonly skin: THREE.SkinnedMesh;
   private readonly material = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
 
-  private readonly track = new AnimalTrack();
+  readonly track = new AnimalTrack();
   private readonly at: AnimalSnapshot = { t: 0, x: 0, y: 0, z: 0, heading: 0, mode: 0 };
   private mode: number = DogMode.Lie;
   private readonly pose: Pose = { ...STAND, front: [0, 0], hind: [0, 0] };

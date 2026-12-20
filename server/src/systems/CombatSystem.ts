@@ -75,7 +75,9 @@ interface Reach { dist: number; cos: number; point: V3 }
  * Swept: the body is tested where it is now and where it was over the last
  * `sweepTicks` server ticks (and halfway between them), so a fast mover can't
  * slip between ticks, and the ~100 ms by which the hunter sees others late is
- * covered. A hit from an earlier position also needs the survivor to be
+ * covered. On top of that the window is moved back by the hunter's ping (measured
+ * by the server, at most `maxPingTicks`), so it is as long for everyone and covers
+ * what this hunter had on screen. A hit from an earlier position also needs the survivor to be
  * visible now, so ducking behind cover still saves them. The survivor closest
  * to the aim is hit (one victim per swing): damage, knockback away from the
  * hunter, and a tip impulse.
@@ -85,7 +87,7 @@ interface Reach { dist: number; cos: number; point: V3 }
  */
 export class CombatSystem {
   private readonly lastSwing = new Map<string, number>();
-  /** Per body: the last `sweepTicks` server ticks, oldest first (entries are reused). */
+  /** Per body: the last `sweepTicks + maxPingTicks` server ticks, oldest first (entries are reused). */
   private readonly history = new Map<string, Sample[]>();
   private readonly mid = createMoveState();
 
@@ -93,7 +95,7 @@ export class CombatSystem {
 
   /** End of a server tick: remember where these bodies are, for the swept hit test. */
   record(tick: number, ids: Iterable<string>): void {
-    const keep = M.sweepTicks;
+    const keep = M.sweepTicks + M.maxPingTicks;
     if (keep <= 0) return;
     for (const id of ids) {
       const b = this.bodies.get(id);
@@ -114,7 +116,8 @@ export class CombatSystem {
     this.lastSwing.delete(id);
   }
 
-  swing(hunterId: string, input: MoveInput, tick: number, players: ReadonlyMap<string, Combatant>, matchActive: boolean): SwingResult {
+  /** `pingTicks`: the hunter's round trip as the server measured it. */
+  swing(hunterId: string, input: MoveInput, tick: number, players: ReadonlyMap<string, Combatant>, matchActive: boolean, pingTicks = 0): SwingResult {
     const hunter = players.get(hunterId);
     const body = this.bodies.get(hunterId);
     if (!hunter || !body || hunter.role !== "hunter") return { ok: false, reason: "not_hunter" };
@@ -127,6 +130,7 @@ export class CombatSystem {
 
     const eye = eyePoint(body.form, body.state);
     const dir = viewDirection(input.yaw, input.pitch);
+    const back = Math.max(0, Math.min(M.maxPingTicks, Math.round(pingTicks)));
 
     let best: { id: string; body: Body; score: number; point: V3 } | null = null;
     for (const [id, p] of players) {
@@ -134,7 +138,7 @@ export class CombatSystem {
       const b = this.bodies.get(id);
       if (!b) continue;
       if (b.form.prop === NO_PROP && !M.canHitHumanSurvivors) continue;
-      const hit = this.sweep(eye, dir, b, this.history.get(id), tick);
+      const hit = this.sweep(eye, dir, b, this.history.get(id), tick, back);
       if (!hit) continue;
       // Closest to where the hunter aimed first (0 on the crosshair, 1 at the cone's edge), then nearest.
       const score = Math.acos(Math.min(1, hit.cos)) / ((M.coneHalfAngleDeg * Math.PI) / 180) + 0.3 * (hit.dist / M.range);
@@ -158,11 +162,13 @@ export class CombatSystem {
   }
 
   /**
-   * The best point of a survivor the swing reaches, now or over the sweep window
-   * (each remembered tick, and halfway between consecutive ones), if any.
+   * The best point of a survivor the swing reaches over the sweep window (each remembered
+   * tick, and halfway between consecutive ones), if any. The window ends `back` ticks ago.
    */
-  private sweep(eye: V3, dir: V3, target: Body, ring: Sample[] | undefined, tick: number): Reach | null {
-    let best = this.reach(eye, dir, target, target.state);
+  private sweep(eye: V3, dir: V3, target: Body, ring: Sample[] | undefined, tick: number, back: number): Reach | null {
+    // Where they are now counts if the window includes it, or if it is all there is to go by.
+    const followed = !!ring && this.reaches(ring, target, tick, back);
+    const best = back === 0 || !followed ? this.reach(eye, dir, target, target.state) : null;
     if (best && best.cos >= COS_CONE) return best;
     if (!ring || M.sweepTicks <= 0) return best;
     let past: Reach | null = null;
@@ -170,8 +176,10 @@ export class CombatSystem {
     for (let i = ring.length - 1; i >= 0; i--) {
       const e = ring[i]!;
       // Only this form, only the window, never across a teleport.
-      if (e.prop !== target.form.prop || tick - e.tick > M.sweepTicks) break;
+      if (e.prop !== target.form.prop || tick - e.tick > back + M.sweepTicks) break;
       if (Math.hypot(e.s.x - newer.x, e.s.y - newer.y, e.s.z - newer.z) > TELEPORT_GAP) break;
+      // More recent than anything the hunter had on screen.
+      if (tick - e.tick < back) { newer = e.s; continue; }
       // Halfway between the two ticks (a fast mover), then the remembered tick itself.
       copyMoveState(e.s, this.mid);
       this.mid.x = (e.s.x + newer.x) / 2; this.mid.y = (e.s.y + newer.y) / 2; this.mid.z = (e.s.z + newer.z) / 2;
@@ -184,6 +192,18 @@ export class CombatSystem {
     if (!past || (best && best.cos >= past.cos)) return best;
     // Hit where they were a moment ago: they must still be in sight now (not behind cover since).
     return this.visibleNow(eye, target) ? past : best;
+  }
+
+  /** Whether a body can be followed back to the window at all: same form, no teleport since. */
+  private reaches(ring: Sample[], target: Body, tick: number, back: number): boolean {
+    let newer: MoveState = target.state;
+    for (let i = ring.length - 1; i >= 0; i--) {
+      const e = ring[i]!;
+      if (e.prop !== target.form.prop || Math.hypot(e.s.x - newer.x, e.s.y - newer.y, e.s.z - newer.z) > TELEPORT_GAP) return false;
+      if (tick - e.tick >= back) return true;
+      newer = e.s;
+    }
+    return false;
   }
 
   /**

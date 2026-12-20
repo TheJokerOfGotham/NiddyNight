@@ -94,6 +94,8 @@ export class NetBot {
   readonly dread: number[] = [];
   /** Analog driving controls sent with every frame while set (a controller on the tractor). */
   drive: DriveInput | undefined;
+  /** False: a client that keeps its ping to itself. */
+  answersProbes = true;
   private spawnSeq = -1;
   private pending: Array<{ seq: number; buttons: number; yaw: number; pitch: number; drive?: DriveInput }> = [];
   private lastAck = 0;
@@ -111,6 +113,7 @@ export class NetBot {
     room.onMessage(ServerMessage.VoicePeers, (m: string[]) => this.voicePeers.push(m));
     room.onMessage(ServerMessage.VoiceSignal, (m: VoiceSignalIn) => this.voiceSignals.push(m));
     room.onMessage(ServerMessage.Dread, (m: number) => this.dread.push(m));
+    room.onMessage(ServerMessage.Probe, (id: number) => { this.received.push({ type: ServerMessage.Probe, msg: id }); if (this.answersProbes) room.send(ClientMessage.ProbeReply, id); });
     room.onMessage("*", (type: string | number, msg: unknown) => this.received.push({ type: String(type), msg }));
   }
 

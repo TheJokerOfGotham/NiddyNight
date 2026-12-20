@@ -13,6 +13,7 @@ import {
 } from "@niddynight/shared";
 import { PlayerBodies } from "../server/src/physics/PlayerBodies.js";
 import { CombatSystem, type Combatant } from "../server/src/systems/CombatSystem.js";
+import { PingMeter } from "../server/src/systems/PingMeter.js";
 import { MatchSystem, type MatchPlayer } from "../server/src/systems/MatchSystem.js";
 import type { SurvivorStatus } from "@niddynight/shared";
 
@@ -418,6 +419,74 @@ function remember(a: ReturnType<typeof arena>, id: string, from: number, to: num
   moveTo(a, "S", -1, 0, -14);
   const r = a.combat.swing("H", look, 1000, a.ps, true);
   check("no sweep across a teleport", r.ok && r.victim === null);
+}
+{
+  // The hunter's ping moves the window back, without making it longer.
+  const LAG = MEL.maxPingTicks, W = MEL.sweepTicks;
+  /** A survivor in reach during the ticks [from, to] before the swing and well out of it otherwise. */
+  const swingWith = (from: number, to: number, ping: number) => {
+    const a = arena();
+    a.human("H", "hunter", -1, 0, -6);
+    a.disguised("S", "barrel", -1, 0, -7.8);
+    const look = a.aimAt("H", "S"), out = -6 - (MEL.range + 0.9);
+    const near = () => moveTo(a, "S", -1, 0, -7.8), away = () => moveTo(a, "S", -1, 0, out);
+    for (let ago = LAG + W + 6; ago >= 1; ago--) {
+      if (ago <= from && ago >= to) near(); else away();
+      a.combat.record(1000 - ago, ["S"]);
+    }
+    away();
+    const r = a.combat.swing("H", look, 1000, a.ps, true, ping);
+    return r.ok && r.victim === "S";
+  };
+  check("ping: where the hunter saw them counts, however late the swing arrives", swingWith(LAG + W, LAG + W - 1, LAG) && swingWith(6 + W, 5 + W, 6));
+  check("...and wouldn't without the ping", !swingWith(LAG + W, LAG + W - 1, 0) && !swingWith(6 + W, 5 + W, 0));
+  check("the window is no longer for it: what the hunter hadn't seen yet doesn't count", !swingWith(LAG - 2, 1, LAG) && swingWith(LAG - 2, 1, 0));
+  check(`no more than ${LAG} ticks, whatever the ping`, !swingWith(LAG + W + 3, LAG + W + 2, 60) && swingWith(LAG + W, LAG + W - 1, 60));
+  check("a nonsense ping is none", swingWith(W, W - 1, -50) && !swingWith(LAG + W, LAG + W - 1, -50));
+}
+{
+  // With ping: cover still saves, a teleport is never followed, and someone who isn't remembered is judged where they are.
+  const behind = arena();
+  behind.human("H", "hunter", -5.6, 0, 8.8);
+  behind.disguised("S", "drum", -7.1, 0, 8.0);
+  const look = behind.aimAt("H", "S");
+  remember(behind, "S", 1000 - MEL.sweepTicks - MEL.maxPingTicks, 999);
+  moveTo(behind, "S", -8.6, F, 8.8);
+  const r = behind.combat.swing("H", look, 1000, behind.ps, true, MEL.maxPingTicks);
+  check("ping: ducking behind a wall still saves them", r.ok && r.victim === null);
+  const t = arena();
+  t.human("H", "hunter", -1, 0, -6);
+  t.disguised("S", "barrel", -1, 0, -14);
+  remember(t, "S", 1000 - MEL.sweepTicks - MEL.maxPingTicks, 999);
+  moveTo(t, "S", -1, 0, -7.8);
+  const u = t.combat.swing("H", t.aimAt("H", "S"), 1000, t.ps, true, MEL.maxPingTicks);
+  check("ping: after a teleport they are judged where they are now", u.ok && u.victim === "S");
+  const n = arena();
+  n.human("H", "hunter", -1, 0, -6);
+  n.disguised("S", "barrel", -1, 0, -7.8);
+  const v = n.combat.swing("H", n.aimAt("H", "S"), 1000, n.ps, true, MEL.maxPingTicks);
+  check("ping: with nothing remembered, too", v.ok && v.victim === "S");
+}
+{
+  const m = new PingMeter();
+  const go = (at: number, back: number) => { const id = m.probe(at); if (id !== null) m.answer(id, at + back); return id; };
+  check("ping meter: nothing measured is no ping", m.ms === 0);
+  go(0, 80); go(1000, 300); go(2000, 85);
+  check("the best of the last few round trips: one slow answer doesn't count", m.ms === 80 && m.probe(2001) === null);
+  for (let k = 3; k < 12; k++) go(k * 1000, 140);
+  check("it follows a connection that got slower", m.ms === 140);
+  const id = m.probe(20000)!;
+  for (const bad of [id + 1, "x", null, NaN, -1, {}, undefined]) m.answer(bad, 20001);
+  m.answer(id - 1, 20001);
+  check("answers to nothing are ignored", m.ms === 140);
+  const read = () => m.ms;
+  m.answer(id, 20100);
+  const once = read();
+  m.answer(id, 20001);
+  check("a late second answer changes nothing", once === 100 && read() === 100);
+  for (let k = 0; k < 50; k++) m.probe(30000 + k * 1000);
+  m.reset();
+  check("a new connection is measured afresh", m.ms === 0);
 }
 {
   // Aim assist: a survivor close by, a little outside the normal cone, is hit; the same angle further away is not.

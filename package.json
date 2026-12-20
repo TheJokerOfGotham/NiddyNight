@@ -59,6 +59,7 @@
     "test:net-cow": "tsx --conditions=source tests/net-cow.ts",
     "test:net-horse": "tsx --conditions=source tests/net-horse.ts",
     "test:net-round": "tsx --conditions=source tests/net-round.ts",
+    "test:net-lag": "tsx --conditions=source tests/net-lag.ts",
     "test:net-chaos": "tsx --conditions=source tests/net-chaos.ts",
     "test:net-security": "tsx --conditions=source tests/net-security.ts",
     "test:net-lobby": "tsx --conditions=source tests/net-lobby.ts",

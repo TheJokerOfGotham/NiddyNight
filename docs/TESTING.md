@@ -8,7 +8,7 @@ non-zero on failure. What each suite asserts, in detail: [README › Automated](
 | Layer | Files | Needs | Speed |
 |---|---|---|---|
 | Unit | `tests/*-unit.ts`, `tests/map-validation.ts`, `tests/physics-sanity.ts` | nothing; `npm test` runs all | run freely |
-| Network, self-hosted | `net-match`, `net-round`, `net-chaos`, `net-security`, `net-lobby` | nothing; each starts its own server on its own port | slower |
+| Network, self-hosted | `net-match`, `net-round`, `net-chaos`, `net-security`, `net-lobby`, `net-lag` | nothing; each starts its own server on its own port | slower |
 | Network, external server | `net-integration` (`test:net`), `net-props`, `net-tractor`, `net-truck`, `net-dog`, `net-horse`, `net-cow`, `net-prop-variety`, `explore-bots` | a running server (`SERVER_URL`); tractor, truck, dog, horse, cow and prop-variety need `TEST_HOOKS=1` | slower |
 | Browser | `tests/browser-*.ts` | server with `TEST_HOOKS=1`, client dev server, Playwright Chromium | slowest |
 | Performance and screenshots | `perf-*.ts`, `area-screenshots.ts` | client, usually a server | manual tools |

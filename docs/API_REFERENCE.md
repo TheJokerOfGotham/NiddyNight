@@ -24,6 +24,7 @@ There are no accounts or authentication. Knowing the code is what grants entry.
 | `voice_mic` | `MicState` | always | `isMicState` |
 | `voice_signal` | `VoiceSignalOut` | only between peers allowed right now | `parseVoiceSignal`; sender id stamped by the server |
 | `voice_mode` | boolean (Global Voice) | cooldown per player | boolean check |
+| `probe_reply` | number (the id of a `probe`) | always | must be a probe still unanswered; anything else is ignored |
 | `short_timers`, `time_limit`, `team_map` | boolean (room switches: short timers, round time limit, teammates on the minimap) | lobby, countdown (else notice `setting_locked`); cooldown per player (`setting_cooldown`) | boolean check; event `room_setting` with `setting` and `on` |
 | `test_teleport` | `[x, y, z]` | handler exists only with `TEST_HOOKS=1` | finite numbers |
 
@@ -45,6 +46,7 @@ message size (`server/src/index.ts`, sized for a WebRTC SDP).
 | `voice_signal` | `VoiceSignalIn` | the addressed, permitted peer |
 | `voice_config` | `VoiceConfigMessage` (ICE servers) | each client, on join and reconnect |
 | `dread` | number (proximity level) | that survivor only |
+| `probe` | number (an id to send back) | the hunter, every 0.5 s during a round |
 
 ## Synchronised state
 

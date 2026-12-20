@@ -27,6 +27,8 @@ export const ClientMessage = {
   TimeLimit: "time_limit",
   /** Lobby / countdown only: payload boolean (teammates shown on survivors' minimaps, for the whole room, from the next round). */
   TeamMap: "team_map",
+  /** Answer to ServerMessage.Probe, at once: payload the same number. */
+  ProbeReply: "probe_reply",
   /** Test hook (server must run with TEST_HOOKS=1): payload [x, y, z] feet position. */
   TestTeleport: "test_teleport",
 } as const;
@@ -55,6 +57,8 @@ export const ServerMessage = {
   VoiceConfig: "voice_config",
   /** Hunter proximity level 0..PROXIMITY.levels (number), sent only to that survivor, only when it changes. */
   Dread: "dread",
+  /** To the hunter only: a number to send straight back (ClientMessage.ProbeReply), so the server knows their ping. */
+  Probe: "probe",
 } as const;
 
 export interface RoundEventMessage {

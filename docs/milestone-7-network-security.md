@@ -57,6 +57,7 @@ Copies and decoys follow exactly the same rule, so their arrival and departure l
 |---|---|---|---|
 | `input` | client → server | | input frames: seq, buttons, view yaw/pitch, optional transform target |
 | `ready` | client → server | | lobby ready flag |
+| `probe_reply` | client → server | | the number of a probe still unanswered; a late answer can only claim up to `BALANCE.melee.maxPingTicks` of rewind for a swing |
 | `pick_role` | client → server | | lobby role choice |
 | `lineup` | client → server | | back to the lineup / onto the farm |
 | `voice_mic` | client → server | | own microphone state (becomes public) |
@@ -73,6 +74,7 @@ Copies and decoys follow exactly the same rule, so their arrival and departure l
 | `voice_signal` | server → client | the addressed peer, only if the pair is allowed (`bye` always) | the relayed signal, sender stamped by the server. ICE candidates can contain IP addresses |
 | `voice_config` | server → client | each client, on join and reconnect | STUN / TURN servers, with that player's TURN credentials if configured |
 | `dread` | server → client | that survivor only | coarse hunter-proximity level from straight-line distance |
+| `probe` | server → client | the hunter only, during a round | a number to send back, so the server can measure their ping (`PingMeter`) |
 | `event` | server → client | per kind, see below | |
 
 | Event | Recipients |

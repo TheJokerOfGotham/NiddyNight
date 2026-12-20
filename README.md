@@ -876,7 +876,12 @@ rescue) is used only by test rooms on a `TEST_HOOKS=1` server.
   - **swept:** the body is tested where it is now and where it was over the last 6 server ticks
     (`sweepTicks`, 100 ms), including halfway between ticks. So a fast mover (a rolling tyre) can't
     slip through between ticks, and what the hunter saw (others are drawn about 100 ms late)
-    counts. The window is fixed by the server and never claimed by the client. A hit from an
+    counts. The window is fixed by the server and never claimed by the client;
+  - **ping:** that window is moved back by the hunter's round trip, up to 150 ms (`maxPingTicks`),
+    so a swing is judged by where the hunter saw the survivor. It stays 100 ms long, so a slow connection
+    gives no wider swing. The server measures the ping itself (`PingMeter`: a numbered probe every
+    0.5 s during a round, the best of the last six answers);
+  - a hit from an
     earlier position also needs the survivor to be in sight now (ducking behind cover saves them),
     and a teleport or a change of form is never swept across;
   - one victim per swing: the survivor closest to the aim (then the nearest).
@@ -1351,6 +1356,7 @@ needs real rendering or input.
 | `npm run test:net-cow` | a server with `TEST_HOOKS=1` (`SERVER_URL`) | integration | Milking with real clients: held on the stool, interrupted by moving and by a hit, the extra health, once each, one milker per cow; hay; the tap; who is and isn't sent the cows and the milker |
 | `npm run test:net-round` | nothing (starts its own servers) | integration | Full rounds with real clients and short test timings: a 6-player round from lobby to results (head start, closed-gate escape refused, interrupted and contested objectives, gate opening, down → capture → reconnect in the cage → rescue → protection, four escapes, a permanent second capture, survivors' win, identical results everywhere, full reset to the lobby); disconnects in countdown, head start (hunter), active (while working, downed, captured; the last survivor) and results; a downed survivor crawling (slowly, no sprint or jump) and the get-up time sent to their team only; reconnection while downed and captured; the core flow with 80 ms latency and 5% lost inputs; hunter wins by capturing everyone and by time running out. Milestone 8: five of seven machines, skill checks over the wire (miss, mashing, co-workers; check messages only to their survivor), prisons, the head-jump with real clients, and seeded layouts identical on every client |
 | `npm run test:net-chaos` | nothing (starts its own servers) | integration | Milestone 6 with six real clients: scan (result only to the hunter with just `{count, quadrants}`, personal warnings, cooldown), slam (the hunter's client predicts the lock, knockback and damage seen by all, range), burst (prediction agreement), decoys (synced as type + pose with no owner field, a hit is the same broadcast as any hit, no `hurt` to anyone, refusals to the requester only), doors (sync, blocked movement predicted without corrections, anti-trap), lights, the bell (rigger told, everyone gets the firing), capture, then a hunter waiting at the prison (Milestone 8: no alerts, no meter) and the rescue, thunder (same events for all), reconnects mid-burst and with a decoy out, the owner leaving removes their decoy, **leak checks** over every message each client received, the round ending with effects in flight; then everything again with 80 ms latency and 5% input loss |
+| `npm run test:net-lag` | nothing (starts its own servers, `LAG_PORT` and the two ports after it) | integration | Swings at a sprinting survivor with 0, 80 and 150 ms of ping, aimed by what the hunter has on screen: in reach there is a hit, out of reach isn't; only the hunter is probed, and a client that doesn't answer gets no allowance |
 | `npm run test:explore` | server | integration | 6 networked bots exploring different areas at the same time (props are solid obstacles); floor checkpoints verified against the server |
 | `npm run test:browser` | server + client | end to end | Lobby, keyboard movement, remote rendering and smoothness, sprint, jump seen by others, capacity message, tab close, Leave button |
 | `npm run test:browser-props` | server (TEST_HOOKS=1) + client | end to end | Crosshair white dot / amber ring / slashed red ring, click to transform, the copy appearing beside its original (also on other screens), the original pixel-identical to before once the copy walks away, third-person camera and smooth transitions, capsule and label hidden, exactly one copy with the original's geometry, remote copy motion, **tipping scenarios for a small, medium and large prop** (bounded, smooth frame to frame, upright after landing, the same angle for the player and an observer, screenshots), R removes the copy, browser/server collision fingerprint |
@@ -1613,10 +1619,11 @@ Hunter and combat (Milestone 4):
 - ~~A modified client could read who is disguised~~: fixed in Milestone 7 by per-client
   filtering.
 - **Spectators can only watch.**
-- **Swing hits are only lightly lag-compensated.** The swept test covers 100 ms of each
-  survivor's past (about the interpolation delay), not the hunter's network latency. On a slow
-  connection a fast copy can still be missed by a hair, and a survivor's dodge must beat the swing
-  by more than 100 ms to count. There is no wind-up: a swing is judged the moment it arrives, so
+- **Swing hits allow for at most 150 ms of the hunter's ping** (`BALANCE.melee.maxPingTicks`). Beyond that
+  a fast survivor can still be missed by a hair. The other side of it: a survivor is hit where the
+  hunter saw them, 100 ms plus the hunter's ping ago, so a dodge has to be that much earlier (cover
+  always saves them). A client that answers the probes late can claim up to those 150 ms, no more. The slam and the scan
+  are judged by current positions. There is no wind-up: a swing is judged the moment it arrives, so
   the swing animation others see starts after the hit was decided.
 - **Tipping is visual only.** The collider stays upright, so a tipped copy can dip a corner into a
   wall for a moment.

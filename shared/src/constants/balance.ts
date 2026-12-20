@@ -112,6 +112,12 @@ export const BALANCE = {
      * still counts. Fixed by the server, never claimed by the client. 0 = this tick only.
      */
     sweepTicks: 6,
+    /**
+     * The window above is moved back (not widened) by the hunter's ping, which the server measures,
+     * up to this many ticks (150 ms). Higher is fairer to a hunter on a slow connection and less
+     * so to survivors, who are hit where they were that much longer ago. 0 = ignore ping.
+     */
+    maxPingTicks: 9,
   },
   match: {
     /** One hunter and one survivor are enough to play. */

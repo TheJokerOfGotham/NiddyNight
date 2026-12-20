@@ -104,6 +104,7 @@ export class NetworkClient {
     room.onMessage(ServerMessage.VoiceSignal, (msg: VoiceSignalIn) => events.onVoiceSignal(msg));
     room.onMessage(ServerMessage.VoiceConfig, (msg: VoiceConfigMessage) => events.onVoiceConfig(msg));
     room.onMessage(ServerMessage.Dread, (msg: number) => events.onDread(typeof msg === "number" ? msg : 0));
+    room.onMessage(ServerMessage.Probe, (id: number) => room.send(ClientMessage.ProbeReply, id));
     room.onDrop(() => events.onDrop());
     room.onReconnect(() => events.onReconnect());
     room.onLeave((code: number) => {

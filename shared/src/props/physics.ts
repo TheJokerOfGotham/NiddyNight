@@ -1,9 +1,12 @@
 import RAPIER from "@dimforge/rapier3d-compat";
 import { CRAWL_MOVE, HUMAN_MOVE, HUNTER_MOVE, HUNTER_MOVE_QUICK, PLAYER_CENTER_HEIGHT, PLAYER_SHAPE, TRACTOR_MOVE, TRUCK_MOVE, type MoveParams } from "../constants/movement.js";
 import type { Role } from "../types/player.js";
-import { NO_PROP, POSE, PROP_RULES } from "../constants/props.js";
+import { NO_PROP, POSE, PROP_RULES, ROLLING } from "../constants/props.js";
 import type { PhysicsWorld } from "../physics/world.js";
 import { resetColliderPose } from "../physics/movement.js";
+import { leanOf, lyingEyeOffset, poseReach } from "../physics/pose.js";
+import { TRACTOR } from "../physics/tractor.js";
+import { TRUCK } from "../physics/truck.js";
 import { propType } from "./catalog.js";
 import type { PropInstance, PropPose, PropType } from "./types.js";
 import { quantize, yawToQuat } from "../map/geometry.js";
@@ -88,31 +91,34 @@ export const HUNTER_FORM: FormSpec = { ...HUMAN_FORM, key: "hunter", params: HUN
  */
 export const HUNTER_FORM_QUICK: FormSpec = { ...HUNTER_FORM, params: HUNTER_MOVE_QUICK };
 
+/** A vehicle's body: its box, turned with its heading (the same box it is parked as). */
+const vehicleShape = (hx: number, halfHeight: number, hz: number): FormSpec["shape"] =>
+  ({ kind: "box", radius: quantize(Math.hypot(hx, hz)), halfHeight, hx, hz });
+
 /**
- * A survivor driving the tractor: an upright cylinder about the tractor's middle (as wide
- * as its body; the nose and tail overhang a little), eye at the driver's seat, chase camera.
+ * A survivor driving the tractor: the parked tractor's box, eye at the driver's seat, chase camera.
  * Still a human for every disguise rule (prop stays NO_PROP; `type` is null).
  */
-export const TRACTOR_HALF_HEIGHT = 1.25;
+export const TRACTOR_HALF_HEIGHT = TRACTOR.half.y;
 export const TRACTOR_FORM: FormSpec = {
   key: "tractor",
   prop: NO_PROP,
   type: null,
   params: TRACTOR_MOVE,
-  shape: { kind: "cylinder", radius: 1.2, halfHeight: TRACTOR_HALF_HEIGHT },
+  shape: vehicleShape(TRACTOR.half.x, TRACTOR_HALF_HEIGHT, TRACTOR.half.z),
   centerToEye: -(TRACTOR_HALF_HEIGHT + PLAYER_SHAPE.skin) + 2.3,
   centerToBase: -(TRACTOR_HALF_HEIGHT + PLAYER_SHAPE.skin),
   cameraDistance: 5.5,
 };
 
-/** A survivor driving the broken pickup: like TRACTOR_FORM, as wide as the truck (the long nose and bed overhang). */
-export const TRUCK_HALF_HEIGHT = 1.05;
+/** A survivor driving the broken pickup: like TRACTOR_FORM, one box as long and wide as its body and as high as its cab. */
+export const TRUCK_HALF_HEIGHT = TRUCK.height / 2;
 export const TRUCK_FORM: FormSpec = {
   key: "truck",
   prop: NO_PROP,
   type: null,
   params: TRUCK_MOVE,
-  shape: { kind: "cylinder", radius: 1.25, halfHeight: TRUCK_HALF_HEIGHT },
+  shape: vehicleShape(TRUCK.boxes[0]!.half.x, TRUCK_HALF_HEIGHT, TRUCK.boxes[0]!.half.z),
   centerToEye: -(TRUCK_HALF_HEIGHT + PLAYER_SHAPE.skin) + 2.2,
   centerToBase: -(TRUCK_HALF_HEIGHT + PLAYER_SHAPE.skin),
   cameraDistance: 6.5,
@@ -162,7 +168,7 @@ export function setColliderForm(collider: RAPIER.Collider, spec: FormSpec): void
 }
 
 /** Body pose fields the helpers below read (MoveState has them; a plain position means upright). */
-export interface PoseLike { tiltX?: number; tiltZ?: number; pose?: number }
+export interface PoseLike { tiltX?: number; tiltZ?: number; pose?: number; heading?: number }
 
 /** 0 upright ... 1 lying: how far a falling / lying / rising body is over (by its tilt). */
 function overness(s: PoseLike): number {
@@ -170,6 +176,16 @@ function overness(s: PoseLike): number {
   if (s.pose === POSE.lying) return 1;
   const t = Math.hypot(s.tiltX ?? 0, s.tiltZ ?? 0);
   return Math.min(1, Math.max(0, (t - 0.25) / (Math.PI / 2 - 0.25)));
+}
+
+/**
+ * The pose of a body we only know the lean of (other players' copies, decoys): further over than
+ * it can rock standing up, it is falling, lying or getting up.
+ */
+export function poseFromLean(form: FormSpec, tiltX: number, tiltZ: number): number {
+  const t = Math.hypot(tiltX, tiltZ);
+  if (!form.params.pose || t <= (form.params.tip?.maxTilt ?? 0)) return POSE.upright;
+  return t > ROLLING.lieRampFrom ? POSE.lying : POSE.falling;
 }
 
 /**
@@ -191,7 +207,7 @@ export function eyePoint(form: FormSpec, s: V3 & PoseLike): V3 {
       oz = ((s.tiltX ?? 0) / t) * reach;
     }
   }
-  return { x: s.x + ox, y: s.y + form.centerToEye + (p!.lyingEye - form.centerToEye) * k, z: s.z + oz };
+  return { x: s.x + ox, y: s.y + form.centerToEye + (lyingEyeOffset(p!, s, ROLLING.lyingEyeBelowTop) - form.centerToEye) * k, z: s.z + oz };
 }
 
 /**
@@ -204,7 +220,22 @@ export function bodyBounds(form: FormSpec, s: PoseLike): { radius: number; heigh
   const radius = form.shape.radius;
   const height = form.type ? form.type.collision.height : (form.shape.halfHeight + form.shape.radius) * 2;
   if (!p || overness(s) < 0.5) return { radius, height };
-  return { radius: Math.max(p.radius, p.length / 2), height: 2 * p.radius };
+  const { dx, dz } = leanOf(s);
+  return { radius: Math.max(p.radius, p.length / 2), height: 2 * poseReach(p, s.heading ?? 0, dx, dz) };
+}
+
+/**
+ * bodyBounds as met from the point (x, z): a vehicle is as wide as its box is on that side,
+ * so it can be struck on its nose and its flank alike.
+ */
+export function boundsFrom(form: FormSpec, s: V3 & PoseLike, x: number, z: number): { radius: number; height: number } {
+  const b = bodyBounds(form, s), sh = form.shape;
+  if (!form.params.vehicle || sh.kind !== "box") return b;
+  const dx = x - s.x, dz = z - s.z, d = Math.hypot(dx, dz);
+  if (d < 1e-6) return b;
+  const sin = Math.sin(s.heading ?? 0), cos = Math.cos(s.heading ?? 0);
+  const side = Math.abs(dx * cos - dz * sin) / d, along = Math.abs(dx * sin + dz * cos) / d;
+  return { radius: Math.min(side > 1e-6 ? sh.hx / side : Infinity, along > 1e-6 ? sh.hz / along : Infinity), height: 2 * sh.halfHeight };
 }
 
 /**

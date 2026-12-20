@@ -54,6 +54,14 @@ function groundCells(spec: AnimalSpec, nx: number, nz: number): Uint8Array {
   return free;
 }
 
+/** A step to (x, z) brings the animal within `keep` of someone and closer to them than it is. */
+export function nearsAnyone(from: { x: number; z: number }, x: number, z: number, people: ReadonlyArray<{ x: number; z: number }>, keep: number): boolean {
+  return people.some((p) => {
+    const d = Math.hypot(x - p.x, z - p.z);
+    return d < keep && d < Math.hypot(from.x - p.x, from.z - p.z);
+  });
+}
+
 /**
  * An animal walking the farm's ground (the dog, the horses): a position and heading moved over a
  * grid, with a path round whatever is in the way. Movable things are stamped onto the grid by

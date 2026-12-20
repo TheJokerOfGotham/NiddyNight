@@ -148,21 +148,18 @@ export interface TipProfile {
  * A prop body's toppling and rolling (derived from its collision cylinder in
  * catalog.ts). The body's position stays its "anchor": the upright collider's
  * centre, so the base (anchor + centerToBase) is on the ground in every pose.
- * Lying, the collider is the prop's cylinder on its side, centred `lyingOffY`
- * above the anchor.
+ * Falling and lying, the collider leans with it: physics/pose.ts says where.
  */
 export interface PoseProfile {
-  /** Collision cylinder (radius, height) of the prop itself. */
+  /** Collision cylinder (radius, height) of the prop itself. A roller that isn't quite round (a keg and its tap): the radius it rolls on. */
   radius: number;
   /** Upright, the body collides as this box (half extents, turned with its heading) instead of the cylinder; null: round. */
   box: { hx: number; hz: number } | null;
+  /** Falling and lying: the same box, or null for a cylinder (round props, and everything that rolls). */
+  lieBox: { hx: number; hz: number } | null;
   length: number;
   /** Half-height of the upright (controlled, camera-headroom) collider. */
   uprightHalf: number;
-  /** Anchor -> centre of the lying collider (y). */
-  lyingOffY: number;
-  /** Anchor -> camera pivot while lying. */
-  lyingEye: number;
   /** Tyres, drums, barrels and other round bodies roll on their side; the rest just lie and slide. */
   rollable: boolean;
   /** Angular acceleration falling over its base edge (rad/s²). */
@@ -236,6 +233,24 @@ function vehicleMove(v: VehicleParams): MoveParams {
     vehicle: { maxSpeed, accel, reverseSpeed, brake, coast, wheelbase, maxSteer, minSteer, steerRate, steerReturn, stepHeight, wallTurn, headOnDeg },
   };
 }
+
+/** Sliding off things nobody can stay on (map shapes marked `slippery`: tree canopies, the corn). */
+export const SLIDE = {
+  /** Speed away from the shape's middle (m/s): at once, its growth (m/s²) and its top. */
+  minSpeed: 1.6,
+  accel: 9,
+  maxSpeed: 4.5,
+  /** Downward speed per unit of that: steeper than any slippery slope, so the body stays on it. */
+  fall: 1.8,
+  /** Upward speed that frees a body jammed between the slope and a wall. */
+  hop: 1.2,
+  /** Upward part of a contact's normal that counts as resting on the shape (less: it is only touched from the side). */
+  minUp: 0.2,
+  /** Anything solid this close underneath holds the body up instead (m). */
+  holdWithin: 0.1,
+  /** A body this near a slippery shape (m, beside or above) may be resting on it. */
+  reach: 1.5,
+} as const;
 
 /** The tractor (see BALANCE.tractor) and the broken pickup (see BALANCE.truck). */
 export const TRACTOR_MOVE: MoveParams = vehicleMove(BALANCE.tractor);

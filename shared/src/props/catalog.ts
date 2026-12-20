@@ -145,16 +145,14 @@ function tipProfile(size: PropSize, r: number, h: number, o: PropSpec["tip"] = {
  */
 function poseProfile(size: PropSize, r: number, h: number, box: PropCollision["box"], walkSpeed: number, rollable: boolean, o: PropSpec["roll"] = {}): PoseProfile {
   const uprightHalf = (h + PROP_RULES.eyeAboveTop + PROP_RULES.headroomAboveEye) / 2;
-  const lyingOffY = r - uprightHalf;
   const R = Math.hypot(r, h / 2);
   const iEdge = (3 * r * r + h * h) / 12 + R * R;
   return {
-    radius: r,
+    radius: rollable && box ? Math.min(box.hx, box.hz) : r,
     box,
+    lieBox: rollable ? null : box,
     length: h,
     uprightHalf,
-    lyingOffY,
-    lyingEye: lyingOffY + r - ROLLING.lyingEyeBelowTop,
     rollable,
     // Gravity's torque about the base edge over its moment of inertia (g·R/I), scaled.
     fallAccel: ((TIPPING.gravity * R) / iEdge) * ROLLING.fallAccelScale,

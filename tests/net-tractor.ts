@@ -123,6 +123,7 @@ check("her prediction matches with analog controls too", A.maxCorrection < 0.05,
 
 // --- Get off: can't get back on.
 await pressE(A);
+for (let i = 0; i < 60 && A.form.key !== "human"; i++) await A.tick(0, yaw); // idle frames: the bot reconciles only then
 check("E again: she gets off, in normal form", await waitFor(() => A.server.driving === false && !st().tractorDriver && A.form.key === "human", 2000));
 check("the feed says she got off", A.events.some((e) => e.kind === "tractor_off" && e.who === A.id && e.reason === "left"));
 const left = pose();

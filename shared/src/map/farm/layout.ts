@@ -69,6 +69,8 @@ export const CORNFIELD = {
   origin: { x: -46, z: -80 },
   cell: 2,
   cornHeight: 2.4,
+  /** Metres the corn's top rises per metre in from its edge. */
+  cornSlope: 0.5,
 } as const;
 
 export const SILO_AREA = rect(16, 42, -46, -22);

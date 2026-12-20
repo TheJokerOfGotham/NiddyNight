@@ -67,7 +67,7 @@ const placements: Entry[] = [
   ["barrel", 13.4, 0, 5.2], // along the barn's south side
   ["tire", 4.6, 0, -11.6, 0, { alt: [[4.4, -14.6]] }], // against the barn
   ["tire", -9.5, 0, -9.0],
-  ["wheelbarrow", -5.4, 0, 13.9, 0.4],
+  ["wheelbarrow", -6.3, 0, 14.0, 0.4], // clear of the truck's way out
   ["watering_can", -26.2, 0, 17.6, 1.2], // garden beds
   ["wooden_box", -14.0, 0, 20.0, 0.3], // by the outhouse
   ["sack", -4.4, 0, -16.2, 0.5], // by the well

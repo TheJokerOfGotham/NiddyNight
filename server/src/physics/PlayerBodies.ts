@@ -9,7 +9,10 @@ import {
   setColliderForm,
   stepMovement,
   addPush,
+  applyBlock,
   applyPush,
+  blockPush,
+  blockedByAnimals,
   capPush,
   pushBodyAt,
   FARM_MAP,
@@ -115,36 +118,50 @@ export class PlayerBodies {
    * Soft separation (BALANCE.bodyPush) of the given bodies, after they have all
    * moved this tick: every overlapping pair is pushed apart. Returns the ids that
    * moved. The order of `ids` only breaks exact ties, so it is deterministic.
-   * `fixed`: bodies that push those for whom `pushedBy` says so, but never move themselves (the horses).
    */
-  separate(ids: readonly string[], fixed: readonly PushBody[] = [], pushedBy: (id: string) => boolean = () => true): string[] {
+  separate(ids: readonly string[]): string[] {
     const list: Body[] = [];
     const keep: string[] = [];
     for (const id of ids) {
       const b = this.bodies.get(id);
       if (b) { list.push(b); keep.push(id); }
     }
-    if (list.length + fixed.length < 2) return [];
+    if (list.length < 2) return [];
     while (this.scratch.length < list.length) this.scratch.push({ x: 0, z: 0, bottom: 0, top: 0, radius: 0 });
     for (let i = 0; i < list.length; i++) {
       const s = list[i]!.state;
-      pushBodyAt(list[i]!.form, s.x, s.y, s.z, this.scratch[i]!);
+      pushBodyAt(list[i]!.form, s.x, s.y, s.z, this.scratch[i]!, s);
     }
     const moved: string[] = [];
     const acc = { x: 0, z: 0 };
     for (let i = 0; i < list.length; i++) {
       acc.x = acc.z = 0;
       for (let j = 0; j < list.length; j++) if (j !== i) addPush(this.scratch[i]!, this.scratch[j]!, acc, i < j ? 1 : -1);
-      if (fixed.length > 0 && pushedBy(keep[i]!)) for (const f of fixed) addPush(this.scratch[i]!, f, acc);
       if (acc.x === 0 && acc.z === 0) continue;
       capPush(acc);
       const b = list[i]!;
-      applyPush(this.phys, b.collider, b.state, acc.x, acc.z);
+      applyPush(this.phys, b.collider, b.state, acc.x, acc.z, b.form.params);
       moved.push(keep[i]!);
     }
     return moved;
   }
   private readonly scratch: PushBody[] = [];
+
+  /** After `separate`: the animals are solid (blockedByAnimals says to whom). Returns the ids that were put back outside one. */
+  blockByAnimals(ids: readonly string[], animals: readonly PushBody[]): string[] {
+    const moved: string[] = [];
+    for (const id of ids) {
+      const b = this.bodies.get(id);
+      if (!b || !blockedByAnimals(b.form, b.state)) continue;
+      const s = b.state;
+      if (!blockPush(pushBodyAt(b.form, s.x, s.y, s.z, this.blockBody, s), animals, animals.length, this.blockAcc)) continue;
+      applyBlock(this.phys, b.collider, s, this.blockAcc.x, this.blockAcc.z, b.form.params);
+      moved.push(id);
+    }
+    return moved;
+  }
+  private readonly blockBody: PushBody = { x: 0, z: 0, bottom: 0, top: 0, radius: 0 };
+  private readonly blockAcc = { x: 0, z: 0 };
 
   /** Puts a body at one of the map's spawn points for a role (feet position given). */
   placeAt(id: string, feet: readonly [number, number, number], heading: number): void {

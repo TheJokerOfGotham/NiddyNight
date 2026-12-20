@@ -10,6 +10,8 @@ import {
   cowInReach,
   cowStool,
   cowTrough,
+  dogBody,
+  horseBody,
   horsePoint,
   type PushBody,
   doorLeafBox,
@@ -1494,11 +1496,13 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     this.writeMove(p, m);
   }
 
-  /** What people bump into: two circles along each horse. */
-  private horseBodies(): PushBody[] {
-    const { radius, reach, height } = HORSES.body;
-    return this.horses.flatMap((h) => [reach, -reach].map((f) => ({ ...horsePoint(h, f), bottom: h.y, top: h.y + height, radius })));
+  /** The animals as people and vehicles bump into them. */
+  private animalBodies(): PushBody[] {
+    this.horses.forEach((h, i) => horseBody(h, this.animals[i]!));
+    dogBody(this.dog, this.animals[this.horses.length]!);
+    return this.animals;
   }
+  private readonly animals: PushBody[] = [...HORSES.home, DOG].map(() => ({ x: 0, z: 0, bottom: 0, top: 0, radius: 0 }));
 
   private flushHorses(): void {
     this.horses.forEach((h, i) => {
@@ -1617,23 +1621,21 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
    * carried, caged or out of play, tractor drivers, players in the lineup or
    * frozen (disconnected) ones. Pushes happen only at touching range, where both
    * sides already receive each other's bodies, so nothing hidden is revealed.
+   * Then the dog and the horses, which are solid: to all of these and to whoever is
+   * driving, but to a disguised player only while that one moves (blockedByAnimals).
    */
   private separateBodies(): void {
-    const ids = this.pushIds;
+    const ids = this.pushIds, drivers: string[] = [];
     ids.length = 0;
     for (const [id, p] of this.players) {
-      if (!p.connected || !p.alive || p.lineup || p.driving || p.riding) continue;
+      if (!p.connected || !p.alive || p.lineup || p.riding) continue;
+      if (p.driving) { drivers.push(id); continue; }
       if (p.status === "downed" || p.status === "carried" || p.status === "captured" || p.status === "escaped" || p.status === "eliminated") continue;
       ids.push(id);
     }
     for (const id of this.abilities.decoys.keys()) ids.push(id);
-    // The horses are solid to people, and to a disguised player only while that one moves: a copy shoved
-    // aside by a horse, where an original would stand, would give them away.
-    const pushed = (id: string) => {
-      const b = this.bodies.get(id);
-      return !!b && (!b.form.type || Math.hypot(b.state.vx, b.state.vz) >= BALANCE.horse.pushPropSpeed);
-    };
-    for (const id of this.bodies.separate(ids, this.horseBodies(), pushed)) {
+    const moved = this.bodies.separate(ids);
+    for (const id of new Set([...moved, ...this.bodies.blockByAnimals([...ids, ...drivers], this.animalBodies())])) {
       const p = this.players.get(id);
       const body = this.bodies.get(id);
       if (p && body) this.writeMove(p, body.state);

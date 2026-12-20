@@ -50,7 +50,8 @@ flowchart LR
 `NiddyRoom.simulate()`, 60 Hz. Order matters; read it before inserting work.
 
 1. Per player: consume queued input frames → `stepMovement`, copy the result to the `PlayerRecord`.
-   Then `separateBodies`: bodies that overlap are pushed apart (`BALANCE.bodyPush`, `shared/src/physics/separation.ts`).
+   Then `separateBodies`: bodies that overlap are pushed apart (`BALANCE.bodyPush`, `shared/src/physics/separation.ts`),
+   and anyone (a driver too) inside the dog or a horse is put back outside (`blockByAnimals`).
 2. Flush prop changes; step decoys; expire abilities.
 3. Hold carried survivors on the hunter; detect head-jumps (needs every body to have moved).
 4. `RoundSystem.update`: channels, skill checks, capture, escape. Health regeneration.

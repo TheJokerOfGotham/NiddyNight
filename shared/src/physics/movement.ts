@@ -1,10 +1,11 @@
 import type RAPIER from "@dimforge/rapier3d-compat";
-import { HUMAN_MOVE, MOVEMENT, PLAYER_SHAPE, STAMINA, type MoveParams, type PoseProfile, type TipProfile, type VehicleParams } from "../constants/movement.js";
+import { HUMAN_MOVE, MOVEMENT, PLAYER_SHAPE, SLIDE, STAMINA, type MoveParams, type PoseProfile, type TipProfile, type VehicleParams } from "../constants/movement.js";
 import { POSE, ROLLING, TIPPING } from "../constants/props.js";
 import { yawToQuat } from "../map/geometry.js";
 import { normalizeAngle } from "../protocols/messages.js";
 import { Button, DRIVE_STEPS, type MoveInput, type MoveState } from "../types/player.js";
-import type { PhysicsWorld } from "./world.js";
+import { leanOf, poseOffset, poseReach, poseRotation } from "./pose.js";
+import type { PhysicsWorld, SlipperyShape } from "./world.js";
 
 /**
  * Advances one player by one fixed timestep. This is the ONLY movement code in
@@ -171,7 +172,7 @@ export function stepMovement(
     state.vz = moved.z / dt;
   }
 
-  const groundedNow = ctrl.computedGrounded() && state.vy <= 0;
+  const groundedNow = !slideOff(phys, collider, state, dt) && ctrl.computedGrounded() && state.vy <= 0;
   if (groundedNow) {
     state.vy = 0;
   } else if (state.vy > 0 && moved.y < desired.y - 1e-4) {
@@ -330,23 +331,22 @@ function beginFall(state: MoveState): void {
 //
 // The body's position stays the upright collider's centre ("anchor") in every
 // pose, so its base (anchor + form.centerToBase) is on the ground whatever it
-// does. Lying, the controlled collider is the prop's own cylinder on its side:
-// axis along the lean direction d, centred lyingOffY above the anchor. It rolls
-// (if rollable) square to d; its spin is kept in `heading` (the copy is drawn
-// yaw-then-tilt, so yaw about its own axis is exactly the roll).
+// does. Falling, lying and getting up, the controlled collider is the prop's own
+// body, leaning exactly as it is drawn (pose.ts). Lying, its axis is along the
+// lean direction d; it rolls (if rollable) square to d, with its spin kept in
+// `heading` (the copy is drawn yaw-then-tilt, so yaw about its own axis is
+// exactly the roll).
 // ---------------------------------------------------------------------------
 
-const SQRT_HALF = Math.SQRT1_2;
 const IDENTITY_ROT = { x: 0, y: 0, z: 0, w: 1 };
-const scratchRot = { x: 0, y: 0, z: 0, w: 1 };
 const scratchPos = { x: 0, y: 0, z: 0 };
 const scratchMove = { x: 0, y: 0, z: 0 };
 const down = { x: 0, y: -1, z: 0 };
 
-interface PoseShapes { upright: RAPIER.Shape; lying: RAPIER.Shape; lyingProbe: RAPIER.Shape; uprightProbe: RAPIER.Shape }
+interface PoseShapes { upright: RAPIER.Shape; leaning: RAPIER.Shape; leaningProbe: RAPIER.Shape; uprightProbe: RAPIER.Shape }
 const shapesByProfile = new WeakMap<PoseProfile, PoseShapes>();
-/** Which profile's lying shape a collider currently has (absent: its upright form shape). */
-const lyingColliders = new WeakMap<RAPIER.Collider, PoseProfile>();
+/** Which profile's leaning shape (falling, lying, getting up) a collider currently has (absent: its upright form shape). */
+const leaningColliders = new WeakMap<RAPIER.Collider, PoseProfile>();
 let probeRay: RAPIER.Ray | null = null;
 let blocked = false;
 const onBlocked = (): boolean => { blocked = true; return false; };
@@ -357,9 +357,9 @@ function shapes(phys: PhysicsWorld, p: PoseProfile): PoseShapes {
     const R = phys.rapier;
     s = {
       upright: p.box ? new R.Cuboid(p.box.hx, p.uprightHalf, p.box.hz) : new R.Cylinder(p.uprightHalf, p.radius),
-      lying: new R.Cylinder(p.length / 2, p.radius),
+      leaning: p.lieBox ? new R.Cuboid(p.lieBox.hx, p.length / 2, p.lieBox.hz) : new R.Cylinder(p.length / 2, p.radius),
       // Fit tests use slightly smaller shapes, so resting contact doesn't count as blocked.
-      lyingProbe: new R.Cylinder(p.length / 2 - 0.01, p.radius - 0.01),
+      leaningProbe: p.lieBox ? new R.Cuboid(p.lieBox.hx - 0.01, p.length / 2 - 0.01, p.lieBox.hz - 0.01) : new R.Cylinder(p.length / 2 - 0.01, p.radius - 0.01),
       uprightProbe: p.box ? new R.Cuboid(p.box.hx - 0.01, p.uprightHalf - 0.01, p.box.hz - 0.01) : new R.Cylinder(p.uprightHalf - 0.01, p.radius - 0.01),
     };
     shapesByProfile.set(p, s);
@@ -369,37 +369,56 @@ function shapes(phys: PhysicsWorld, p: PoseProfile): PoseShapes {
 
 /** Called when a collider is (re)given its form's shape: it is upright again. */
 export function resetColliderPose(collider: RAPIER.Collider): void {
-  if (!lyingColliders.has(collider)) return;
-  lyingColliders.delete(collider);
+  if (!leaningColliders.has(collider)) return;
+  leaningColliders.delete(collider);
   collider.setRotation(IDENTITY_ROT);
 }
 
 function setUpright(collider: RAPIER.Collider, p: PoseProfile): void {
-  if (!lyingColliders.has(collider)) return;
+  if (!leaningColliders.has(collider)) return;
   const s = shapesByProfile.get(p);
   if (s) collider.setShape(s.upright);
-  lyingColliders.delete(collider);
+  leaningColliders.delete(collider);
   collider.setRotation(IDENTITY_ROT);
 }
 
-/** Rotation taking the cylinder's axis (local +Y) to the horizontal unit direction (dx, dz). */
-function lyingRotation(dx: number, dz: number): typeof scratchRot {
-  scratchRot.x = dz * SQRT_HALF;
-  scratchRot.y = 0;
-  scratchRot.z = -dx * SQRT_HALF;
-  scratchRot.w = SQRT_HALF;
-  return scratchRot;
-}
-
-function setLying(phys: PhysicsWorld, collider: RAPIER.Collider, p: PoseProfile, dx: number, dz: number): void {
-  if (lyingColliders.get(collider) !== p) {
-    collider.setShape(shapes(phys, p).lying);
-    lyingColliders.set(collider, p);
+/** Gives a body that isn't upright its collider, leaning by `tilt` toward (dx, dz), at its state's position. */
+function setLeaning(phys: PhysicsWorld, collider: RAPIER.Collider, state: MoveState, p: PoseProfile, dx: number, dz: number, tilt: number): void {
+  if (leaningColliders.get(collider) !== p) {
+    collider.setShape(shapes(phys, p).leaning);
+    leaningColliders.set(collider, p);
   }
-  collider.setRotation(lyingRotation(dx, dz));
+  collider.setRotation(poseRotation(p, state.heading, dx, dz, tilt));
+  const o = poseOffset(p, state.pose, state.heading, dx, dz, tilt);
+  collider.setTranslation({ x: state.x + o.x, y: state.y + o.y, z: state.z + o.z });
 }
 
-function fits(phys: PhysicsWorld, shape: RAPIER.Shape, x: number, y: number, z: number, rot: typeof scratchRot, ignore?: RAPIER.Collider): boolean {
+/**
+ * Shapes, turns and places a body's collider as its state says (its pose included), for moving it
+ * outside its own step (the body push).
+ */
+export function placeCollider(phys: PhysicsWorld, collider: RAPIER.Collider, state: MoveState, params: MoveParams): void {
+  const p = params.pose;
+  if (p && state.pose !== POSE.upright) {
+    const { dx, dz, tilt } = leanOf(state);
+    setLeaning(phys, collider, state, p, dx, dz, state.pose === POSE.lying ? LYING : tilt);
+    return;
+  }
+  if (p) {
+    setUpright(collider, p);
+    if (p.box) collider.setRotation(yawToQuat(state.heading));
+  } else if (params.vehicle) collider.setRotation(yawToQuat(state.heading));
+  collider.setTranslation({ x: state.x, y: state.y, z: state.z });
+}
+const LYING = Math.PI / 2;
+
+/** There is room for a body leaning like this with its anchor at (x, state.y, z). */
+function fitsLeaning(phys: PhysicsWorld, state: MoveState, p: PoseProfile, pose: number, x: number, z: number, dx: number, dz: number, tilt: number, ignore?: RAPIER.Collider): boolean {
+  const o = poseOffset(p, pose, state.heading, dx, dz, tilt);
+  return fits(phys, shapes(phys, p).leaningProbe, x + o.x, state.y + o.y + 0.01, z + o.z, poseRotation(p, state.heading, dx, dz, tilt), ignore);
+}
+
+function fits(phys: PhysicsWorld, shape: RAPIER.Shape, x: number, y: number, z: number, rot: RAPIER.Rotation, ignore?: RAPIER.Collider): boolean {
   blocked = false;
   scratchPos.x = x; scratchPos.y = y; scratchPos.z = z;
   phys.world.intersectionsWithShape(scratchPos, rot, shape, onBlocked, phys.rapier.QueryFilterFlags.EXCLUDE_SENSORS, undefined, ignore);
@@ -413,6 +432,8 @@ function fits(phys: PhysicsWorld, shape: RAPIER.Shape, x: number, y: number, z: 
  * while rolling. Nothing held: it coasts to a stop. Low things are rolled over; a wall met
  * at an angle turns the nose along it, one met square stops it (steering away swings it
  * round). No jumping, sprinting or skills.
+ *
+ * The collider is the vehicle's box, turned with its heading (`turnVehicle`).
  */
 function stepVehicle(phys: PhysicsWorld, collider: RAPIER.Collider, state: MoveState, input: MoveInput, dt: number, params: MoveParams, v: VehicleParams): void {
   let b = input.buttons;
@@ -462,7 +483,9 @@ function stepVehicle(phys: PhysicsWorld, collider: RAPIER.Collider, state: MoveS
   if (Math.abs(state.steer) > lock) state.steer = Math.fround(Math.sign(state.steer) * lock);
   // Bicycle model: it turns only while rolling, along an arc of radius wheelbase / tan(steer)
   // (reversing swings the nose the other way, like a real one).
+  const heading0 = state.heading;
   if (state.grounded) state.heading = normalizeAngle(state.heading + (speed / v.wheelbase) * Math.tan(state.steer) * dt);
+  turnVehicle(phys, collider, state, v, heading0);
 
   hx = -Math.sin(state.heading);
   hz = -Math.cos(state.heading);
@@ -484,13 +507,23 @@ function stepVehicle(phys: PhysicsWorld, collider: RAPIER.Collider, state: MoveS
   ctrl.computeColliderMovement(collider, desired, phys.rapier.QueryFilterFlags.EXCLUDE_SENSORS);
   ctrl.enableAutostep(PLAYER_SHAPE.maxStepHeight, PLAYER_SHAPE.minStepWidth, false);
   const moved = ctrl.computedMovement();
+  const blockedAhead = touchedWall(ctrl);
+  if (blockedAhead && grounded0 && Math.hypot(moved.x, moved.z) < 0.5 * Math.hypot(desired.x, desired.z) && rollOver(phys, collider, state, desired.x, desired.z, v)) {
+    finishVehicle(collider, state);
+    return;
+  }
   state.x += moved.x;
   state.y += moved.y;
   state.z += moved.z;
   const groundedNow = ctrl.computedGrounded() && state.vy <= 0;
-  if (touchedWall(ctrl)) {
-    if (groundedNow && grounded0) scrapeWall(ctrl, state, speed, steerIn, Math.hypot(moved.x, moved.z) / dt, dt, v);
-    else {
+  if (blockedAhead) {
+    if (groundedNow && grounded0) {
+      const before = state.heading;
+      const kept = scrapeWall(ctrl, state, speed, steerIn, Math.hypot(moved.x, moved.z) / dt, dt, v);
+      turnVehicle(phys, collider, state, v, before);
+      state.vx = -Math.sin(state.heading) * kept;
+      state.vz = -Math.cos(state.heading) * kept;
+    } else {
       state.vx = moved.x / dt;
       state.vz = moved.z / dt;
     }
@@ -498,6 +531,11 @@ function stepVehicle(phys: PhysicsWorld, collider: RAPIER.Collider, state: MoveS
   if (groundedNow) state.vy = 0;
   else if (state.vy > 0 && moved.y < desired.y - 1e-4) state.vy = 0;
   state.grounded = groundedNow;
+  finishVehicle(collider, state);
+}
+
+/** A vehicle never leans or lies; its collider goes where it is now. */
+function finishVehicle(collider: RAPIER.Collider, state: MoveState): void {
   state.tiltX = state.tiltZ = state.tiltVX = state.tiltVZ = 0;
   state.pose = state.poseTicks = 0;
   quantizeState(state);
@@ -505,12 +543,69 @@ function stepVehicle(phys: PhysicsWorld, collider: RAPIER.Collider, state: MoveS
 }
 
 /**
+ * The controller's own step-up often refuses so wide a box. What blocked a vehicle is no higher
+ * than its step height, with room on top: it drives up onto it, at the speed it has. False: a wall.
+ */
+function rollOver(phys: PhysicsWorld, collider: RAPIER.Collider, state: MoveState, mx: number, mz: number, v: VehicleParams): boolean {
+  const half = collider.halfExtents();
+  if (!half) return false;
+  let box = vehicleBoxes.get(v);
+  if (!box) vehicleBoxes.set(v, (box = new phys.rapier.Cuboid(half.x - 0.01, half.y - 0.01, half.z - 0.01)));
+  const x = state.x + mx, z = state.z + mz, top = state.y + v.stepHeight, rot = yawToQuat(state.heading);
+  if (!fits(phys, box, x, top, z, rot)) return false;
+  scratchPos.x = x; scratchPos.y = top; scratchPos.z = z;
+  const hit = phys.world.castShape(scratchPos, rot, down, box, 0, v.stepHeight, true, phys.rapier.QueryFilterFlags.EXCLUDE_SENSORS);
+  if (!hit) return false;
+  state.x = x;
+  state.y = top - hit.time_of_impact - 0.01 + PLAYER_SHAPE.skin;
+  state.z = z;
+  state.vy = 0;
+  state.grounded = true;
+  return true;
+}
+const vehicleBoxes = new WeakMap<VehicleParams, RAPIER.Shape>();
+
+/**
+ * Turns a vehicle's box from `heading0` to its new heading. A corner that would swing into
+ * something moves the vehicle over a little first; with no room for that it doesn't turn.
+ */
+function turnVehicle(phys: PhysicsWorld, collider: RAPIER.Collider, state: MoveState, v: VehicleParams, heading0: number): void {
+  if (state.heading !== heading0 && !makeRoom(phys, collider, state, v)) state.heading = heading0;
+  collider.setRotation(yawToQuat(state.heading));
+}
+
+/** Room for a vehicle's box at its heading, here or (moving it there) a few centimetres away. */
+function makeRoom(phys: PhysicsWorld, collider: RAPIER.Collider, state: MoveState, v: VehicleParams): boolean {
+  const half = collider.halfExtents();
+  if (!half) return true;
+  let probe = vehicleProbes.get(v);
+  // What it can roll over doesn't keep it from turning: from its step height up, a little slimmer.
+  const up = v.stepHeight / 2;
+  if (!probe) vehicleProbes.set(v, (probe = new phys.rapier.Cuboid(half.x - 0.01, half.y - up - 0.01, half.z - 0.01)));
+  const rot = yawToQuat(state.heading), sin = Math.sin(state.heading), cos = Math.cos(state.heading);
+  if (fits(phys, probe, state.x, state.y + up, state.z, rot)) return true;
+  for (const d of TURN_SHIFTS) for (const [r, f] of TURN_SIDES) {
+    const x = state.x + (cos * r - sin * f) * d, z = state.z + (-sin * r - cos * f) * d;
+    if (!fits(phys, probe, x, state.y + up, z, rot)) continue;
+    state.x = x;
+    state.z = z;
+    return true;
+  }
+  return false;
+}
+const vehicleProbes = new WeakMap<VehicleParams, RAPIER.Shape>();
+/** How far a turning vehicle may be moved over in a tick (m), and which way: (right, forward). */
+const TURN_SHIFTS = [0.02, 0.05, 0.09] as const;
+const TURN_SIDES = [[1, 0], [-1, 0], [0, -1], [0, 1], [0.7, -0.7], [-0.7, -0.7], [0.7, 0.7], [-0.7, 0.7]] as const;
+
+/**
  * A vehicle rolling at `speed` touched a wall and really moved at `slid` m/s along it. The nose
  * (the tail, in reverse) swings toward the way along the wall while its speed along the wall
  * carries on. Keeping only the part of that along the heading, tick after tick, would bleed it
- * dry and leave it stuck to the wall, too slow to steer off.
+ * dry and leave it stuck to the wall, too slow to steer off. Turns `state.heading` and returns
+ * the speed it keeps along it.
  */
-function scrapeWall(ctrl: RAPIER.KinematicCharacterController, state: MoveState, speed: number, steerIn: number, slid: number, dt: number, v: VehicleParams): void {
+function scrapeWall(ctrl: RAPIER.KinematicCharacterController, state: MoveState, speed: number, steerIn: number, slid: number, dt: number, v: VehicleParams): number {
   const dir = speed < 0 ? -1 : 1;
   const tx = -Math.sin(state.heading) * dir, tz = -Math.cos(state.heading) * dir; // direction of travel
   // The wall it runs into most squarely.
@@ -544,8 +639,7 @@ function scrapeWall(ctrl: RAPIER.KinematicCharacterController, state: MoveState,
     // The speed along the new heading that has this much along the wall (never a gain).
     kept = Math.min(Math.abs(speed), real / Math.max(Math.cos(left), 0.34));
   }
-  state.vx = -Math.sin(state.heading) * kept * dir;
-  state.vz = -Math.cos(state.heading) * kept * dir;
+  return kept * dir;
 }
 
 /** Collide-and-slide of the controlled collider (already shaped and placed) by v·dt; returns the movement. */
@@ -562,6 +656,88 @@ function slide(phys: PhysicsWorld, collider: RAPIER.Collider, state: MoveState, 
     ctrl.computeColliderMovement(collider, scratchMove, phys.rapier.QueryFilterFlags.EXCLUDE_SENSORS);
   }
   return ctrl.computedMovement();
+}
+
+/**
+ * Nobody stays on top of a `slippery` shape (tree canopies, the corn). A body whose last move left
+ * it on one, with nothing else under it, gets a velocity outward and down from the shape's middle
+ * (along a wall, if one is in the way), can't hold or climb back, and doesn't count as standing:
+ * no jump from there. True if it is sliding. Call it right after the move; `collider` is still
+ * shaped for it but not moved.
+ */
+function slideOff(phys: PhysicsWorld, collider: RAPIER.Collider, state: MoveState, dt: number): boolean {
+  if (phys.slippery.size === 0 || state.vy > 0) return false;
+  const ctrl = phys.controller, n = ctrl.numComputedCollisions();
+  // Away from the middle of what it rests on (of both, between two of them).
+  let dx = 0, dz = 0, tx = 0, tz = 0, on = false;
+  for (let i = 0; i < n; i++) {
+    const c = ctrl.computedCollision(i);
+    const top = c?.collider && c.normal1.y > SLIDE.minUp ? phys.slippery.get(c.collider.handle) : undefined;
+    if (!top) continue;
+    on = true;
+    const { x, z } = fromRidge(top, state), d = Math.hypot(x, z);
+    if (d < 1e-3) {
+      // On the ridge of a long one: off it to a side.
+      const l = Math.hypot(top.ax, top.az);
+      if (l > 0) { tx = -top.az / l; tz = top.ax / l; }
+      continue;
+    }
+    tx = -z / d; tz = x / d;
+    dx += x / d; dz += z / d;
+  }
+  if (!on) {
+    // Balanced on the point, the controller often says "grounded" without naming what on.
+    if (!ctrl.computedGrounded()) return false;
+    let near: number = SLIDE.reach;
+    for (const s of phys.slippery.values()) {
+      if (Math.abs(state.x - s.x) > s.ax + s.radius + near || Math.abs(state.z - s.z) > s.az + s.radius + near) continue;
+      const { x, z } = fromRidge(s, state), d = Math.hypot(x, z) - s.radius;
+      if (d >= near || state.y < s.bottom || state.y > s.top + SLIDE.reach) continue;
+      near = d;
+      on = true;
+      dx = x; dz = z;
+    }
+    if (!on) return false;
+  }
+  const at = collider.translation(), m = ctrl.computedMovement();
+  // Anything else right under it holds it: the ground beside a pile, a crate, a floor.
+  scratchPos.x = at.x + m.x; scratchPos.y = at.y + m.y; scratchPos.z = at.z + m.z;
+  const held = phys.world.castShape(scratchPos, collider.rotation(), down, collider.shape, 0, SLIDE.holdWithin, false, phys.rapier.QueryFilterFlags.EXCLUDE_SENSORS,
+    undefined, undefined, undefined, (c) => !phys.slippery.has(c.handle));
+  if (held) return false;
+
+  const d = Math.hypot(dx, dz);
+  if (d > 1e-3) { dx /= d; dz /= d; }
+  else if (tx !== 0 || tz !== 0) { dx = tx; dz = tz; } // squarely between two: out to the side
+  else { dx = 1; dz = 0; } // exactly on the point
+  // Walls in the way: along them. Shut in on two sides (a corner), it is let go: it may jump out.
+  let walls = 0;
+  for (; ; walls++) {
+    scratchMove.x = dx; scratchMove.y = 0; scratchMove.z = dz;
+    const wall = phys.world.castShape(scratchPos, collider.rotation(), scratchMove, collider.shape, 0, SLIDE.holdWithin, false, phys.rapier.QueryFilterFlags.EXCLUDE_SENSORS,
+      undefined, undefined, undefined, (c) => !phys.slippery.has(c.handle));
+    if (!wall) break;
+    const len = Math.hypot(wall.normal1.x, wall.normal1.z);
+    if (walls === 2 || len < 0.1) return false;
+    const nx = wall.normal1.x / len, nz = wall.normal1.z / len, into = Math.min(0, dx * nx + dz * nz);
+    dx -= nx * into; dz -= nz * into;
+    const along = Math.hypot(dx, dz);
+    if (along > 0.1) { dx /= along; dz /= along; } else { dx = -nz; dz = nx; } // squarely against it: pick a side
+  }
+  const out = state.vx * dx + state.vz * dz;
+  const speed = Math.min(Math.max(out, SLIDE.minSpeed) + SLIDE.accel * dt, SLIDE.maxSpeed);
+  state.vx += dx * (speed - out);
+  state.vz += dz * (speed - out);
+  // Pressed down between the slope and a wall it would jam, and the controller then refuses every move: a small hop frees it.
+  const jammed = Math.hypot(m.x, m.y, m.z) < 1e-3;
+  state.vy = jammed ? SLIDE.hop : walls > 0 ? 0 : -speed * SLIDE.fall;
+  return true;
+}
+
+/** From the nearest point of a slippery shape's ridge (its middle, if it has none) to a body. */
+function fromRidge(s: SlipperyShape, at: { x: number; z: number }): { x: number; z: number } {
+  const x = at.x - s.x, z = at.z - s.z;
+  return { x: x - Math.max(-s.ax, Math.min(s.ax, x)), z: z - Math.max(-s.az, Math.min(s.az, z)) };
 }
 
 /** Brakes horizontal velocity by up to `decel`·dt. */
@@ -592,8 +768,6 @@ function stepDown(phys: PhysicsWorld, collider: RAPIER.Collider, state: MoveStat
   let dx = tilt > 1e-6 ? -state.tiltZ / tilt : 0, dz = tilt > 1e-6 ? state.tiltX / tilt : 1;
 
   if (state.pose === POSE.falling || state.pose === POSE.rising) {
-    setUpright(collider, p);
-    if (p.box) collider.setRotation(yawToQuat(state.heading));
     const sp = Math.hypot(state.vx, state.vz);
     const rolls = state.pose === POSE.falling && p.rollable && sp >= ROLLING.minRollSpeed;
     if (rolls) {
@@ -618,12 +792,34 @@ function stepDown(phys: PhysicsWorld, collider: RAPIER.Collider, state: MoveStat
       tilt += w * dt;
     }
     state.vy = Math.max(state.vy - MOVEMENT.gravity * dt, -MOVEMENT.maxFallSpeed);
-    collider.setTranslation({ x: state.x, y: state.y, z: state.z });
-    const moved = slide(phys, collider, state, dt, ignore);
-    state.x += moved.x; state.y += moved.y; state.z += moved.z;
-    if (touchedWall(phys.controller)) { state.vx = moved.x / dt; state.vz = moved.z / dt; }
-    state.grounded = phys.controller.computedGrounded() && state.vy <= 0;
-    if (state.grounded) state.vy = 0;
+    // The body leans as far as it is drawn. What its top tips against pushes its foot away; with
+    // no room for that either, a falling one rocks back up and a rising one stays on its spot.
+    const shown = Math.min(tilt, ROLLING.lieRampFrom);
+    let room = false;
+    for (const back of TIP_SLIPS) {
+      const x = state.x - dx * back, z = state.z - dz * back;
+      if (!fitsLeaning(phys, state, p, state.pose, x, z, dx, dz, shown, ignore)) continue;
+      state.x = x; state.z = z;
+      room = true;
+      break;
+    }
+    if (!room && state.pose === POSE.falling) {
+      state.pose = POSE.rising;
+      state.poseTicks = 0;
+      tilt = Math.min(Math.hypot(state.tiltX, state.tiltZ), ROLLING.lieRampFrom - 0.05);
+      w = 0;
+    }
+    if (room) {
+      setLeaning(phys, collider, state, p, dx, dz, shown);
+      const moved = slide(phys, collider, state, dt, ignore);
+      state.x += moved.x; state.y += moved.y; state.z += moved.z;
+      if (touchedWall(phys.controller)) { state.vx = moved.x / dt; state.vz = moved.z / dt; }
+      state.grounded = !slideOff(phys, collider, state, dt) && phys.controller.computedGrounded() && state.vy <= 0;
+      if (state.grounded) state.vy = 0;
+    } else {
+      state.vx = state.vz = 0;
+      if (state.grounded) state.vy = 0;
+    }
 
     if (state.pose === POSE.falling && tilt >= ROLLING.lieRampFrom) {
       if (!lieDown(phys, collider, state, p, dx, dz, ignore)) {
@@ -646,6 +842,7 @@ function stepDown(phys: PhysicsWorld, collider: RAPIER.Collider, state: MoveStat
       state.tiltVX = -1.2 * dz;
       state.tiltVZ = 1.2 * dx;
       quantizeState(state);
+      placeCollider(phys, collider, state, params);
       return;
     }
     state.tiltX = tilt * dz;
@@ -653,11 +850,12 @@ function stepDown(phys: PhysicsWorld, collider: RAPIER.Collider, state: MoveStat
     state.tiltVX = w;
     state.tiltVZ = 0;
     quantizeState(state);
+    placeCollider(phys, collider, state, params);
     return;
   }
 
   // ---- Lying (and rolling, if it can) ----
-  setLying(phys, collider, p, dx, dz);
+  setLeaning(phys, collider, state, p, dx, dz, LYING);
   // Roll direction e is square to the axis d; spinning about +d by s rolls the body along e at s·r.
   let ex = -dz, ez = dx;
   let fwd = ((b & Button.Forward) !== 0 ? 1 : 0) - ((b & Button.Back) !== 0 ? 1 : 0);
@@ -685,9 +883,8 @@ function stepDown(phys: PhysicsWorld, collider: RAPIER.Collider, state: MoveStat
         const c = Math.cos(turn), s = Math.sin(turn);
         const ndx = dx * c - dz * s, ndz = dx * s + dz * c;
         // Only if the turned cylinder still fits (its ends sweep sideways).
-        if (fits(phys, shapes(phys, p).lyingProbe, state.x, state.y + p.lyingOffY, state.z, lyingRotation(ndx, ndz), ignore)) {
+        if (fitsLeaning(phys, state, p, POSE.lying, state.x, state.z, ndx, ndz, LYING, ignore)) {
           dx = ndx; dz = ndz; ex = -dz; ez = dx;
-          collider.setRotation(lyingRotation(dx, dz));
         }
       }
       // Push along the roll toward the input.
@@ -698,7 +895,7 @@ function stepDown(phys: PhysicsWorld, collider: RAPIER.Collider, state: MoveStat
     }
     if (state.grounded) {
       // Slopes: gravity along the ground accelerates the roll (downhill = where the normal leans).
-      const n = groundNormal(phys, state, p, ignore);
+      const n = groundNormal(phys, state, p, dx, dz, ignore);
       if (n) vE += ROLLING.rollGravity * MOVEMENT.gravity * (n.x * ex + n.z * ez) * dt;
       // Rolling resistance and a little damping: it slows down and stops.
       const res = p.rollResistance * dt;
@@ -728,7 +925,7 @@ function stepDown(phys: PhysicsWorld, collider: RAPIER.Collider, state: MoveStat
   }
 
   state.vy = Math.max(state.vy - MOVEMENT.gravity * dt, -MOVEMENT.maxFallSpeed);
-  collider.setTranslation({ x: state.x, y: state.y + p.lyingOffY, z: state.z });
+  setLeaning(phys, collider, state, p, dx, dz, LYING);
   const moved = slide(phys, collider, state, dt, ignore);
   state.x += moved.x; state.y += moved.y; state.z += moved.z;
   if (touchedWall(phys.controller)) {
@@ -736,7 +933,7 @@ function stepDown(phys: PhysicsWorld, collider: RAPIER.Collider, state: MoveStat
     state.vx = moved.x / dt;
     state.vz = moved.z / dt;
   }
-  const groundedNow = phys.controller.computedGrounded() && state.vy <= 0;
+  const groundedNow = !slideOff(phys, collider, state, dt) && phys.controller.computedGrounded() && state.vy <= 0;
   if (groundedNow) state.vy = 0;
   else if (state.vy > 0 && moved.y < state.vy * dt - 1e-4) state.vy = 0;
   state.grounded = groundedNow;
@@ -772,6 +969,7 @@ function stepDown(phys: PhysicsWorld, collider: RAPIER.Collider, state: MoveStat
     state.poseTicks = 0;
   }
   quantizeState(state);
+  placeCollider(phys, collider, state, params);
 }
 
 /**
@@ -781,12 +979,10 @@ function stepDown(phys: PhysicsWorld, collider: RAPIER.Collider, state: MoveStat
  * spot is blocked, a shorter shift or none at all. False if there is no room.
  */
 function lieDown(phys: PhysicsWorld, collider: RAPIER.Collider, state: MoveState, p: PoseProfile, dx: number, dz: number, ignore?: RAPIER.Collider): boolean {
-  const probe = shapes(phys, p).lyingProbe;
-  const rot = lyingRotation(dx, dz);
   for (const f of LIE_SHIFTS) {
     const k = (p.length / 2) * f;
     const x = state.x + dx * k, z = state.z + dz * k;
-    if (!fits(phys, probe, x, state.y + p.lyingOffY + 0.01, z, rot, ignore)) continue;
+    if (!fitsLeaning(phys, state, p, POSE.lying, x, z, dx, dz, LYING, ignore)) continue;
     state.x = x;
     state.z = z;
     state.pose = POSE.lying;
@@ -802,13 +998,14 @@ function lieDown(phys: PhysicsWorld, collider: RAPIER.Collider, state: MoveState
       state.vx = ex * vE + dx * vD;
       state.vz = ez * vE + dz * vD;
     }
-    setLying(phys, collider, p, dx, dz);
-    collider.setTranslation({ x: state.x, y: state.y + p.lyingOffY, z: state.z });
+    setLeaning(phys, collider, state, p, dx, dz, LYING);
     return true;
   }
   return false;
 }
 const LIE_SHIFTS = [1, 0.5, 0] as const;
+/** How far the foot of a falling body may slip away in a tick when its top tips against something (m). */
+const TIP_SLIPS = [0, 0.03, 0.07, 0.12, 0.2] as const;
 
 /**
  * Lying -> getting up: back to the upright collider, standing where its base
@@ -820,7 +1017,7 @@ function standUp(phys: PhysicsWorld, collider: RAPIER.Collider, state: MoveState
   for (const f of STAND_SHIFTS) {
     const k = (p.length / 2) * f;
     const x = state.x + dx * k, z = state.z + dz * k;
-    if (!fits(phys, probe, x, state.y + 0.01, z, p.box ? yawToQuat(state.heading) : (IDENTITY_ROT as typeof scratchRot), ignore)) continue;
+    if (!fits(phys, probe, x, state.y + 0.01, z, p.box ? yawToQuat(state.heading) : IDENTITY_ROT, ignore)) continue;
     state.x = x;
     state.z = z;
     state.pose = POSE.rising;
@@ -828,9 +1025,7 @@ function standUp(phys: PhysicsWorld, collider: RAPIER.Collider, state: MoveState
     state.tiltX = (ROLLING.lieRampFrom - 0.01) * dz;
     state.tiltZ = -(ROLLING.lieRampFrom - 0.01) * dx;
     state.tiltVX = state.tiltVZ = 0;
-    setUpright(collider, p);
-    if (p.box) collider.setRotation(yawToQuat(state.heading));
-    collider.setTranslation({ x: state.x, y: state.y, z: state.z });
+    setLeaning(phys, collider, state, p, dx, dz, ROLLING.lieRampFrom - 0.01);
     return true;
   }
   return false;
@@ -838,10 +1033,10 @@ function standUp(phys: PhysicsWorld, collider: RAPIER.Collider, state: MoveState
 const STAND_SHIFTS = [-1, 0, 1] as const;
 
 /** Ground normal under a lying body (null in the air or on nothing). */
-function groundNormal(phys: PhysicsWorld, state: MoveState, p: PoseProfile, ignore?: RAPIER.Collider): { x: number; y: number; z: number } | null {
+function groundNormal(phys: PhysicsWorld, state: MoveState, p: PoseProfile, dx: number, dz: number, ignore?: RAPIER.Collider): { x: number; y: number; z: number } | null {
   if (!probeRay) probeRay = new phys.rapier.Ray({ x: 0, y: 0, z: 0 }, down);
   const o = probeRay.origin;
-  o.x = state.x; o.y = state.y + p.lyingOffY; o.z = state.z;
+  o.x = state.x; o.y = state.y + poseReach(p, state.heading, dx, dz) - p.uprightHalf; o.z = state.z;
   const hit = phys.world.castRayAndGetNormal(probeRay, p.radius + 0.25, true, phys.rapier.QueryFilterFlags.EXCLUDE_SENSORS, undefined, ignore);
   return hit && hit.normal.y > 0.5 ? hit.normal : null;
 }

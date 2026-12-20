@@ -168,7 +168,8 @@ section("Walls and clutter");
   const h = TRACTOR.home;
   bodies.setForm("d", TRACTOR_FORM, { ...createMoveState(h.x, h.y - TRACTOR_FORM.centerToBase, h.z), heading: h.heading, grounded: true }, 0);
   let jam = 0;
-  for (let i = 0; i < 60 * 4; i++) { bodies.step("d", input(Button.Forward), FIXED_DT); if (i > 30 && speed(bodies.get("d")!.state) < 1) jam++; }
+  // (Until it is well into the yard: further on the farm bell's post is in the way.)
+  for (let i = 0; i < 60 * 4 && bodies.get("d")!.state.x > -5; i++) { bodies.step("d", input(Button.Forward), FIXED_DT); if (i > 30 && speed(bodies.get("d")!.state) < 1) jam++; }
   check("holding W from home drives out of the barn into the yard without jamming", jam === 0 && bodies.get("d")!.state.x < 0, `x ${bodies.get("d")!.state.x.toFixed(1)}, ${jam} ticks jammed`);
 }
 

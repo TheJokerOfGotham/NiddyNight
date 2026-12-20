@@ -5,7 +5,7 @@
  * The server's HorseSystem on the real farm: their life in the field, shying from runners, the rear
  * and the bolt; then the throw itself with the shared movement step and the body push.
  */
-import { BALANCE, Button, FIXED_DT, HORSES, HUMAN_FORM, HorseMode, horsePoint, initPhysics } from "@niddynight/shared";
+import { BALANCE, Button, FARM_MAP, FIXED_DT, HORSES, HUMAN_FORM, HorseMode, createMoveState, formSpec, horseBody, horsePoint, initPhysics } from "@niddynight/shared";
 import { PlayerBodies } from "../server/src/physics/PlayerBodies.js";
 import type { GroundObstacle } from "../server/src/systems/GroundAnimal.js";
 import { HorseSystem, type HorsePerson } from "../server/src/systems/HorseSystem.js";
@@ -114,21 +114,25 @@ check("there are two, one brown and one white", HORSES.home.map((h) => h.coat).j
   check("and can act again at once after landing", s.stun === 0 && B.throwStunTicks - landed < 30);
 
   // Solid to walk into.
-  const { radius, reach, height } = HORSES.body;
-  const fixed = [reach, -reach].map((f) => ({ ...horsePoint(h, f), bottom: 0, top: height, radius }));
+  const solid = [horseBody(h, { x: 0, z: 0, bottom: 0, top: 0, radius: 0 })];
+  const along = [HORSES.body.reach, 0, -HORSES.body.reach].map((f) => horsePoint(h, f));
   bodies.placeAt("rider", [h.x + 2.5, 0, h.z], 0);
   let nearest = Infinity;
   for (let t = 0; t < 240; t++) {
     bodies.step("rider", { buttons: Button.Forward, yaw: Math.PI / 2, pitch: 0 }, FIXED_DT);
-    bodies.separate(["rider"], fixed);
-    nearest = Math.min(nearest, ...fixed.map((f) => Math.hypot(s.x - f.x, s.z - f.z)));
+    bodies.blockByAnimals(["rider"], solid);
+    nearest = Math.min(nearest, ...along.map((f) => Math.hypot(s.x - f.x, s.z - f.z)));
   }
-  check("people can't walk through a horse", nearest > 0.3, `${nearest.toFixed(2)} m from its middle line at the closest`);
-  bodies.placeAt("rider", [h.x + 0.2, 0, h.z], 0);
-  for (let t = 0; t < 10; t++) bodies.step("rider", { buttons: 0, yaw: 0, pitch: 0 }, FIXED_DT);
+  check("people can't walk through a horse, or into it at all", nearest > HORSES.body.radius + HUMAN_FORM.shape.radius - 0.01, `${nearest.toFixed(2)} m from its middle line at the closest`);
+  // A disguise: a drum standing where the horse walks, and the same drum on the move.
+  const drum = formSpec(FARM_MAP.props, FARM_MAP.props.findIndex((p) => p.type === "drum"));
+  bodies.setForm("rider", drum, createMoveState(h.x + 0.2, 0.1 - drum.centerToBase, h.z), 0);
+  for (let t = 0; t < 20; t++) bodies.step("rider", { buttons: 0, yaw: 0, pitch: 0 }, FIXED_DT);
   const x = s.x, z = s.z;
-  bodies.separate(["rider"], fixed, () => false);
+  bodies.blockByAnimals(["rider"], solid);
   check("a copy holding still isn't shoved by one", s.x === x && s.z === z);
+  for (let t = 0; t < 10; t++) { bodies.step("rider", { buttons: Button.Forward, yaw: 0, pitch: 0 }, FIXED_DT); bodies.blockByAnimals(["rider"], solid); }
+  check("but a moving one is put outside it", Math.min(...along.map((f) => Math.hypot(s.x - f.x, s.z - f.z))) > HORSES.body.radius + 0.25);
 }
 
 console.log(failures === 0 ? "\nAll horse checks passed." : `\n${failures} check(s) FAILED.`);

@@ -1,3 +1,5 @@
+import { animalBody, type PushBody } from "./physics/separation.js";
+
 /** What a horse is doing (synced as a number; HorseSystem decides, HorseView draws). */
 export const HorseMode = {
   Stand: 0,
@@ -27,13 +29,18 @@ export const HORSES = {
     { x: 3, z: -37, heading: 2.2, coat: "brown" },
     { x: 9.5, z: -29, heading: -0.8, coat: "white" },
   ],
-  /** Room it needs on the ground, and the two circles people bump into: their radius, and how far before and behind its middle. */
+  /** Room it needs on the ground, and the body people bump into: how wide (radius) and how far before and behind its middle that reaches. */
   radius: 0.8,
   body: { radius: 0.42, reach: 0.55, height: 1.6 },
   /** Where a rider's feet are (m up) and how far their seat is from its middle (behind: negative). */
   saddle: 0.76,
   seat: -0.15,
 } as const;
+
+/** The solid body of a horse standing there (see separation.ts). */
+export function horseBody(h: { x: number; y: number; z: number; heading: number }, out: PushBody): PushBody {
+  return animalBody(h, HORSES.body, out);
+}
 
 /** Where something on the horse is: `forward` metres toward its nose (heading 0 faces -z). */
 export function horsePoint(h: { x: number; z: number; heading: number }, forward: number): { x: number; z: number } {

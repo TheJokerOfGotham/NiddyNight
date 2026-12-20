@@ -30,6 +30,8 @@ interface ShapeBase {
   emissive?: boolean;
   /** Emissive shapes that belong to a switchable light group go dark with it. */
   lightGroup?: string;
+  /** Nobody can stay on top of it: bodies slide off, away from its middle or its ridge (SLIDE). */
+  slippery?: boolean;
   /** Surface detail pattern (client rendering only); inferred from the colour when absent. */
   detail?: string;
 }
@@ -83,7 +85,20 @@ export interface RampShape extends ShapeBase {
   heightHigh: number;
 }
 
-export type MapShape = BoxShape | CylinderShape | PrismShape | RampShape;
+/**
+ * A block with a hipped roof (the corn): walls `wall` high round the rectangle `length` (local X) by
+ * `width` (local Z), then rising `slope` metres per metre inwards from every side: a pyramid over a
+ * square, a ridge along the middle of anything longer. `pos` is the centre of the base.
+ */
+export interface HipShape extends ShapeBase {
+  kind: "hip";
+  length: number;
+  width: number;
+  wall: number;
+  slope: number;
+}
+
+export type MapShape = BoxShape | CylinderShape | PrismShape | RampShape | HipShape;
 
 export interface MapLight {
   pos: Vec3;
@@ -99,6 +114,7 @@ export interface MapLight {
 export interface DecorDefinition {
   /** Cells filled with corn stalks. */
   corn: Rect[];
+  /** Height of the stalks at the edge of the corn; further in they follow the roof of its collision ("hip" shapes). */
   cornHeight: number;
   /** Areas where grass tufts may be scattered (shapes and holes are avoided automatically). */
   grassAreas: Rect[];

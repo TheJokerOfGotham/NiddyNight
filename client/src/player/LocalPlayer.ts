@@ -14,7 +14,10 @@ import {
   setColliderForm,
   stepMovement,
   addPush,
+  applyBlock,
   applyPush,
+  blockPush,
+  blockedByAnimals,
   capPush,
   pushBodyAt,
   type PushBody,
@@ -42,6 +45,9 @@ interface PendingInput {
   /** The body push predicted after this input (BALANCE.bodyPush), repeated on replay. */
   pushX: number;
   pushZ: number;
+  /** Likewise the way back out of an animal we ran into. */
+  blockX: number;
+  blockZ: number;
 }
 
 /** ~2 s of unacknowledged input. Beyond that we are badly out of sync anyway. */
@@ -150,13 +156,17 @@ export class LocalPlayer {
   readonly obstacles: PushBody[] = [];
   obstacleCount = 0;
   pushable = false;
+  /** The dog and the horses near us, likewise; they also stop a vehicle we drive (`blockable`). */
+  readonly animals: PushBody[] = [];
+  animalCount = 0;
+  blockable = false;
   private readonly selfBody: PushBody = { x: 0, z: 0, bottom: 0, top: 0, radius: 0 };
   private readonly pushAcc = { x: 0, z: 0 };
 
   /** Runs one predicted tick and returns the sequence number assigned to the input. */
   predict(input: MoveInput): number {
     const seq = this.nextSeq++;
-    const entry: PendingInput = { seq, input, pushX: 0, pushZ: 0 };
+    const entry: PendingInput = { seq, input, pushX: 0, pushZ: 0, blockX: 0, blockZ: 0 };
     this.pending.push(entry);
     if (this.pending.length > MAX_PENDING) this.pending.shift();
     copyMoveState(this.state, this.prev);
@@ -164,7 +174,7 @@ export class LocalPlayer {
     stepMovement(this.phys, this.collider, this.state, input, FIXED_DT, moveParams(this._form, this.downed));
     // Our share of the push from anyone we now overlap (the server pushes both of us).
     if (this.pushable && this.obstacleCount > 0) {
-      const self = pushBodyAt(this._form, this.state.x, this.state.y, this.state.z, this.selfBody);
+      const self = pushBodyAt(this._form, this.state.x, this.state.y, this.state.z, this.selfBody, this.state);
       const acc = this.pushAcc;
       acc.x = acc.z = 0;
       for (let i = 0; i < this.obstacleCount; i++) addPush(self, this.obstacles[i]!, acc);
@@ -172,7 +182,15 @@ export class LocalPlayer {
         capPush(acc);
         entry.pushX = acc.x;
         entry.pushZ = acc.z;
-        applyPush(this.phys, this.collider, this.state, acc.x, acc.z);
+        applyPush(this.phys, this.collider, this.state, acc.x, acc.z, this._form.params);
+      }
+    }
+    if (this.blockable && this.animalCount > 0 && blockedByAnimals(this._form, this.state)) {
+      const s = this.state, acc = this.pushAcc;
+      if (blockPush(pushBodyAt(this._form, s.x, s.y, s.z, this.selfBody, s), this.animals, this.animalCount, acc)) {
+        entry.blockX = acc.x;
+        entry.blockZ = acc.z;
+        applyBlock(this.phys, this.collider, s, acc.x, acc.z, this._form.params);
       }
     }
     return seq;
@@ -235,7 +253,8 @@ export class LocalPlayer {
     this.state.steer = server.steer ?? 0;
     if (!held) for (const p of this.pending) {
       stepMovement(this.phys, this.collider, this.state, p.input, FIXED_DT, moveParams(this._form, this.downed));
-      if (p.pushX !== 0 || p.pushZ !== 0) applyPush(this.phys, this.collider, this.state, p.pushX, p.pushZ);
+      if (p.pushX !== 0 || p.pushZ !== 0) applyPush(this.phys, this.collider, this.state, p.pushX, p.pushZ, this._form.params);
+      if (p.blockX !== 0 || p.blockZ !== 0) applyBlock(this.phys, this.collider, this.state, p.blockX, p.blockZ, this._form.params);
     }
 
     if (formChanged || teleported) {

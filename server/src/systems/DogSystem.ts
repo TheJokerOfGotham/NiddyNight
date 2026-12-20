@@ -1,5 +1,5 @@
-import { BALANCE, DOG, DogMode } from "@niddynight/shared";
-import { GroundAnimal, type AnimalSpec, type GroundObstacle } from "./GroundAnimal.js";
+import { BALANCE, DOG, DogMode, PLAYER_SHAPE } from "@niddynight/shared";
+import { GroundAnimal, nearsAnyone, type AnimalSpec, type GroundObstacle } from "./GroundAnimal.js";
 
 const D = BALANCE.dog;
 /** Its ground: the yard and a little past the leash. */
@@ -51,6 +51,7 @@ export class DogSystem extends GroundAnimal {
   private barkAt = 0;
   private lastStill = 0;
   private lastReach = 0;
+  private people: ReadonlyArray<{ x: number; z: number }> = [];
 
   constructor(private readonly random: () => number = Math.random) {
     super(SPEC);
@@ -67,15 +68,15 @@ export class DogSystem extends GroundAnimal {
 
   /**
    * One tick. `targets`: survivors it could go for (empty outside an active round); `people`: upright
-   * characters it steps aside for; `obstacles` is only called when the dog refreshes its grid.
+   * characters it doesn't walk into; `obstacles` is only called when the dog refreshes its grid.
    */
   update(tick: number, targets: ReadonlyMap<string, DogTarget>, people: ReadonlyArray<{ x: number; z: number }>, obstacles: (except: string | null) => Iterable<GroundObstacle>): DogEvent | null {
+    this.people = people;
     if (tick % OBSTACLES_EVERY === 0) this.mark(obstacles(this.target));
     let event: DogEvent | null = null;
     if (this.target !== null) event = this.hunt(tick, this.target, targets.get(this.target));
     else if ((event = this.notice(tick, targets))) { /* turned on someone */ }
     else this.idle(tick);
-    this.stepAside(people);
     return event;
   }
 
@@ -211,14 +212,8 @@ export class DogSystem extends GroundAnimal {
     return Math.hypot(t.x - DOG.yard.x, t.z - DOG.yard.z) > D.leash;
   }
 
-  /** It gives way to people instead of standing inside them. */
-  private stepAside(people: ReadonlyArray<{ x: number; z: number }>): void {
-    const keep = DOG.radius + 0.35;
-    for (const p of people) {
-      const dx = this.x - p.x, dz = this.z - p.z, d = Math.hypot(dx, dz);
-      if (d >= keep || d < 1e-4) continue;
-      const s = Math.min(0.1, keep - d) / d;
-      this.move(dx * s, dz * s);
-    }
+  /** It stops short of people instead of walking into them: it is solid, and would shove them along. */
+  protected override refuses(x: number, z: number): boolean {
+    return nearsAnyone(this, x, z, this.people, DOG.body.reach + DOG.body.radius + PLAYER_SHAPE.radius);
   }
 }

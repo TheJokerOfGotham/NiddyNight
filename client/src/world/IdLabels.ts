@@ -31,7 +31,7 @@ export class IdLabels {
 
     const at = (p: Vec3, dy = 0.3) => new THREE.Vector3(p[0], p[1] + dy, p[2]);
     map.shapes.forEach((s, i) => {
-      const top = s.kind === "box" ? s.size[1] / 2 : s.kind === "cylinder" ? s.height / 2 : s.kind === "ramp" ? s.heightHigh : s.height;
+      const top = s.kind === "box" ? s.size[1] / 2 : s.kind === "cylinder" ? s.height / 2 : s.kind === "ramp" ? s.heightHigh : s.kind === "hip" ? s.wall : s.height;
       this.entries.push({ id: `S${i} ${s.kind}`, pos: at(s.pos, top) });
     });
     for (const p of map.props) this.entries.push({ id: `P${p.id} ${p.type}`, pos: at(p.pos, 1.2) });

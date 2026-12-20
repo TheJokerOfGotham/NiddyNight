@@ -26,7 +26,7 @@ export function box(x: number, y: number, z: number, w: number, h: number, d: nu
 
 export function cylinder(
   x: number, y: number, z: number, radius: number, height: number, color: number,
-  opts: { segments?: number; radiusTop?: number; rot?: Vec3; collide?: boolean; emissive?: boolean; lightGroup?: string; detail?: string } = {},
+  opts: { segments?: number; radiusTop?: number; rot?: Vec3; collide?: boolean; emissive?: boolean; lightGroup?: string; detail?: string; slippery?: boolean } = {},
 ): CylinderShape {
   const { segments = 10, ...rest } = opts;
   return { kind: "cylinder", pos: [x, y, z], radius, height, segments, color, ...rest };

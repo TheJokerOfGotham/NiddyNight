@@ -1,3 +1,5 @@
+import { animalBody, type PushBody } from "./physics/separation.js";
+
 /** What the farm dog is doing (synced as a number; DogSystem decides, DogView draws). */
 export const DogMode = {
   Walk: 0,
@@ -25,4 +27,11 @@ export const DOG = {
   bed: { x: 5.5, z: 9.9, heading: 0 },
   /** Body radius on the ground (m). */
   radius: 0.35,
+  /** The body people bump into: how wide (radius) and how far before and behind its middle that reaches. */
+  body: { radius: 0.2, reach: 0.3, height: 0.75 },
 } as const;
+
+/** The solid body of the dog standing there (see separation.ts). */
+export function dogBody(d: { x: number; y: number; z: number; heading: number }, out: PushBody): PushBody {
+  return animalBody(d, DOG.body, out);
+}

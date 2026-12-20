@@ -1,4 +1,4 @@
-import type { CylinderShape, PrismShape, RampShape, Rect, Vec3 } from "./types.js";
+import type { CylinderShape, HipShape, PrismShape, RampShape, Rect, Vec3 } from "./types.js";
 
 /**
  * Rounds to a fixed binary grid (2^-40 ≈ 1e-12). Math.sin/cos are not
@@ -64,6 +64,22 @@ export function rampPoints(s: Pick<RampShape, "length" | "width" | "heightLow" |
     -l, 0, -w, l, 0, -w, l, s.heightHigh, -w, -l, s.heightLow, -w,
     -l, 0, w, l, 0, w, l, s.heightHigh, w, -l, s.heightLow, w,
   ];
+}
+
+/** Local-space vertices of a hipped block (see HipShape): its eight corners, bottom then top, then the ends of its ridge. */
+export function hipPoints(s: Pick<HipShape, "length" | "width" | "wall" | "slope">): number[] {
+  const l = s.length / 2, w = s.width / 2, m = Math.min(l, w), rx = l - m, rz = w - m, top = s.wall + s.slope * m;
+  return [
+    -l, 0, -w, l, 0, -w, l, 0, w, -l, 0, w,
+    -l, s.wall, -w, l, s.wall, -w, l, s.wall, w, -l, s.wall, w,
+    -rx, top, -rz, rx, top, rz,
+  ];
+}
+
+/** Height of an unrotated hipped block over a point (world x, z), or 0 beside it. */
+export function hipHeight(s: HipShape, x: number, z: number): number {
+  const inside = Math.min(s.length / 2 - Math.abs(x - s.pos[0]), s.width / 2 - Math.abs(z - s.pos[2]));
+  return inside < 0 ? 0 : s.pos[1] + s.wall + s.slope * inside;
 }
 
 /**

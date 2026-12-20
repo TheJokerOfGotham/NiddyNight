@@ -905,6 +905,7 @@ rescue) is used only by test rooms on a `TEST_HOOKS=1` server.
   The struck survivor's HUD shows a purple "Disguise X / max" bar; nobody else sees it.
 - **Regeneration:** human health regains 1 hp/s after 10 s without damage, only while the match is
   active and the survivor is active (not downed, captured or escaped). Any hit restarts the wait.
+  Sprinting pauses it: no health comes back while sprinting, but the 10 s wait keeps counting.
 - **Health and downing:** server-owned health, 100 → 0, never below zero. At zero the survivor is
   downed (see above). Only active, unprotected survivors can be hit: downed, captured, escaped and
   freshly rescued survivors can't.

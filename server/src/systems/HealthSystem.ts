@@ -5,6 +5,8 @@ export interface HealthPlayer {
   role: Role;
   alive: boolean;
   status: SurvivorStatus;
+  /** Actually sprinting this tick (button held, moving, stamina left). */
+  sprinting: boolean;
   /** Human health: kept through every transformation and return to normal form. */
   health: number;
   /** Health of the current disguise (0 in human form). */
@@ -47,7 +49,7 @@ export function takeDamage(p: { health: number; milkHealth?: number }, amount: n
  *    they can't disguise again for a few seconds;
  *  - human health is never reset or refilled by transforming or reverting;
  *  - human health regenerates slowly, only for active survivors in a round and
- *    only well after the last damage.
+ *    only well after the last damage; sprinting pauses it.
  */
 export const HealthRules = {
   /**
@@ -102,6 +104,8 @@ export const HealthRules = {
       p.regenCarry = 0;
       return false;
     }
+    // Only a pause: the wait since the last damage keeps running, and the fraction earned is kept.
+    if (p.sprinting) return false;
     p.regenCarry += REGEN.perSecond / 60;
     if (p.regenCarry < 1) return false;
     const whole = Math.floor(p.regenCarry);

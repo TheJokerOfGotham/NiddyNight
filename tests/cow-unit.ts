@@ -100,7 +100,7 @@ check("no prop's place is inside a cow", FARM_MAP.props.every((p) => p.pos[1] > 
 }
 
 // --- Milk health.
-const survivor = (health: number, milkHealth: number): HealthPlayer => ({ role: "survivor", alive: true, status: "active", health, propHealth: 0, milkHealth, lastHurtTick: -1e9, regenCarry: 0, disguiseLockedUntil: 0, breakPending: false });
+const survivor = (health: number, milkHealth: number): HealthPlayer => ({ role: "survivor", alive: true, status: "active", sprinting: false, health, propHealth: 0, milkHealth, lastHurtTick: -1e9, regenCarry: 0, disguiseLockedUntil: 0, breakPending: false });
 {
   const hits = (milk: number) => { const p = survivor(BALANCE.survivor.maxHealth, milk); let n = 0; while (p.health > 0) { takeDamage(p, BALANCE.melee.damage); n++; } return n; };
   check("with milk it takes the hunter a hit more", hits(M.health) === hits(0) + 1, `${hits(0)} -> ${hits(M.health)}`);

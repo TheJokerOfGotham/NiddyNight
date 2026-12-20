@@ -13,6 +13,8 @@ export interface HealthPlayer {
   propHealth: number;
   /** Extra health from milk: lost first, never regenerated. */
   milkHealth: number;
+  /** Health that milk has saved them so far (seenByHunter). */
+  milkSaved?: number;
   lastHurtTick: number;
   regenCarry: number;
   disguiseLockedUntil: number;
@@ -31,12 +33,34 @@ export function propHealthMax(size: PropSize): number {
  * Takes up to `amount` off someone: milk first, then health. `floor`: the health this kind of damage
  * always leaves. Returns the damage done. Every source of damage goes through here.
  */
-export function takeDamage(p: { health: number; milkHealth?: number }, amount: number, floor = 0): number {
+export function takeDamage(p: Hurtable, amount: number, floor = 0): number {
+  const seen = p.health - (p.milkSaved ?? 0);
   const milk = Math.min(p.milkHealth ?? 0, amount);
   if (milk > 0) p.milkHealth = p.milkHealth! - milk;
   const rest = Math.max(0, Math.min(amount - milk, p.health - floor));
   p.health -= rest;
+  p.seenLoss = Math.max(0, Math.min(amount, seen - floor));
+  p.milkSaved = p.health - (seen - p.seenLoss);
   return milk + rest;
+}
+
+/** Anyone who can be hurt: a survivor, or a decoy (which never has milk). */
+export interface Hurtable {
+  health: number;
+  milkHealth?: number;
+  /** How much more health they have than they would without the milk, and what the last damage would have cost them without it. */
+  milkSaved?: number;
+  seenLoss?: number;
+}
+
+/**
+ * What the hunter is told after `damage` was done: health and loss as if there were no milk.
+ * Decoys never have any, so a smaller loss would tell a disguised survivor from a decoy.
+ * Somebody only the milk keeps standing shows a last sliver.
+ */
+export function seenByHunter(p: Hurtable, damage: number): { health: number; damage: number } {
+  if (p.health <= 0) return { health: 0, damage };
+  return { health: Math.max(1, p.health - (p.milkSaved ?? 0)), damage: p.seenLoss ?? damage };
 }
 
 /**
@@ -100,7 +124,9 @@ export const HealthRules = {
       p.regenCarry = 0;
       return false;
     }
-    if (p.health <= 0 || p.health >= BALANCE.survivor.maxHealth || tick - p.lastHurtTick < REGEN.delayTicks) {
+    // At full health it goes on until the health the hunter is shown is full as well.
+    const missing = BALANCE.survivor.maxHealth - p.health, saved = p.milkSaved ?? 0;
+    if (p.health <= 0 || (missing <= 0 && saved <= 0) || tick - p.lastHurtTick < REGEN.delayTicks) {
       p.regenCarry = 0;
       return false;
     }
@@ -110,7 +136,9 @@ export const HealthRules = {
     if (p.regenCarry < 1) return false;
     const whole = Math.floor(p.regenCarry);
     p.regenCarry -= whole;
-    p.health = Math.min(BALANCE.survivor.maxHealth, p.health + whole);
-    return true;
+    const healed = Math.min(whole, Math.max(0, missing));
+    p.health += healed;
+    if (saved > 0) p.milkSaved = Math.max(0, saved - (whole - healed));
+    return healed > 0;
   },
 };

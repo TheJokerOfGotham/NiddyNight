@@ -813,7 +813,8 @@ which encloses the parts at rest.
   hands and knees, the udder and the bucket filling.
   - It gives **20 extra health** on top of your own, in a bar of its own above the health bar. Hits take it
     first, it **never regenerates**, and it is gone if you go down. At full health the hunter needs
-    four hits instead of three.
+    four hits instead of three. The bar the hunter sees over a target leaves the
+    milk out, so it can't tell a disguised survivor from a decoy.
   - Getting up early (E, jump or a movement key) or being hit by the hunter loses the milk, but not the
     chance: start again. One milker per cow. In the warm-up it is practice, as often as you like.
   - The squirts are heard within about **15 m**, by the hunter too.

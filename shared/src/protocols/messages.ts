@@ -179,7 +179,7 @@ export interface HitMessage {
   /** What the hunter already receives: an entity key (copy or decoy), or a session id (human form). */
   target: string;
   damage: number;
-  /** Health left (of BALANCE.survivor.maxHealth). The disguise's own health is not told. */
+  /** Health left (of BALANCE.survivor.maxHealth), both as if they had drunk no milk: a decoy never has any. The disguise's own health is not told. */
   health: number;
 }
 

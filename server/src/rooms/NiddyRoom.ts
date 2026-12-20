@@ -87,7 +87,7 @@ import { BodyState, CowState, DeviceState, DogState, DoorState, EntityState, Hor
 import { PlayerRecord } from "./PlayerRecord.js";
 import { COW_KEYS, HORSE_KEYS, VisibilitySystem, type EntitySource } from "../systems/VisibilitySystem.js";
 import { InputQueue } from "../systems/InputQueue.js";
-import { HealthRules, takeDamage } from "../systems/HealthSystem.js";
+import { HealthRules, seenByHunter, takeDamage } from "../systems/HealthSystem.js";
 import { VoiceSystem } from "../systems/VoiceSystem.js";
 import { PropActions } from "../systems/PropActions.js";
 import { PropSystem, type ActionResult } from "../systems/PropSystem.js";
@@ -1210,7 +1210,7 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     const hunterBody = this.bodies.get(hunterId)!;
     const vb = this.bodies.get(victimId);
     const player = this.players.get(victimId);
-    this.hits.push({ hunter: hunterId, victim: victimId, damage, health: victim.health });
+    this.hits.push({ hunter: hunterId, victim: victimId, ...seenByHunter(victim, damage) });
     if (player) {
       const disguised = this.propSystem.propOf(victimId) !== NO_PROP;
       const broke = HealthRules.hurt(player, damage, tick, disguised, player.health <= 0);
@@ -1607,7 +1607,7 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     for (const c of this.cows) c.reset(tick);
     for (const p of this.players.values()) {
       p.milking = 0; p.drinking = false;
-      p.milkHealth = 0; p.milked = false;
+      p.milkHealth = p.milkSaved = 0; p.milked = false;
     }
   }
 

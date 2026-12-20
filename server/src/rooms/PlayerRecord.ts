@@ -72,6 +72,9 @@ export class PlayerRecord implements MoveState {
   milkSince = 0;
   drinking = false;
   milkHealth = 0;
+  /** For what the hunter is told of their health (seenByHunter). */
+  milkSaved = 0;
+  seenLoss = 0;
   /** Had their milk this round. */
   milked = false;
   tractorFuel = 0;

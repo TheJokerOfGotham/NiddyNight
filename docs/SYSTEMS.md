@@ -61,7 +61,7 @@ Read the one section you need. Behaviour is described at length in the linked RE
 - **State:** swing cooldown, human and disguise health pools, stun (in the hunter's `MoveState.stun`).
 - **Constraints:** a swing's broadcast is identical for a wall, a prop, a decoy or a survivor;
   only the hunter is told the health of a survivor or decoy they hit (`NiddyRoom.reportHits`, the
-  same for both; drawn by `client/src/ui/HitHealth.ts`);
+  same for both, and as if a survivor had drunk no milk, `seenByHunter`; drawn by `client/src/ui/HitHealth.ts`);
   health never refills by transforming; head-jump is a crossing test because colliders are
   sensors; a swing is swept over the target's last `BALANCE.melee.sweepTicks` server ticks (a
   fixed window, never client-claimed) and still needs the target in sight now.

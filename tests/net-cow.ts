@@ -103,6 +103,8 @@ await tp(C, far);
 await tp(A, [s0.x + 0.3, 0, s0.z]);
 await milkLeft();
 check("a hit takes the milk first, then health", A.server.milkHealth === 0 && A.server.health === 100 - (BALANCE.melee.damage - M.health), `${A.server.health} health`);
+const told = H.hits.at(-1);
+check("the hunter is told what it would have cost without milk", told?.target === A.id && told.damage === BALANCE.melee.damage && told.health === 100 - BALANCE.melee.damage, JSON.stringify(told));
 
 // Hay: only those near hear it; the cow eats and is quiet with the hunter next to it.
 await tp(H, far);

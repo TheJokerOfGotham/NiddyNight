@@ -27,6 +27,7 @@ export interface RoundPlayer {
   health: number;
   /** Extra health from milk: gone when they go down. */
   milkHealth?: number;
+  milkSaved?: number;
   captures: number;
   action: ActionKind;
   actionProgress: number;
@@ -248,6 +249,7 @@ export class RoundSystem {
     p.status = "downed";
     p.health = 0;
     if (p.milkHealth) p.milkHealth = 0;
+    if (p.milkSaved) p.milkSaved = 0;
     this.downedAt.set(id, tick);
     this.cancel(id, p);
     if (!p.decoy) fx.event({ kind: "downed", who: id }, true);

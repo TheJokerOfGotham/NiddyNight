@@ -8,7 +8,7 @@
 import { BALANCE, COW, COWS, CowMode, FARM_MAP, HUMAN_FORM, PLAYER_SHAPE, cowInReach, cowStool, cowTrough, initPhysics } from "@niddynight/shared";
 import { PlayerBodies } from "../server/src/physics/PlayerBodies.js";
 import { CowSystem } from "../server/src/systems/CowSystem.js";
-import { HealthRules, takeDamage, type HealthPlayer } from "../server/src/systems/HealthSystem.js";
+import { HealthRules, seenByHunter, takeDamage, type Hurtable, type HealthPlayer } from "../server/src/systems/HealthSystem.js";
 
 await initPhysics();
 let failures = 0;
@@ -114,6 +114,38 @@ const survivor = (health: number, milkHealth: number): HealthPlayer => ({ role: 
   check("health comes back by itself, milk doesn't", r.health === 100 && r.milkHealth === 3);
   const decoy = { health: 100 };
   check("whoever has no milk is hurt as before", takeDamage(decoy, 34) === 34 && decoy.health === 66);
+}
+
+// --- What the hunter is told: a disguised survivor with milk and a decoy must look the same.
+{
+  const S = BALANCE.abilities.slam, swing = BALANCE.melee.damage;
+  const told = (p: Hurtable, kind: string) => JSON.stringify(seenByHunter(p, kind === "slam" ? takeDamage(p, S.damage, S.minHealthLeft) : takeDamage(p, swing)));
+  // Every order of swings and slams, for as long as the decoy stands.
+  let same = 0; const differ: string[] = [];
+  for (let n = 0; n < 1 << 6; n++) for (const milk of [M.health, 7]) {
+    const p = survivor(100, milk), d: Hurtable = { health: 100 };
+    for (let k = 0; k < 6; k++) {
+      const kind = (n >> k) & 1 ? "slam" : "swing", a = told(p, kind), b = told(d, kind);
+      if (d.health <= 0) break;
+      if (a === b) same++; else differ.push(`${n}/${k} ${a} ${b}`);
+    }
+  }
+  check("hit for hit, the hunter is told the same of a milk drinker and of a decoy", differ.length === 0 && same > 100, differ[0] ?? `${same} hits`);
+  const p = survivor(100, M.health);
+  told(p, "swing"); told(p, "swing");
+  const third = seenByHunter(p, takeDamage(p, swing));
+  check("kept up by the milk alone, they show a last sliver", p.health > 0 && third.health === 1, `${p.health} health, shown ${third.health}`);
+  const last = seenByHunter(p, takeDamage(p, swing));
+  check("and nothing once they are down", p.health === 0 && last.health === 0 && last.damage > 0);
+  // Healing: the same as someone hurt without milk, at every moment.
+  const a = survivor(100, M.health), b = survivor(100, 0);
+  takeDamage(a, swing); takeDamage(b, swing);
+  let level = true;
+  for (let t = 1; t <= 60 * 60; t++) {
+    HealthRules.regen(a, t, true); HealthRules.regen(b, t, true);
+    level &&= a.health - (a.milkSaved ?? 0) === b.health;
+  }
+  check("what the hunter would see heals like anyone's", level && b.health === 100 && a.health === 100 && a.milkSaved === 0);
 }
 
 console.log(failures === 0 ? "\nAll cow checks passed." : `\n${failures} check(s) FAILED.`);

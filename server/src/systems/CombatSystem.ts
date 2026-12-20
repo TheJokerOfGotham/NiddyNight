@@ -26,6 +26,8 @@ export interface Combatant {
   health: number;
   /** Extra health from milk (takeDamage). */
   milkHealth?: number;
+  milkSaved?: number;
+  seenLoss?: number;
   /** Only "active" survivors can be hit (not downed, captured, escaped...). */
   status: string;
   /** Rescued survivors can't be hurt until this tick. */

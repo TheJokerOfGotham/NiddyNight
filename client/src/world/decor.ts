@@ -12,7 +12,7 @@ export function buildDecor(map: MapDefinition): THREE.Object3D[] {
   const rng = mulberry32(0x5eed);
   const blockers = groundBlockers(map);
   return [
-    ...buildCorn(map, rng), buildGrass(map, rng, blockers), buildWeeds(map, rng, blockers), buildBushes(map, rng, blockers),
+    ...buildCorn(map, rng), buildGrass(map, rng, blockers), buildWeeds(map, rng, blockers), buildFenceGrass(map, rng, blockers),
     buildTrees(map, rng), buildDeadTrees(map, rng),
   ].filter((o): o is THREE.InstancedMesh => o !== null);
 }
@@ -210,9 +210,16 @@ function footprint(sh: MapDefinition["shapes"][number]): Rect {
   let hx: number, hz: number;
   if (sh.kind === "box") {
     const rotated = sh.rot && (sh.rot[0] !== 0 || sh.rot[1] !== 0 || sh.rot[2] !== 0);
-    const r = rotated ? Math.hypot(sh.size[0], sh.size[1], sh.size[2]) / 2 : 0;
-    hx = rotated ? r : sh.size[0] / 2;
-    hz = rotated ? r : sh.size[2] / 2;
+    if (rotated && sh.rot![0] === 0 && sh.rot![2] === 0) {
+      // Turned about the vertical only (the east and west fences): exact, so plants can grow right beside it.
+      const c = Math.abs(Math.cos(sh.rot![1])), sn = Math.abs(Math.sin(sh.rot![1]));
+      hx = (sh.size[0] * c + sh.size[2] * sn) / 2;
+      hz = (sh.size[0] * sn + sh.size[2] * c) / 2;
+    } else {
+      const r = rotated ? Math.hypot(sh.size[0], sh.size[1], sh.size[2]) / 2 : 0;
+      hx = rotated ? r : sh.size[0] / 2;
+      hz = rotated ? r : sh.size[2] / 2;
+    }
   } else if (sh.kind === "cylinder") {
     hx = hz = Math.max(sh.radius, sh.height / 2 * (sh.rot ? 1 : 0));
   } else if (sh.kind === "hip") {
@@ -278,34 +285,46 @@ function buildWeeds(map: MapDefinition, rng: () => number, ground: GroundInfo): 
   return mesh;
 }
 
-/** Bushes: low blobs along the boundary fence and behind buildings, never on routes in the open. */
-function buildBushes(map: MapDefinition, rng: () => number, ground: GroundInfo): THREE.InstancedMesh | null {
-  const count = map.decor.bushCount ?? 0;
+/**
+ * Fence grass: long and short tufts mixed along the boundary fence, thickest at its foot. Thin, spread
+ * blades and no solid mass: a player or prop standing in it must stay visible (it is not cover).
+ */
+function buildFenceGrass(map: MapDefinition, rng: () => number, ground: GroundInfo): THREE.InstancedMesh | null {
+  const count = map.decor.fenceGrassCount ?? 0;
   if (count === 0) return null;
-  const geo = mergeGeometries([
-    gradedColor(new THREE.IcosahedronGeometry(0.55, 0).scale(1.2, 0.8, 1).translate(0, 0.38, 0), 0x182a1c, 0x2f4a2c, 0.8),
-    gradedColor(new THREE.IcosahedronGeometry(0.38, 0).translate(0.45, 0.32, 0.2), 0x1a2c1e, 0x34502f, 0.7),
-  ])!;
-  const mesh = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), count);
+  // Five blades fanning out from the root, 1 m tall before scaling (30 triangles).
+  const blades: THREE.BufferGeometry[] = [];
+  for (let i = 0; i < 5; i++) {
+    const h = 1 - i * 0.11, yaw = i * 2.4;
+    const b = new THREE.ConeGeometry(0.022, h, 3, 1, true).translate(0, h / 2, 0);
+    b.rotateZ(-0.1 - i * 0.07).rotateY(yaw).translate(Math.cos(yaw) * 0.06, 0, -Math.sin(yaw) * 0.06);
+    blades.push(gradedColor(b, 0x24381f, 0x75803f, 1));
+  }
+  const geo = mergeGeometries(blades)!;
+  const mesh = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide }), count);
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), p = new THREE.Vector3();
+  const tint = new THREE.Color();
   const b = map.bounds;
   let placed = 0;
   for (let attempt = 0; attempt < count * 30 && placed < count; attempt++) {
-    // Within 2.5 m inside the boundary fence.
-    const edge = Math.floor(rng() * 4), t = rng(), d = 0.6 + rng() * 1.9;
-    const x = edge === 0 ? b.minX + d : edge === 1 ? b.maxX - d : lerp(b.minX + 1, b.maxX - 1, t);
-    const z = edge === 2 ? b.minZ + d : edge === 3 ? b.maxZ - d : lerp(b.minZ + 1, b.maxZ - 1, t);
-    if (!ground.groundTops.some((g) => insideRect(g, x, z, -0.6))) continue;
-    if (map.decor.corn.some((c) => insideRect(c, x, z, 0.8)) || ground.blockers.some((r) => insideRect(r, x, z, 0.9))) continue;
-    if (map.round.escapes.some((e) => insideRect(e.zone, x, z, 3))) continue;
-    const k = 0.7 + rng() * 0.6;
+    // Within 2.2 m inside the boundary fence, denser towards it.
+    const edge = Math.floor(rng() * 4), t = rng(), d = 0.2 + rng() ** 2 * 2;
+    const x = edge === 0 ? b.minX + d : edge === 1 ? b.maxX - d : lerp(b.minX, b.maxX, t);
+    const z = edge === 2 ? b.minZ + d : edge === 3 ? b.maxZ - d : lerp(b.minZ, b.maxZ, t);
+    if (!ground.groundTops.some((g) => insideRect(g, x, z, -0.1))) continue;
+    if (map.decor.corn.some((c) => insideRect(c, x, z, 0.2)) || ground.blockers.some((r) => insideRect(r, x, z, 0.05))) continue;
+    if (map.decor.grassExclusions.some((g) => insideRect(g, x, z, 0.1))) continue;
+    if (map.round.escapes.some((e) => insideRect(e.zone, x, z, 1))) continue;
+    const h = rng() < 0.5 ? 0.2 + rng() * 0.15 : 0.5 + rng() * 0.25; // short or long (m)
+    const k = 0.6 + h * 0.6;
     q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, rng() * Math.PI * 2);
-    mesh.setMatrixAt(placed++, m.compose(p.set(x, 0, z), q, sc.set(k, k * (0.8 + rng() * 0.4), k)));
+    mesh.setMatrixAt(placed, m.compose(p.set(x, 0, z), q, sc.set(k, h, k)));
+    mesh.setColorAt(placed, tint.setRGB(0.8 + rng() * 0.4, 0.8 + rng() * 0.4, 0.8 + rng() * 0.3));
+    placed++;
   }
   mesh.count = placed;
-  mesh.castShadow = true;
   mesh.receiveShadow = true;
-  mesh.name = "bushes";
+  mesh.name = "fenceGrass";
   mesh.computeBoundingSphere();
   return mesh;
 }

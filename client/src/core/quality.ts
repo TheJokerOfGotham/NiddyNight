@@ -23,7 +23,7 @@ export interface QualitySettings {
   viewDistance: number;
   /** Fog: plain exponential, or height fog that hugs the ground. */
   heightFog: boolean;
-  /** Fraction of the full grass / weeds / tree / bush instances drawn. */
+  /** Fraction of the full grass / weeds / tree instances drawn. */
   vegetation: number;
   /** Grass is not drawn beyond this distance (m). */
   grassDistance: number;

@@ -198,6 +198,8 @@ try {
   const atk = S4.attacks[S4.attacks.length - 1];
   const moved = dist2(S4.room.state.entities!.get(decoyId)!, before);
   check("decoy: a hit looks like any hit (same {by, impact} broadcast), the decoy is knocked back", !!atk && Object.keys(atk).sort().join() === "by,impact" && !!atk.impact && moved > 0.4, `pushed ${moved.toFixed(2)} m`);
+  const told = H.hits.at(-1);
+  check("decoy: the hunter is told its health exactly as for a survivor", told?.target === decoyId && Object.keys(told).sort().join() === "damage,health,target" && told.health === AB.decoy.health - BALANCE.melee.damage, JSON.stringify(told));
   check("decoy: no 'hurt' goes to anyone (its owner included)", survivors.every((s, i) => s.hurts.length === hurtsBefore[i]));
 
   // ---- Doors

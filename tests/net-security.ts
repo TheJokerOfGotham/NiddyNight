@@ -408,6 +408,7 @@ try {
   check("survivors never receive their teammates' copies as entities (only decoys: at most one was ever out)", survivorEntityLeak === 0);
   check("private messages: only the hunter ever received scan or camp messages; nobody but the victim a 'hurt'",
     survivors.every((s) => s.received.every((m) => m.type !== "scan" && m.type !== "camp")) && !H.received.some((m) => m.type === "hurt") && !S1.received.some((m) => m.type === "hurt"));
+  check("private messages: only the hunter ever received a target's health ('hit')", all.every((b) => b === H || !b.received.some((m) => m.type === "hit")) && !spectator.received.some((m) => m.type === "hit"));
   // A survivor is downed while the spectator watches: team-only events must not reach the spectator.
   const evBefore = spectator.events.length;
   await tp(S4, [-6, 0, -12]);

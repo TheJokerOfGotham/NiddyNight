@@ -10,6 +10,7 @@ import {
   type NetRoomState,
   type NoticeMessage,
   type AttackMessage,
+  type HitMessage,
   type HurtMessage,
   type RoundEventMessage,
   type ScanResultMessage,
@@ -30,6 +31,8 @@ export interface ConnectionEvents {
   onNotice(msg: NoticeMessage): void;
   onAttack(msg: AttackMessage): void;
   onHurt(msg: HurtMessage): void;
+  /** Hunter only: the health of a survivor or decoy they just hit. */
+  onHit(msg: HitMessage): void;
   onEvent(msg: RoundEventMessage): void;
   /** Hunter only: Prop Scan result. */
   onScan(msg: ScanResultMessage): void;
@@ -93,6 +96,7 @@ export class NetworkClient {
     room.onMessage(ServerMessage.Notice, (msg: NoticeMessage) => events.onNotice(msg));
     room.onMessage(ServerMessage.Attack, (msg: AttackMessage) => events.onAttack(msg));
     room.onMessage(ServerMessage.Hurt, (msg: HurtMessage) => events.onHurt(msg));
+    room.onMessage(ServerMessage.Hit, (msg: HitMessage) => events.onHit(msg));
     room.onMessage(ServerMessage.Event, (msg: RoundEventMessage) => events.onEvent(msg));
     room.onMessage(ServerMessage.Scan, (msg: ScanResultMessage) => events.onScan(msg));
     room.onMessage(ServerMessage.SkillCheck, (msg: SkillCheckMessage) => events.onSkillCheck(msg));

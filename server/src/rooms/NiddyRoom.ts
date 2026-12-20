@@ -54,6 +54,7 @@ import {
   type VoiceConfigMessage,
   type JoinOptions,
   type AttackMessage,
+  type HitMessage,
   type HurtMessage,
   type MoveState,
   type NoticeMessage,
@@ -179,6 +180,8 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
   /** Anonymous entity keys: a disguised player's copy (re-keyed on every transform), and decoys. */
   private readonly copyKeys = new Map<string, { key: string; prop: number }>();
   private readonly decoyKeys = new Map<string, string>();
+  /** Survivors and decoys the hunter hit this tick (reportHits). */
+  private readonly hits: Array<{ hunter: string; victim: string; damage: number; health: number }> = [];
   private code = "";
   private tickTimeTotal = 0;
   /** Time spent mirroring state and applying per-client visibility (part of the tick). */
@@ -584,6 +587,7 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     this.flushPlayers();
     this.flushEntities();
     this.updateVisibility();
+    this.reportHits();
     this.syncTimeTotal += performance.now() - s0;
   }
 
@@ -1185,11 +1189,28 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     this.flushProps();
   }
 
-  /** After a hit (swing or slam): tell the victim (players only), sync the push, interrupt channels. */
+  /**
+   * Tells the hunter the health of whoever they hit this tick, named by what the hunter
+   * receives for them. After updateVisibility, so a disguise that just broke or a survivor who
+   * went down is already named as the body they now are. A target the hunter isn't sent is skipped.
+   */
+  private reportHits(): void {
+    for (const h of this.hits) {
+      const key = this.decoyKeys.get(h.victim) ?? this.copyKeys.get(h.victim)?.key;
+      const seen = key ? this.visibility.visible(h.hunter)?.entities.has(key) : this.visibility.seesBody(h.hunter, h.victim);
+      if (!seen) continue;
+      const msg: HitMessage = { target: key ?? h.victim, damage: h.damage, health: h.health };
+      this.runtime.get(h.hunter)?.client.send(ServerMessage.Hit, msg);
+    }
+    this.hits.length = 0;
+  }
+
+  /** After a hit (swing or slam): note it for the hunter (reportHits), tell the victim (players only), sync the push, interrupt channels. */
   private hurt(hunterId: string, victimId: string, damage: number, victim: RoundPlayer & Combatant, tick: number): void {
     const hunterBody = this.bodies.get(hunterId)!;
     const vb = this.bodies.get(victimId);
     const player = this.players.get(victimId);
+    this.hits.push({ hunter: hunterId, victim: victimId, damage, health: victim.health });
     if (player) {
       const disguised = this.propSystem.propOf(victimId) !== NO_PROP;
       const broke = HealthRules.hurt(player, damage, tick, disguised, player.health <= 0);

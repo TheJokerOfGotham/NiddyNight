@@ -36,6 +36,7 @@ The revamped "Moonlit lantern" UI (introduced in commit `1c141f3`) is the author
 | Key / mouse / controller glyphs | `client/src/ui/glyphs.ts` |
 | Interface and mouse preferences | `client/src/ui/uiSettings.ts` |
 | Full-screen buttons | `client/src/ui/fullscreen.ts` |
+| Health bars over targets the hunter hit | `client/src/ui/HitHealth.ts` (`HitHealth`) |
 | Minimap (generated SVG) | `client/src/ui/Minimap.ts` (`Minimap`) |
 | How to Play slideshow and its content | `client/src/ui/Tutorial.ts`, `client/src/ui/tutorialSlides.ts` |
 | Character lineup (3D scene plus projected name tags) | `client/src/ui/LineupView.ts` (`LineupView`) |
@@ -255,6 +256,7 @@ These already exist. Do not build a new toast or alert component.
 |---|---|---|
 | Short feedback to the player's own action ("why that didn't work") | `Hud.flashNotice(text)` | Near the crosshair, 1.8 s |
 | A dog bite: red edge and tooth marks toward the dog | `Hud.flashBite(angle)` | Full screen, under the HUD, fades in 0.7 s |
+| Hunter: the health of a survivor they just hit | `Hud.hitHealth` (`HitHealth`) | Bar over the target with the damage, marker on the crosshair; 3 s after the last hit |
 | Something that happened in the round | `Hud.feed(text)` | Top right, fades after 6 s, max 5 lines |
 | What the player can do right here, right now | `Hud.setPrompt(text)` | Persistent, bottom centre |
 | Match phase / lobby status | `Hud.setMatch(role, banner)` | Top centre under the role badge |

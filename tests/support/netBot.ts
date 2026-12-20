@@ -11,7 +11,7 @@ import type RAPIER from "@dimforge/rapier3d-compat";
 import {
   Button, ClientMessage, FARM_MAP, FIXED_DT, HUMAN_FORM, NO_PROP, PLAYER_CENTER_HEIGHT, PropColliders, DoorColliders, ServerMessage, TRACTOR, TRUCK, TractorCollider,
   allowedButtons, insideRect, createFormCollider, createMoveState, createPhysicsWorld, encodeInputFrame, findTransformTarget, formFor, propType, setColliderForm, stepMovement, viewOrigin,
-  type AttackMessage, type DriveInput, type FormSpec, type HurtMessage, type InputFrame, type MoveState, type NetRoomState, type NoticeMessage, type PhysicsWorld,
+  type AttackMessage, type DriveInput, type FormSpec, type HitMessage, type HurtMessage, type InputFrame, type MoveState, type NetRoomState, type NoticeMessage, type PhysicsWorld,
   type Role, type RoundEventMessage, type SurvivorStatus, type ScanResultMessage, type SkillCheckMessage, type VoiceSignalIn,
 } from "@niddynight/shared";
 
@@ -86,6 +86,7 @@ export class NetBot {
   readonly notices: NoticeMessage[] = [];
   readonly attacks: AttackMessage[] = [];
   readonly hurts: HurtMessage[] = [];
+  readonly hits: HitMessage[] = [];
   readonly events: RoundEventMessage[] = [];
   /** Voice peer lists the server sent (latest last), relayed voice signals, and hunter-proximity levels. */
   readonly voicePeers: string[][] = [];
@@ -103,6 +104,7 @@ export class NetBot {
     room.onMessage(ServerMessage.Notice, (m: NoticeMessage) => this.notices.push(m));
     room.onMessage(ServerMessage.Attack, (m: AttackMessage) => this.attacks.push(m));
     room.onMessage(ServerMessage.Hurt, (m: HurtMessage) => this.hurts.push(m));
+    room.onMessage(ServerMessage.Hit, (m: HitMessage) => { this.hits.push(m); this.received.push({ type: ServerMessage.Hit, msg: m }); });
     room.onMessage(ServerMessage.Event, (m: RoundEventMessage) => this.events.push(m));
     room.onMessage(ServerMessage.Scan, (m: ScanResultMessage) => this.scans.push(m));
     room.onMessage(ServerMessage.SkillCheck, (m: SkillCheckMessage) => this.skillChecks.push(m));

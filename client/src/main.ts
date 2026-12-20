@@ -97,6 +97,7 @@ async function main(): Promise<void> {
       onNotice: (msg) => s.onNotice(msg),
       onAttack: (msg) => s.onAttack(msg),
       onHurt: (msg) => s.onHurt(msg),
+      onHit: (msg) => s.onHit(msg),
       onEvent: (msg) => s.onEvent(msg),
       onScan: (msg) => s.onScan(msg),
       onSkillCheck: (msg) => s.onSkillCheck(msg),

@@ -66,6 +66,7 @@ Copies and decoys follow exactly the same rule, so their arrival and departure l
 | `notice` | server → client | the requester | why their request was refused (code, input seq) |
 | `attack` | server → client | the hunter; clients that receive the hunter's body; anyone within 25 m (audible). Everyone outside a round. | `{by, impact}`: identical for a wall, an ordinary prop, a decoy or a survivor |
 | `hurt` | server → client | the struck survivor | damage, new health, the position of the hunter, or of the farm dog (`by: "dog"`), for the blow's direction |
+| `hit` | server → client | the hunter, for each survivor or decoy their own swing or slam hit | `{target, damage, health}`. `target` is a key the hunter is already being sent: the anonymous entity key (copy or decoy alike), or the session id in human form. Nothing for a wall or an ordinary prop; no milk or disguise health |
 | `scan` | server → client | the hunter | `{count, quadrants}`: no ids, positions or distances |
 | `skill_check` | server → client | the survivor doing the check | machine index and the needle's timing window |
 | `voice_peers` | server → client | each client, its own list | session ids it may have a voice connection with |
@@ -102,7 +103,7 @@ Copies and decoys follow exactly the same rule, so their arrival and departure l
 - **The separate `decoys` map** (M6) is merged into anonymous `entities`. No owner, no
   decoy/copy flag, random keys.
 - **A survivor's `health`, exact `status` (downed), `action`, cooldowns and decoy count** are
-  team-only.
+  team-only. The one exception is the `hit` message: the health left after the hunter's own hit.
 - **A disguised survivor's position and prop id** are never sent to the hunter or to a
   spectator; only anonymous entities are, and only when potentially visible.
 - **The hunter's body** is not sent to survivors who couldn't see the hunter. (A head-jump event

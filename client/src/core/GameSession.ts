@@ -19,6 +19,7 @@ import {
   FIXED_DT_MS,
   NO_PROP,
   PLAYER_COLORS,
+  PLAYER_SHAPE,
   PROP_RULES,
   allowedButtons,
   SIM_TICKS_PER_INPUT_SEND,
@@ -35,6 +36,7 @@ import {
   viewRayHit,
   type AttackMessage,
   type FormSpec,
+  type HitMessage,
   type HurtMessage,
   type InputFrame,
   type MoveInput,
@@ -92,6 +94,7 @@ import type { MenuNav } from "../ui/MenuNav.js";
 import { Minimap, type GateLook, type MinimapView, type MinimapMate } from "../ui/Minimap.js";
 import { LocalPlayer } from "../player/LocalPlayer.js";
 import { RemotePlayer, SWING_SECONDS } from "../player/RemotePlayer.js";
+import type { HitPlace } from "../ui/HitHealth.js";
 import type { CrosshairState, Hud, LobbyRow } from "../ui/Hud.js";
 import { LineupView, type LineupRow } from "../ui/LineupView.js";
 import type { PropView } from "../world/PropView.js";
@@ -843,7 +846,7 @@ export class GameSession {
       const [x, y, z] = msg.impact;
       this.effects.impact(x, y, z);
       // Our own swing connected with something: a short kick of the view and the pad. The same for a
-      // wall, a prop or a disguised player (the server tells us no more), so it confirms contact only.
+      // wall, a prop or a disguised player; what a hit on a survivor (or decoy) cost comes in onHit.
       if (msg.by === this.selfId) this.kick(0.022, 0.35, 90);
       // Struck a prop (original or copy alike): it sounds like what it is made of and its loose parts jump.
       const hit = this.propView.nearestAt(x, y, z, 0.6);
@@ -1015,6 +1018,41 @@ export class GameSession {
     if (msg.disguiseBroken) this.hud.flashNotice("Your disguise broke!");
   }
 
+  /** Hunter: our swing or slam hit a survivor or a decoy (the same bar for both). */
+  onHit(msg: HitMessage): void {
+    this.hud.hitHealth.hit(msg, performance.now());
+  }
+
+  /**
+   * Where the health bar of someone we hit goes on screen: just above them, or at the top of the
+   * view when they stand so close that it would be off it. Hidden behind walls: we are still sent
+   * them for a moment after losing sight, and the bar must not show what the scene doesn't.
+   */
+  private hitBarPlace(target: string): HitPlace {
+    const r = this.entityTracks.get(target) ?? this.remotes.get(target);
+    if (!r || !r.inPlay) return null;
+    let top: number;
+    // In human form: clear of the name label (RemotePlayer), which floats 0.35 m over the head.
+    if (r.renderProp === NO_PROP) top = r.renderPos.y + PLAYER_SHAPE.halfHeight + PLAYER_SHAPE.radius + 0.35;
+    else {
+      const f = this.formOf(r.renderProp);
+      const b = bodyBounds(f, { pose: poseFromLean(f, r.renderTiltX, r.renderTiltZ), tiltX: r.renderTiltX, tiltZ: r.renderTiltZ, heading: r.renderHeading });
+      top = r.renderPos.y + f.centerToBase + b.height;
+    }
+    const cam = this.renderer.camera;
+    const eye = cam.position;
+    const d = { x: r.renderPos.x - eye.x, y: top - eye.y, z: r.renderPos.z - eye.z };
+    const dist = Math.hypot(d.x, d.y, d.z) || 1;
+    const ray = new RAPIER.Ray(eye, { x: d.x / dist, y: d.y / dist, z: d.z / dist });
+    if (this.local!.phys.world.castRay(ray, Math.max(0, dist - 0.1), true, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS)) return "hidden";
+    cam.updateMatrixWorld();
+    const v = this.hitBarPoint.set(r.renderPos.x, top + 0.15, r.renderPos.z).project(cam);
+    if (v.z > 1 || Math.abs(v.x) > 1) return "hidden";
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+    return { x: ((v.x + 1) / 2) * window.innerWidth, y: Math.max(7 * rem, ((1 - v.y) / 2) * window.innerHeight) };
+  }
+  private readonly hitBarPoint = new THREE.Vector3();
+
   /** A brief view shake (stronger wins over one already running), with an optional rumble. */
   private kick(amp: number, rumble: number, rumbleMs: number): void {
     // "Reduce motion" (Settings): no view shake, the rumble alone.
@@ -1141,6 +1179,8 @@ export class GameSession {
     else this.hud.setCrosshair("none");
     this.updateHeadJumpCue();
     this.updateHud(now);
+    if (this.role === "hunter" && this.room?.phase === "active") this.hud.hitHealth.update(performance.now(), (id) => this.hitBarPlace(id));
+    else this.hud.hitHealth.clear();
 
     // Throttled: writing DOM text every frame would cost layout work for nothing.
     if (now - this.lastDebugUpdate > 200) {

@@ -887,11 +887,15 @@ rescue) is used only by test rooms on a `TEST_HOOKS=1` server.
   hit a wall, an ordinary prop or a disguised player. Every client plays the hunter's swing and the
   same dust puff and thump at the impact point. Only the struck survivor receives a `hurt` message
   (red screen edge and health bar).
-  - The hunter gets no hit marker and no damage numbers; their HUD is tested to stay unchanged.
-    When their own swing lands on anything (wall, prop or player alike, so nothing is revealed),
+  - When the hunter's swing or slam hits a survivor, only the hunter gets a `hit` message: the
+    target's health floats over it as a bar with the damage, for 3 s after the last hit, and a marker
+    flashes on the crosshair. A disguised survivor and a decoy get exactly the same bar; a wall or an
+    ordinary prop gets none. The bar hides behind walls and goes when the server stops sending the target.
+    When their own swing lands on anything (wall, prop or player alike),
     the view gives a short kick and a controller rumbles. The struck survivor's view jolts as the
     red edge flashes. Both kicks are skipped with "Reduce motion".
-  - What gives a disguise away is the copy being knocked back, as it would in reality.
+  - What gives a disguise away is the copy being knocked back, as it would in reality, and the
+    health bar that comes with it.
 - **Disguise health:** a disguise has its own pool, smaller than a human's 100: small 60, medium
   80, large 90 (`BALANCE.propHealth`). A hit on a disguised survivor costs human health as before
   **and** wears the disguise down by the same amount. When the pool reaches 0 (and the hit didn't
@@ -1108,7 +1112,8 @@ when "guarded") is gone. Survivors answer a camping hunter differently now:
 - **Prompt:** what pressing E does here ("E  Close the front door", "E  Rig the farm bell…").
 - **Results:** winner, result, escaped, captured, objectives, round time; back to the lobby
   countdown.
-- Nothing is ever drawn on or above a disguise.
+- Nothing is ever drawn on or above a disguise, except the hunter's health bar over one they just
+  hit (the same over a decoy).
 - **M7:** a title screen, a lobby panel (room code, copy invite link, roster with ready ticks, the
   Ready button and its requirements), a "Reconnecting…" overlay with retry, a network-quality dot
   with ping, an Esc menu with Controls / Audio / Graphics tabs, and a results screen with every

@@ -3,6 +3,7 @@ import { PAD_BUTTON, bindings } from "../input/bindings.js";
 import { inputDevice } from "../input/device.js";
 import type { Confirm } from "./Dialogs.js";
 import { el } from "./dom.js";
+import { HitHealth } from "./HitHealth.js";
 import { actionTok, keyTok, padTok, renderRich, richHtml } from "./glyphs.js";
 import type { MenuNav } from "./MenuNav.js";
 
@@ -87,6 +88,8 @@ export interface HudHandlers {
  * set as text; hint strings may carry key / button glyph tokens (glyphs.ts).
  */
 export class Hud {
+  /** Hunter: health bars over the survivors they just hit. */
+  readonly hitHealth = new HitHealth();
   private readonly root = el("hud");
   private readonly pause = el("pause");
   private readonly banner = el("banner");
@@ -326,6 +329,7 @@ export class Hud {
     this.lastMatchKey = "";
     this.setHealth(null, 1);
     this.setCooldown(null);
+    this.hitHealth.clear();
     this.setRoundInfo(null, false, "");
     this.setGuide(null);
     this.setAction(null, 0);

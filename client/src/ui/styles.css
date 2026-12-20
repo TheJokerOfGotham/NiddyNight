@@ -337,6 +337,30 @@ input[type="range"].nav-focus { outline-offset: 0; border-radius: 1rem; }
   -webkit-mask: radial-gradient(circle, transparent 8px, #000 9px); mask: radial-gradient(circle, transparent 8px, #000 9px);
   background: conic-gradient(rgba(255, 255, 255, 0.75) var(--p, 100%), rgba(255, 255, 255, 0.12) 0);
 }
+/* The hunter hit a survivor: a marker on the crosshair, and their health floating above them. */
+#hit-marker {
+  position: absolute; left: 50%; top: 50%; width: 2.4rem; height: 2.4rem; margin: -1.2rem 0 0 -1.2rem; pointer-events: none;
+  fill: none; stroke: #fff; stroke-width: 2.5; stroke-linecap: round; filter: drop-shadow(0 0 2px #000); opacity: 0; transition: opacity 180ms ease-out;
+}
+#hit-marker.on { opacity: 1; transition: none; }
+#hit-bars { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.hit-bar { position: absolute; left: 0; top: 0; transition: opacity 280ms linear; }
+.hit-bar.fading { opacity: 0; }
+.hb-track {
+  position: absolute; left: -5.5rem; bottom: 0; width: 11rem; height: 0.85rem; border-radius: 1rem; overflow: hidden;
+  background: var(--ink-0); border: 1px solid var(--line-strong);
+}
+.hb-fill, .hb-trail { position: absolute; left: 0; top: 0; bottom: 0; }
+.hb-fill { background: linear-gradient(90deg, #4fb35e, #7ee08a); transition: width 120ms ease-out; }
+.hit-bar.injured .hb-fill { background: linear-gradient(90deg, #c47b1f, #f0aa45); }
+.hit-bar.critical .hb-fill { background: linear-gradient(90deg, #a8251b, #ef5a4c); }
+/* What the blow took: stays pale for a moment, then drains. */
+.hb-trail { background: var(--text); opacity: 0.75; transition: width 450ms ease-in 250ms; }
+.hb-damage {
+  position: absolute; left: 6rem; bottom: -0.35rem; font-size: 1.2rem; font-weight: 800; line-height: 1.3; color: var(--accent-hi);
+  text-shadow: 0 1px 3px #000; font-variant-numeric: tabular-nums; transition: opacity 250ms linear;
+}
+.hb-damage.off { opacity: 0; }
 #action {
   position: absolute; left: 50%; top: calc(50% + 2.8rem); width: 17rem; height: 1.15rem; transform: translateX(-50%);
   border-radius: 1rem; background: var(--ink-0); border: 1px solid var(--line-strong); overflow: hidden;
@@ -521,7 +545,7 @@ input[type="range"].nav-focus { outline-offset: 0; border-radius: 1rem; }
 .blind-inner { display: flex; flex-direction: column; align-items: center; gap: 0.6rem; text-align: center; }
 .blind-eyebrow { font-family: var(--font-display); font-size: 1rem; letter-spacing: 0.3em; text-transform: uppercase; color: var(--hunter); }
 #blind p { margin: 0; font-size: 1.4rem; color: var(--muted); white-space: pre-line; }
-#crosshair, #headjump-cue, #cooldown, #scan, #stun, #skillcheck, #action, #notice, #prompt, .hud-vitals, #abilities, #debug-overlay { z-index: 3; }
+#crosshair, #hit-marker, #headjump-cue, #cooldown, #scan, #stun, #skillcheck, #action, #notice, #prompt, .hud-vitals, #abilities, #debug-overlay { z-index: 3; }
 #hud .hud-top #alert { position: relative; z-index: 3; }
 
 /* Results. */

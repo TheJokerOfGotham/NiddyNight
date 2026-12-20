@@ -351,6 +351,7 @@ await click(hunter.page);
 await sleep(150);
 const plain = await snap(hunter.page);
 await sleep(500);
+check("swinging at an ordinary prop: no health bar", (await hunter.page.locator(".hit-bar").count()) === 0);
 check("swinging at an ordinary prop: impact effect, nobody hurt", plain.effectsActive > 0 && (await snap(victim.page)).me!.health === BALANCE.survivor.maxHealth);
 
 // ---------------- swing at the disguised survivor ----------------
@@ -365,6 +366,14 @@ await click(hunter.page);
 await sleep(120);
 // Read the ring before the screenshot: a slow screenshot can outlast the 0.8 s cooldown.
 const coolVisible = !(await hunter.page.isHidden("#cooldown"));
+// Against the survivor's own health, not a fixed number: the farm dog may have bitten them too.
+const barShown = await waitFor(async () => {
+  const width = await hunter.page.evaluate(() => {
+    const b = document.querySelector<HTMLElement>(".hit-bar");
+    return b && !b.hidden ? b.querySelector<HTMLElement>(".hb-fill")!.style.width : "";
+  });
+  return width === `${Math.round(((await snap(victim.page)).me!.health / BALANCE.survivor.maxHealth) * 100)}%`;
+}, 1500);
 await hunter.page.screenshot({ path: `${OUT}/07-hunter-swing-hits-disguised-survivor.png` });
 const hit = await waitFor(async () => (await snap(victim.page)).me!.health === BALANCE.survivor.maxHealth - BALANCE.melee.damage, 2000);
 await sleep(100);
@@ -376,7 +385,9 @@ check("the hunter's swing hits: the survivor loses health", hit, healthText);
 check("survivor HUD shows the injury (health bar and red edge)", healthText === `${BALANCE.survivor.maxHealth - BALANCE.melee.damage} / ${BALANCE.survivor.maxHealth}` && /injured|flash/.test(injured), injured);
 check("both screens show the impact effect", (vAfter.effectsEmitted as number) > emittedBefore, `${emittedBefore} -> ${vAfter.effectsEmitted} bursts`);
 const hudAfter = await hunterInfo();
-check("hunter HUD: swing cooldown shown; no other change reveals the hit", coolVisible && hudAfter === hudBefore, hudAfter === hudBefore ? "" : `${hudBefore}  ->  ${hudAfter}`);
+check("hunter: the target's health floats over it after a hit", barShown);
+check("the health bar goes away by itself", await waitFor(async () => (await hunter.page.locator(".hit-bar").count()) === 0, 5000));
+check("hunter HUD: swing cooldown shown; the rest of the HUD is unchanged by the hit", coolVisible && hudAfter === hudBefore, hudAfter === hudBefore ? "" : `${hudBefore}  ->  ${hudAfter}`);
 const pushed = Math.hypot(vAfter.local!.x - copyAt.x, vAfter.local!.z - copyAt.z);
 check("knockback pushes the copy away", pushed > 0.4, `${pushed.toFixed(2)} m`);
 

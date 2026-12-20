@@ -37,6 +37,7 @@ message size (`server/src/index.ts`, sized for a WebRTC SDP).
 | `notice` | `NoticeMessage` (a refusal code) | the requester |
 | `attack` | `AttackMessage` | clients that can see or hear the swing |
 | `hurt` | `HurtMessage` (`by: "dog"` for a bite) | the survivor who was hit |
+| `hit` | `HitMessage` (`target`, `damage`, `health`) | the hunter, per survivor or decoy their swing or slam hit |
 | `event` | `RoundEventMessage` | per `kind`; recipients are documented on each kind in `messages.ts` |
 | `scan` | `ScanResultMessage` | the hunter |
 | `skill_check` | `SkillCheckMessage` | the survivor doing the check |

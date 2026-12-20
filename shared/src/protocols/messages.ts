@@ -39,6 +39,8 @@ export const ServerMessage = {
   Attack: "attack",
   /** Sent only to the survivor who was hit (HurtMessage). */
   Hurt: "hurt",
+  /** Sent only to the hunter: their swing or slam hit this survivor or decoy (HitMessage). */
+  Hit: "hit",
   /** Round events for the HUD feed (RoundEventMessage). Each kind goes only to the players it concerns. */
   Event: "event",
   /** The hunter's Prop Scan result (ScanResultMessage), sent to the hunter only. */
@@ -167,6 +169,18 @@ export interface HurtMessage {
   disguiseBroken: boolean;
   /** Absent: the hunter. */
   by?: "dog";
+}
+
+/**
+ * The hunter hit someone: their health, for the bar over the target. One message per target.
+ * Identical for a disguised survivor and a decoy; never says who a copy is.
+ */
+export interface HitMessage {
+  /** What the hunter already receives: an entity key (copy or decoy), or a session id (human form). */
+  target: string;
+  damage: number;
+  /** Health left (of BALANCE.survivor.maxHealth). The disguise's own health is not told. */
+  health: number;
 }
 
 /** Why the server refused a prop action. Clients map these to short HUD hints. */

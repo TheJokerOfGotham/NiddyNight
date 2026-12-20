@@ -140,6 +140,10 @@ try {
   check("a valid swing damages the disguised survivor; every survivor sees the new health, the hunter is never sent it", hit && !seenIn(host, victimId)!.hasTeam && hpOn(host) === undefined, rooms.map(hpOn).join(","));
   const farOut = [S2, S3].filter((b) => !b.seen(H.id)!.hasBody && Math.hypot(b.server.x - H.server.x, b.server.z - H.server.z) > 25);
   check("clients that can see (or hear) the hunter are told about the swing; far, out-of-sight ones are not", S1.attacks.length === nAttacks + 1 && S1.attacks.at(-1)!.impact !== null && farOut.every((b) => b.attacks.length === farBefore[[S2, S3].indexOf(b)]), `${farOut.length} far survivor(s) got nothing`);
+  const told = H.hits[0];
+  check("only the hunter is told the health of who they hit, named by the anonymous entity (never who it is)",
+    H.hits.length === 1 && bots.every((b) => b === H || b.hits.length === 0) && !!told && !!H.room.state.entities?.get(told.target) && !bots.some((b) => b.id === told.target) &&
+    Object.keys(told).sort().join() === "damage,health,target" && told.health === BALANCE.survivor.maxHealth - BALANCE.melee.damage && told.damage === BALANCE.melee.damage, JSON.stringify(H.hits));
   check("only the victim is told it was hurt", S1.hurts.length === 1 && S2.hurts.length === 0 && S1.hurts[0]!.health === BALANCE.survivor.maxHealth - BALANCE.melee.damage);
   // Prop physics update: the disguise has its own (team-only) health pool, worn down by the same hit.
   const worn = BALANCE.propHealth.medium - BALANCE.melee.damage;
@@ -174,7 +178,7 @@ try {
   await sleep(400);
   const ev = S1.attacks.at(-1);
   check("hitting an ordinary prop: same swing event, no damage, nobody hurt", S1.attacks.length === plain + 1 && !!ev && Object.keys(ev).sort().join() === "by,impact" && ev.impact !== null &&
-    bots.slice(1).map((b) => b.server.health).join() === healthBefore && S1.hurts.length === 1);
+    bots.slice(1).map((b) => b.server.health).join() === healthBefore && S1.hurts.length === 1 && H.hits.length === 1);
   // Out of range: S3 is somewhere else on the farm.
   await sleep((BALANCE.melee.cooldownTicks / 60) * 1000 + 100);
   const s3hp = S3.server.health;

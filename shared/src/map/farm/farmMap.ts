@@ -111,7 +111,7 @@ function buildFarmMap(): MapDefinition {
       // Milestone 8: the farm is ~2x the area; decoration counts grow less than that (perf budget).
       grassCount: 5600,
       weedCount: 1100,
-      bushCount: 170,
+      fenceGrassCount: 2200,
       deadTreeCount: 48,
       treeRing: { outer: rect(BOUNDS.minX - 30, BOUNDS.maxX + 30, BOUNDS.minZ - 30, BOUNDS.maxZ + 30), inner: rect(BOUNDS.minX - 2, BOUNDS.maxX + 2, BOUNDS.minZ - 2, BOUNDS.maxZ + 2), count: 300 },
       dirtPaths: [

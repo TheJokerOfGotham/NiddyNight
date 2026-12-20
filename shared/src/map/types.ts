@@ -127,9 +127,9 @@ export interface DecorDefinition {
   groundPatches: Array<{ rect: Rect; color: number }>;
   /** No grass tufts inside these (building interiors). */
   grassExclusions: Rect[];
-  /** Milestone 7 vegetation: weed clumps along walls and fences, bushes by the boundary, bare dead trees in the tree line. */
+  /** Milestone 7 vegetation: weed clumps along walls and fences, long and short grass along the boundary fence, bare dead trees in the tree line. */
   weedCount?: number;
-  bushCount?: number;
+  fenceGrassCount?: number;
   deadTreeCount?: number;
 }
 

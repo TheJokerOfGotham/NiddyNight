@@ -71,7 +71,9 @@ Read the one section you need. Behaviour is described at length in the linked RE
 ## Abilities
 
 - **Code:** `server/src/systems/AbilitySystem.ts`; burst and slam wind-up live in the shared movement step; client `client/src/fx/AbilityFx.ts`
-- **Constraints:** scan results are `{count, quadrants}` and nothing more; decoys are bodies in
+- **Constraints:** scan results are `{count, quadrants}` and nothing more; scan and slam both
+  measure 3D distance from the hunter's body centre (the slam also needs line of sight, the scan
+  doesn't), and the slam's visuals show its real radius; decoys are bodies in
   `PlayerBodies` with no input and are removed on round end and owner leave.
 - **Tests:** `test:chaos`; `test:net-chaos`
 - **More:** [README › Abilities](../README.md#abilities-milestone-6)

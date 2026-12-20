@@ -193,7 +193,7 @@ export const TUTORIALS: Record<TutorialRole, { title: string; blurb: string; sli
         alt: "The hunter winding up a Ground Slam, with a red danger ring on the ground around them.",
         heading: "Read the hunter",
         lines: [
-          "A red ring on the ground means a Ground Slam is coming. Get clear of it.",
+          "A red sphere around the hunter means a Ground Slam is coming. Get clear: jumping won't save you.",
           "A heartbeat and darkening screen edges mean the hunter is close.",
           "The feed warns you when the hunter's scan picks you up.",
         ],

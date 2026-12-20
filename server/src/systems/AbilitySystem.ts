@@ -119,22 +119,21 @@ export class AbilitySystem {
   /**
    * The slam's shockwave, at the moment the hunter's wind-up ends. Hits every
    * active, unprotected survivor (disguised or in human form, like a swing) and
-   * decoy within the radius that the slam can "see" (walls and closed doors
-   * shield). Knockback and tip like a swing, but harder; a little damage that never downs.
+   * decoy inside a sphere around the hunter's body (so jumping or climbing on
+   * something is no escape) that the slam can "see" (walls, floors and closed
+   * doors shield). Knockback and tip like a swing, but harder; a little damage that never downs.
    */
   slam(hunterId: string, tick: number, actors: ReadonlyMap<string, Combatant>): SlamHit[] {
     const hb = this.bodies.get(hunterId);
     if (!hb) return [];
-    const feet = hb.state.y + hb.form.centerToBase;
-    const origin = { x: hb.state.x, y: feet + 0.4, z: hb.state.z };
+    const origin = { x: hb.state.x, y: hb.state.y, z: hb.state.z };
     const hits: SlamHit[] = [];
     for (const [id, a] of actors) {
       if (id === hunterId || a.role !== "survivor" || !a.alive || a.status !== "active" || tick < a.protectedUntil) continue;
       const b = this.bodies.get(id);
       if (!b) continue;
+      if (Math.hypot(b.state.x - origin.x, b.state.y - origin.y, b.state.z - origin.z) > S.slam.radius) continue;
       const base = b.state.y + b.form.centerToBase;
-      if (Math.abs(base - feet) > S.slam.maxHeightDiff) continue;
-      if (Math.hypot(b.state.x - origin.x, b.state.z - origin.z) > S.slam.radius) continue;
       const mid = { x: b.state.x, y: base + Math.min(0.5, (b.form.type?.collision.height ?? 1) / 2), z: b.state.z };
       if (!this.clear(origin, mid, this.bodies.props.collider(b.form.prop))) continue;
       const damage = takeDamage(a, S.slam.damage, S.slam.minHealthLeft);

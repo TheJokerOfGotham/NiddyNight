@@ -1141,12 +1141,13 @@ when "guarded") is gone. Survivors answer a camping hunter differently now:
 
 Optional, never shown automatically: a **How to Play** button on the title screen, in the
 lineup, in the lobby panel and in the Esc menu opens a screenshot slideshow with separate
-**Survivor** (10 slides) and **Hunter** (9 slides) tutorials, each starting with the character
-lineup (picking a role, going to the farm, getting ready). In a room it opens on your role or
-lobby pick.
+**Survivor** (8 slides) and **Hunter** (7 slides) tutorials, each starting with the character
+lineup (picking a role, going to the farm, getting ready). One slide per mechanic a new player must
+know, describing how things work rather than how to play; the survivor's last slide gathers the
+extras (cows, bells, lights, tractor, rolling, spectating). In a room it opens on your role or lobby pick.
 
 - Each slide is a real in-game screenshot (960×540 WebP, ~20 KB, in `client/public/tutorial/`)
-  with highlights, arrows and labels drawn over it, a heading and 2–3 lines. The content is data
+  with highlights, arrows and labels drawn over it, a heading and 2–3 short lines. The content is data
   in `client/src/ui/tutorialSlides.ts` (numbers checked against `balance.ts`; keep them in step);
   `client/src/ui/Tutorial.ts` renders it.
 - Previous / Next / Skip / Finish, clickable progress dots, ✕ or Esc to exit; ← → (or A D),

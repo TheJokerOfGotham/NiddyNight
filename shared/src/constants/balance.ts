@@ -325,8 +325,11 @@ export const BALANCE = {
     /** The rider is thrown off over its tail this fast (m/s, sideways and up)... */
     throwHorizontal: 5.5,
     throwVertical: 4,
-    /** ...and can't act until they have landed (0.8 s in all). No damage. */
+    /** ...and can't act until they have landed (0.8 s in all). */
     throwStunTicks: 48,
+    /** The fall costs a survivor this much health in a round, but never takes them below `minHealth`: only the hunter downs people. */
+    throwDamage: 20,
+    minHealth: 1,
     /** It looks up at people this close, and trots away from anyone this close moving this fast (a sprint, or the hunter's). */
     lookRange: 6,
     shyRange: 5,

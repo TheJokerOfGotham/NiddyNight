@@ -3,11 +3,11 @@
  *
  * Needs a running server with TEST_HOOKS=1 (SERVER_URL, default ws://localhost:2567).
  * A survivor and then the hunter try to ride: held on the bucking horse for a few seconds, then
- * thrown off without damage, and the client's own prediction keeps up; the horse bolts; a prop can't; and the hunter is only sent
+ * thrown off (which costs a survivor health, the hunter none), and the client's own prediction keeps up; the horse bolts; a prop can't; and the hunter is only sent
  * the horses in earshot or in sight.
  */
 import { Client, type Room } from "@colyseus/sdk";
-import { Button, ClientMessage, FARM_MAP, HORSES, HorseMode, ROOM_NAME, initPhysics, type NetHorse, type NetRoomState, type Vec3 } from "@niddynight/shared";
+import { BALANCE, Button, ClientMessage, FARM_MAP, HORSES, HorseMode, ROOM_NAME, initPhysics, type NetHorse, type NetRoomState, type Vec3 } from "@niddynight/shared";
 import { NetBot, sleep } from "./support/netBot.js";
 
 const URL = process.env.SERVER_URL ?? "ws://localhost:2567";
@@ -76,7 +76,7 @@ check("but not the far hunter", threw(H, A) === 0);
 h0.x = horses(A)[0]!.x; h0.z = horses(A)[0]!.z;
 await until(() => (A.server.stun ?? 0) === 0, 2500);
 const d = Math.hypot(A.server.x - h0.x, A.server.z - h0.z);
-check("she lands a little way off, unhurt and free to move", d > 1 && d < 5 && A.server.health === 100 && A.server.status === "active" && Math.abs(A.server.y - 0.92) < 0.15, `${d.toFixed(1)} m, ${A.server.health} health`);
+check(`she lands a little way off, ${BALANCE.horse.throwDamage} health down and free to move`, d > 1 && d < 5 && A.server.health === BALANCE.survivor.maxHealth - BALANCE.horse.throwDamage && A.server.status === "active" && Math.abs(A.server.y - 0.92) < 0.15, `${d.toFixed(1)} m, ${A.server.health} health`);
 check("then it bolts", await until(() => horses(A)[0]!.mode === HorseMode.Bolt, 2500));
 check("and settles some way off", await until(() => horses(A)[0]!.mode !== HorseMode.Bolt, 6000) && Math.hypot(horses(A)[0]!.x - h0.x, horses(A)[0]!.z - h0.z) > 4, `${Math.hypot(horses(A)[0]!.x - h0.x, horses(A)[0]!.z - h0.z).toFixed(1)} m`);
 await until(() => false, 300);
@@ -97,8 +97,10 @@ check("a prop can't try", horses(A)[1]!.neighs === neighs && threw(A, A) === 1);
 // The hunter gets the same treatment.
 await tp(H, flank(1));
 check("close to them the hunter is sent the horses", await until(() => horses(H).length === 2, 1500));
+const hunterHealth = H.server.health;
 await pressE(H);
 check("the hunter is thrown off too", await until(() => threw(H, H) === 1 && (H.server.stun ?? 0) > 0, 4500));
+check("which costs the hunter no health", H.server.health === hunterHealth, `${H.server.health} health`);
 
 // Teleported away mid-ride (as at a round's start): free at once.
 await until(() => horses(A)[1]!.mode !== HorseMode.Bolt && horses(A)[1]!.mode !== HorseMode.Rear, 6000);

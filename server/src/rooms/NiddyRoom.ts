@@ -1532,6 +1532,11 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
       m.vz = Math.fround(Math.cos(horse.heading) * B.throwHorizontal);
       m.vy = B.throwVertical;
       m.stun = B.throwStunTicks;
+      // Survivors in a round only: the hunter can't be hurt. The client shows it as they land (horse_threw).
+      if (this.match.active && p.role === "survivor") {
+        const damage = takeDamage(p, B.throwDamage, B.minHealth);
+        if (damage > 0) HealthRules.hurt(p, damage, tick, false, false);
+      }
       for (const rid of this.runtime.keys()) if (rid === id || !this.match.inRound || this.visibility.seesBody(rid, id)) this.sendTo([rid], { kind: "horse_threw", who: id });
     }
     this.writeMove(p, m);

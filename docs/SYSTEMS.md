@@ -137,7 +137,8 @@ Read the one section you need. Behaviour is described at length in the linked RE
 - **State:** position, heading, mode and a neigh counter per horse (synced in `horses`). Reset on match
   `start` and `reset`. A rider's body flag `riding` (horse index + 1) means the server holds the body on the
   horse: their inputs are still acknowledged but do nothing, and `LocalPlayer` doesn't step. The throw is
-  ordinary, predicted movement again: velocity plus stun on the rider's `MoveState`.
+  ordinary, predicted movement again: velocity plus stun on the rider's `MoveState`. `holdRider` takes the
+  fall's `throwDamage` as it throws a survivor in an active round; the client flashes red on landing.
 - **Constraints:** horses see people in human form only, treat copies and decoys as the obstacles the
   originals are, and block a disguised player only while that one moves; otherwise they would give a
   disguise away. Gated like the dog. `LANDED_MS` in `GameSession` (the thump) follows the flight that

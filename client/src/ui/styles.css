@@ -325,12 +325,15 @@ body:has(#pause:not([hidden])) #lineup > *, body:has(:is(#confirm, #tutorial):no
 .mic-icon.live, .icon-btn.mic-icon.live { color: #fff; }
 .mic-icon.muted, .icon-btn.mic-icon.muted { color: var(--danger); }
 .mic-icon.global, .icon-btn.mic-icon.global { color: var(--accent); }
-/* Bottom middle. As wide as a full health bar, so milk and the seconds stick out to the right and nothing shifts. */
-.hud-vitals { --bar: 14rem; position: absolute; left: 50%; bottom: 2rem; width: var(--bar); margin-left: calc(var(--bar) / -2); display: flex; flex-direction: column; gap: 0.35rem; }
+/* Bottom middle. As wide as the bars, so the seconds stick out to the right and nothing shifts. */
+/* `--bar` is the health bar; `--span` the whole row, which the bars under it fill: longer while there is milk. */
+.hud-vitals { --bar: 14rem; --span: var(--bar); position: absolute; left: 50%; bottom: 2rem; width: var(--span); margin-left: calc(var(--span) / -2); display: flex; flex-direction: column; gap: 0.35rem; }
 .health-row { display: flex; align-items: center; gap: 0.5rem; font-size: 1rem; font-weight: 500; line-height: 1; font-variant-numeric: tabular-nums; }
 .bar { position: relative; flex: none; width: var(--bar, 14rem); height: 0.31rem; border-radius: 1rem; overflow: hidden; background: var(--empty); }
 .bar > div { height: 100%; width: 100%; background: #fff; }
+.hud-vitals:has(#milk-health:not([hidden])) { --span: calc(var(--bar) * 1.2 + 0.25rem); }
 .bar.thin { height: 0.16rem; }
+.bar.thin, #fuel .bar { width: var(--span); }
 #health-fill, #milk-health-fill, #prop-health-fill { transition: width 150ms ease-out; }
 #health.critical #health-fill { background: var(--danger); }
 /* Downed: the bar fills as the time to get back up runs out. */

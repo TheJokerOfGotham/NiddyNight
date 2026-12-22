@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { WIND_GLSL, wind } from "./wind.js";
 
 /**
  * Procedural surface detail (Milestone 7). Every surface kind is a tileable
@@ -300,13 +301,25 @@ export const detailUniforms = {
   detailStrength: { value: 0.55 },
 };
 
+/**
+ * Leaves in the map mesh (the orchard crowns) sway: how freely, 0..1, travels in the fraction of the
+ * layer number, which costs no attribute. Everything else has whole numbers and stands still.
+ */
+export const SWAY_IN_LAYER = 0.4;
+const CROWN_REACH = 0.16;
+
 export function applyDetail(material: THREE.Material): void {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.detailMap = detailUniforms.detailMap;
     shader.uniforms.detailStrength = detailUniforms.detailStrength;
+    shader.uniforms.windTime = wind;
     shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "#include <common>\nattribute vec2 detailUv;\nattribute float detailLayer;\nvarying vec2 vDetailUv;\nflat varying float vDetailLayer;")
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvDetailUv = detailUv;\nvDetailLayer = detailLayer;");
+      .replace("#include <common>", "#include <common>\nattribute vec2 detailUv;\nattribute float detailLayer;\nvarying vec2 vDetailUv;\nflat varying float vDetailLayer;\n" + WIND_GLSL)
+      .replace("#include <begin_vertex>", `#include <begin_vertex>
+vDetailUv = detailUv;
+vDetailLayer = floor(detailLayer);
+float leafSway = fract(detailLayer) * ${(CROWN_REACH / SWAY_IN_LAYER).toFixed(3)};
+if (leafSway > 0.0) transformed.xz += windAt(transformed.xz, dot(transformed.xz, vec2(0.9, 1.3))) * leafSway;`);
     shader.fragmentShader = shader.fragmentShader
       .replace("#include <common>", "#include <common>\nuniform highp sampler2DArray detailMap;\nuniform float detailStrength;\nvarying vec2 vDetailUv;\nflat varying float vDetailLayer;")
       .replace("#include <color_fragment>", "#include <color_fragment>\n{ float d = texture(detailMap, vec3(vDetailUv, vDetailLayer)).r;\n  diffuseColor.rgb *= 1.0 + (d - 0.5) * 2.0 * detailStrength; }");

@@ -125,8 +125,8 @@ export function bakeChunks(b: Builder, ranges: readonly BakeRange[], solids: Occ
         }
         continue;
       }
-      if (nrm[i * 3 + 1]! < -0.9 && SURFACES[layer[i]!] === "soil") continue; // the underside of the ground
-      if (Math.abs(nrm[i * 3 + 1]!) < 0.1 && SURFACES[layer[i]!] === "soil" && (cx < -46 || cx > 60 || cz < -40 || cz > 23.9)) continue; // and its outer edges
+      if (nrm[i * 3 + 1]! < -0.9 && SURFACES[Math.floor(layer[i]!)] === "soil") continue; // the underside of the ground
+      if (Math.abs(nrm[i * 3 + 1]!) < 0.1 && SURFACES[Math.floor(layer[i]!)] === "soil" && (cx < -46 || cx > 60 || cz < -40 || cz > 23.9)) continue; // and its outer edges
       nx = nrm[i * 3]!; ny = nrm[i * 3 + 1]!; nz = nrm[i * 3 + 2]!;
       layerId = layer[i]!;
       surface = SURFACES[layerId]!;

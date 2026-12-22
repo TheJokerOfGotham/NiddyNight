@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { COWS, HORSES, type MapDefinition } from "@niddynight/shared";
-import { buildDecor } from "./decor.js";
+import { buildDecor, vegetationCount } from "./decor.js";
+import { updateWind } from "../render/wind.js";
 import { PropView } from "./PropView.js";
 import { RoundView } from "./RoundView.js";
 import { buildMapView, buildShapesGeometry } from "./staticGeometry.js";
@@ -47,7 +48,9 @@ export interface EnvironmentViews {
   readonly assets: AssetLoader;
   /** Resolves once the decorative assets are in the scene (loaded or fallen back). */
   readonly assetsReady: Promise<void>;
-  /** Per-frame animation of environment details (the wind pump's rotor). */
+  /** Off: plants hold still (tests that compare pictures). */
+  windy: boolean;
+  /** Per-frame animation of environment details (the wind pump's rotor, plants in the wind). */
   update(dt: number): void;
   /** Weather: rain (Medium/High) follows the server tick; `underRoof` fades it out indoors. */
   updateWeather(serverTick: number, dt: number, camera: THREE.Vector3, underRoof: boolean): void;
@@ -211,7 +214,11 @@ export function buildEnvironment(scene: THREE.Scene, renderer: THREE.WebGLRender
     },
     quality: null as unknown as QualitySettings,
     applyQuality: (q: QualitySettings) => applyQuality(q),
-    update: (dt: number) => { if (rotor) rotor.rotation.z += dt * 0.7; },
+    windy: true,
+    update: (dt: number) => {
+      if (rotor) rotor.rotation.z += dt * 0.7;
+      if (views.windy) updateWind(dt);
+    },
   };
   const applyQuality = (q: QualitySettings) => {
     views.quality = q;
@@ -224,9 +231,8 @@ export function buildEnvironment(scene: THREE.Scene, renderer: THREE.WebGLRender
     setHeightFog(q.heightFog, scene);
     (scene.fog as THREE.FogExp2).density = baseFog / q.viewDistance;
     for (const m of decorMeshes) {
-      const full = m.userData.fullCount as number;
       // Corn is gameplay cover: always full. Grass, weeds and trees thin out on lower settings.
-      m.count = m.name.startsWith("corn") ? full : Math.min(m.instanceMatrix.count, Math.max(1, Math.round(full * q.vegetation)));
+      m.count = vegetationCount(m, q);
     }
     if (moon.shadow.mapSize.x !== q.shadowMapSize) {
       moon.shadow.mapSize.set(q.shadowMapSize, q.shadowMapSize);

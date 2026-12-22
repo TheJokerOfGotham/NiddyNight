@@ -9,7 +9,7 @@ import {
   type MapDefinition,
   type MapShape,
 } from "@niddynight/shared";
-import { SURFACE_TILE, surfaceIndex, type Surface } from "../render/detailTextures.js";
+import { SURFACE_TILE, SWAY_IN_LAYER, surfaceIndex, type Surface } from "../render/detailTextures.js";
 import { surfaceOf } from "../render/surfaces.js";
 import { addGroundTop } from "./ground.js";
 import { hash, shade } from "./shading.js";
@@ -82,7 +82,7 @@ export class Builder {
   }
 
   /** Appends a loaded model (non-indexed, with the shared attributes) at a place in the map. */
-  model(g: THREE.BufferGeometry, pos: readonly [number, number, number], yaw: number, scale: number): void {
+  model(g: THREE.BufferGeometry, pos: readonly [number, number, number], yaw: number, scale: number, leafy = false): void {
     const m = new THREE.Matrix4().compose(new THREE.Vector3(...pos), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw), new THREE.Vector3(scale, scale, scale));
     const turn = new THREE.Matrix3().setFromMatrix4(new THREE.Matrix4().makeRotationY(yaw));
     const { position, normal, color, detailUv, detailLayer } = g.attributes as Record<string, THREE.BufferAttribute>;
@@ -94,7 +94,9 @@ export class Builder {
       this.nrm.push(v.x, v.y, v.z);
       this.col.push(color!.getX(i), color!.getY(i), color!.getZ(i));
       this.uv.push(detailUv!.getX(i) * scale, detailUv!.getY(i) * scale);
-      this.layer.push(detailLayer!.getX(i));
+      // A tree's crown moves in the wind, more towards its top (SWAY_IN_LAYER).
+      const sway = leafy ? SWAY_IN_LAYER * Math.min(1, Math.max(0, (position!.getY(i) - 1.5) / 2.5)) : 0;
+      this.layer.push(detailLayer!.getX(i) + sway);
     }
   }
 
@@ -128,7 +130,7 @@ export function buildStaticGeometry(
       if (model) {
         const { pos, yaw, scale } = shape.skin;
         const key = `${shape.skin.model}@${pos.join()}@${yaw}`;
-        if (!placed.has(key)) opaque.model(model, pos, yaw, scale);
+        if (!placed.has(key)) opaque.model(model, pos, yaw, scale, shape.skin.model.startsWith("apple_tree"));
         placed.add(key);
         return;
       }

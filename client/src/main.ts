@@ -160,7 +160,7 @@ async function main(): Promise<void> {
         /** Weather: the shared rain intensity (a function of the server tick), the indoor fade, what is drawn. */
         weather: () => env.rain.state,
         /** Tests: pause rain (pixel comparisons must not see streaks move between captures). */
-        setRain: (on: boolean) => { env.rain.enabled = on; },
+        setRain: (on: boolean) => { env.rain.enabled = on; env.windy = on; },
         /** Instanced vegetation drawn right now, by mesh name (quality thins it out). */
         decor: () => {
           const out: Record<string, number> = {};

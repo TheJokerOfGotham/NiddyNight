@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { SURFACES, type Surface } from "../render/detailTextures.js";
+import { SURFACES, SWAY_IN_LAYER, type Surface } from "../render/detailTextures.js";
 import type { Builder } from "./staticGeometry.js";
 import type { Occluders } from "./occlusion.js";
 
@@ -9,9 +9,12 @@ export interface BakeRange {
   end: number;
   /** Index of the shape in the map (it never shades itself); -1 for trim. */
   own: number;
-  /** full: contact shading, weathering, extra vertices. light: shading only where it changes. none: baked already (models). */
-  mode: "full" | "light" | "none";
+  /** full: contact shading, weathering, extra vertices. light: shading only where it changes. */
+  mode: "full" | "light";
 }
+
+/** A model standing in the map. Its shading is baked already. */
+export interface Placed { geometry: THREE.BufferGeometry; pos: readonly [number, number, number]; yaw: number; scale: number; /** Its crown moves in the wind (SWAY_IN_LAYER). */ leafy: boolean }
 
 /** No edge of a weathered surface is longer than this (m), so the weathering has vertices to live in. */
 const MAX_EDGE: Partial<Record<Surface, number>> = {
@@ -30,7 +33,7 @@ export type MapDetail = keyof typeof DETAIL;
 interface Vert { x: number; y: number; z: number; u: number; v: number; r: number; g: number; b: number; light: number; /** Its number in the chunk, once written. */ id: number; face: number }
 
 /** Chunk borders on the ground plane: they follow the gaps between the farm's areas. */
-const SPLIT_X = [-4, 43], SPLIT_Z = [-48, -17];
+const SPLIT_X = [-4, 28, 44], SPLIT_Z = [-52, -17];
 
 /**
  * Turns the plain triangles of the map into what the client draws: contact shading and weathering in
@@ -38,9 +41,16 @@ const SPLIT_X = [-4, 43], SPLIT_Z = [-48, -17];
  * the camera can skip. All of it happens once at start-up; every new vertex lies on the triangle it
  * splits, and an edge is split by rules that only look at the edge, so neighbours never come apart.
  */
-export function bakeChunks(b: Builder, ranges: readonly BakeRange[], solids: Occluders, detail: MapDetail): THREE.BufferGeometry[] {
+export function bakeChunks(b: Builder, ranges: readonly BakeRange[], placed: readonly Placed[], solids: Occluders, detail: MapDetail): THREE.BufferGeometry[] {
   const { shortest, bend, reach, spread } = DETAIL[detail];
   const chunks = Array.from({ length: (SPLIT_X.length + 1) * (SPLIT_Z.length + 1) }, () => new ChunkWriter());
+  const chunkAt = (x: number, z: number) => {
+    let i = 0, k = 0;
+    while (i < SPLIT_X.length && x > SPLIT_X[i]!) i++;
+    while (k < SPLIT_Z.length && z > SPLIT_Z[k]!) k++;
+    return chunks[i + k * (SPLIT_X.length + 1)]!;
+  };
+  for (const p of placed) chunkAt(p.pos[0], p.pos[2]).place(p);
   const { pos, nrm, col, uv, layer } = b;
   let surface: Surface = "flat", own = -1, maxEdge = 9, light = false, nx = 0, ny = 0, nz = 0, layerId = 0;
   let out = chunks[0]!;
@@ -113,18 +123,11 @@ export function bakeChunks(b: Builder, ranges: readonly BakeRange[], solids: Occ
     light = range.mode === "light";
     for (let i = range.start; i < range.end; i += 3) {
       const cx = (pos[i * 3]! + pos[i * 3 + 3]! + pos[i * 3 + 6]!) / 3, cz = (pos[i * 3 + 2]! + pos[i * 3 + 5]! + pos[i * 3 + 8]!) / 3;
-      const chunk = chunks[SPLIT_X.filter((v) => cx > v).length + SPLIT_Z.filter((v) => cz > v).length * (SPLIT_X.length + 1)]!;
+      const chunk = chunkAt(cx, cz);
       // Same face as the last triangle (shape, plane, pattern, chunk)? Then its points can be shared.
       if (chunk !== out || lastOwn !== range || nx !== nrm[i * 3] || ny !== nrm[i * 3 + 1] || nz !== nrm[i * 3 + 2] || layerId !== layer[i]) face++;
       out = chunk;
       lastOwn = range;
-      if (range.mode === "none") {
-        for (let k = i; k < i + 3; k++) {
-          out.index.push(out.vertex(pos[k * 3]!, pos[k * 3 + 1]!, pos[k * 3 + 2]!, nrm[k * 3]!, nrm[k * 3 + 1]!, nrm[k * 3 + 2]!,
-            col[k * 3]!, col[k * 3 + 1]!, col[k * 3 + 2]!, uv[k * 2]!, uv[k * 2 + 1]!, layer[k]!));
-        }
-        continue;
-      }
       if (nrm[i * 3 + 1]! < -0.9 && SURFACES[Math.floor(layer[i]!)] === "soil") continue; // the underside of the ground
       if (Math.abs(nrm[i * 3 + 1]!) < 0.1 && SURFACES[Math.floor(layer[i]!)] === "soil" && (cx < -46 || cx > 60 || cz < -40 || cz > 23.9)) continue; // and its outer edges
       nx = nrm[i * 3]!; ny = nrm[i * 3 + 1]!; nz = nrm[i * 3 + 2]!;
@@ -200,14 +203,20 @@ function weather(surface: Surface, x: number, y: number, z: number, ny: number):
 
 // ------------------------------------------------------------------ output
 
+const STRIDE = 12;
+
 /** Vertices of one chunk, shared between triangles. Normals and colours are packed: they need no more. */
 class ChunkWriter {
   readonly index: number[] = [];
-  private readonly data: number[] = [];
+  /** Position, normal, colour, pattern UV, layer. */
+  private data = new Float64Array(STRIDE * 4096);
   private count = 0;
   private table = new Int32Array(1 << 13).fill(-1);
+  /** Vertices of placed models come first and are never looked up. */
+  private hashed = 0;
 
   vertex(x: number, y: number, z: number, nx: number, ny: number, nz: number, r: number, g: number, b: number, u: number, v: number, layer: number): number {
+    if (this.count * STRIDE === this.data.length) this.room(1);
     const d = this.data;
     const h = hashOf(x, y, z, nx, ny, nz, r, u);
     const mask = this.table.length - 1;
@@ -215,36 +224,66 @@ class ChunkWriter {
       const i = this.table[slot]!;
       if (i < 0) {
         this.table[slot] = this.count;
-        d.push(x, y, z, nx, ny, nz, r, g, b, u, v, layer);
-        if (++this.count * 2 > this.table.length) this.grow();
+        const k = this.count * STRIDE;
+        d[k] = x; d[k + 1] = y; d[k + 2] = z; d[k + 3] = nx; d[k + 4] = ny; d[k + 5] = nz; d[k + 6] = r; d[k + 7] = g; d[k + 8] = b; d[k + 9] = u; d[k + 10] = v; d[k + 11] = layer;
+        this.count++;
+        if (++this.hashed * 2 > this.table.length) this.grow();
         return this.count - 1;
       }
-      const k = i * 12;
+      const k = i * STRIDE;
       if (d[k] === x && d[k + 1] === y && d[k + 2] === z && d[k + 3] === nx && d[k + 4] === ny && d[k + 5] === nz && d[k + 6] === r && d[k + 7] === g && d[k + 8] === b
         && d[k + 9] === u && d[k + 10] === v && d[k + 11] === layer) return i;
     }
   }
 
+  /** Copies a model in. Call before the first vertex(). */
+  place(p: Placed): void {
+    const { data: from, index } = compact(p.geometry), n = from.length / STRIDE, first = this.count, c = Math.cos(p.yaw), s = Math.sin(p.yaw), [x, y, z] = p.pos, k = p.scale;
+    this.room(n);
+    const d = this.data;
+    for (let i = 0, a = 0, o = first * STRIDE; i < n; i++, a += STRIDE, o += STRIDE) {
+      const px = from[a]! * k, py = from[a + 1]!, pz = from[a + 2]! * k, nx = from[a + 3]!, nz = from[a + 5]!;
+      d[o] = x + px * c + pz * s; d[o + 1] = y + py * k; d[o + 2] = z - px * s + pz * c;
+      d[o + 3] = nx * c + nz * s; d[o + 4] = from[a + 4]!; d[o + 5] = -nx * s + nz * c;
+      d[o + 6] = from[a + 6]!; d[o + 7] = from[a + 7]!; d[o + 8] = from[a + 8]!;
+      d[o + 9] = from[a + 9]! * k; d[o + 10] = from[a + 10]! * k;
+      // A tree's crown moves in the wind, more towards its top.
+      d[o + 11] = from[a + 11]! + (p.leafy ? SWAY_IN_LAYER * Math.min(1, Math.max(0, (py - 1.5) / 2.5)) : 0);
+    }
+    this.count += n;
+    for (let i = 0; i < index.length; i++) this.index.push(first + index[i]!);
+  }
+
+  private room(more: number): void {
+    let size = this.data.length;
+    while ((this.count + more) * STRIDE > size) size *= 2;
+    if (size === this.data.length) return;
+    const data = new Float64Array(size);
+    data.set(this.data);
+    this.data = data;
+  }
+
   private grow(): void {
-    const table = (this.table = new Int32Array(this.table.length * 4).fill(-1)), mask = table.length - 1, d = this.data;
-    for (let i = 0; i < this.count; i++) {
-      const k = i * 12;
+    const table = new Int32Array(this.table.length * 4).fill(-1), mask = table.length - 1, d = this.data;
+    for (const i of this.table) {
+      if (i < 0) continue;
+      const k = i * STRIDE;
       let slot = hashOf(d[k]!, d[k + 1]!, d[k + 2]!, d[k + 3]!, d[k + 4]!, d[k + 5]!, d[k + 6]!, d[k + 9]!) & mask;
       while (table[slot]! >= 0) slot = (slot + 1) & mask;
       table[slot] = i;
     }
+    this.table = table;
   }
 
   geometry(): THREE.BufferGeometry {
     const n = this.count, d = this.data;
     const p = new Float32Array(n * 3), nr = new Int8Array(n * 4), c = new Uint16Array(n * 4), uv = new Float32Array(n * 2), l = new Float32Array(n);
-    const u16 = (v: number) => Math.round(Math.min(1, Math.max(0, v)) * 65535);
     for (let i = 0; i < n; i++) {
-      const k = i * 12;
+      const k = i * STRIDE;
       for (let j = 0; j < 3; j++) {
         p[i * 3 + j] = d[k + j]!;
         nr[i * 4 + j] = Math.round(d[k + 3 + j]! * 127);
-        c[i * 4 + j] = u16(d[k + 6 + j]!);
+        c[i * 4 + j] = Math.round(Math.min(1, Math.max(0, d[k + 6 + j]!)) * 65535);
       }
       c[i * 4 + 3] = 65535;
       uv[i * 2] = d[k + 9]!;
@@ -263,6 +302,35 @@ class ChunkWriter {
     g.computeBoundingBox();
     return g;
   }
+}
+
+/** A loaded model with its corners shared again (the library keeps them apart), worked out once per model. */
+const compacted = new WeakMap<THREE.BufferGeometry, { data: Float32Array; index: Uint32Array }>();
+function compact(g: THREE.BufferGeometry): { data: Float32Array; index: Uint32Array } {
+  let out = compacted.get(g);
+  if (out) return out;
+  const { position, normal, color, detailUv, detailLayer } = g.attributes as Record<string, THREE.BufferAttribute>;
+  const n = position!.count, data = new Float32Array(n * STRIDE), index = new Uint32Array(n);
+  let size = 64;
+  while (size < n * 2) size *= 2;
+  const table = new Int32Array(size).fill(-1), mask = size - 1;
+  let count = 0;
+  for (let i = 0; i < n; i++) {
+    const k = count * STRIDE;
+    data[k] = position!.getX(i); data[k + 1] = position!.getY(i); data[k + 2] = position!.getZ(i);
+    data[k + 3] = normal!.getX(i); data[k + 4] = normal!.getY(i); data[k + 5] = normal!.getZ(i);
+    data[k + 6] = color!.getX(i); data[k + 7] = color!.getY(i); data[k + 8] = color!.getZ(i);
+    data[k + 9] = detailUv!.getX(i); data[k + 10] = detailUv!.getY(i); data[k + 11] = detailLayer!.getX(i);
+    for (let slot = hashOf(data[k]!, data[k + 1]!, data[k + 2]!, data[k + 3]!, data[k + 4]!, data[k + 5]!, data[k + 6]!, data[k + 9]!) & mask; ; slot = (slot + 1) & mask) {
+      const o = table[slot]!;
+      if (o < 0) { table[slot] = index[i] = count++; break; }
+      let same = true;
+      for (let j = 0; j < STRIDE && same; j++) same = data[o * STRIDE + j] === data[k + j];
+      if (same) { index[i] = o; break; }
+    }
+  }
+  compacted.set(g, (out = { data: data.slice(0, count * STRIDE), index }));
+  return out;
 }
 
 const f32 = new Float32Array(1), i32 = new Int32Array(f32.buffer);

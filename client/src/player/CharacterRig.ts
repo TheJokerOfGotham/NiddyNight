@@ -11,9 +11,9 @@ import { eyes, limb, part, type PartOptions } from "./figure.js";
  * model from blender/scripts/models/people.py (or, if that didn't load, a few plain boxes), and
  * all are baked into one skinned mesh per character (one draw call).
  *
- *  - Survivor: a work jacket in the player's colour (collar, zip, pockets), a
- *    knit cap, round goggles over the eyes, a small backpack, gloves, dark
- *    trousers and soled boots.
+ *  - Survivor: a ranch hand in a creased felt hat, a shirt, neckerchief and hat band in the
+ *    player's colour, a leather waistcoat with a yoke, a belt with a big buckle, jeans and
+ *    tooled boots with a heel.
  *  - Hunter: a little taller, a long flared coat with a shoulder cape, raised collar, buttons and belt,
  *    a wide-brimmed hat with a band, a cloth wrapped over a gaunt pale face with two dim
  *    ember eyes, leather gloves and a heavy iron-banded club.
@@ -42,16 +42,13 @@ const SKIN = lambert(0xb08a6e);
 const KNUCKLE = lambert(0x9c775c);
 const PALE = lambert(0x8f8a80);
 const TROUSERS = lambert(0x2b2a33);
+const DENIM = lambert(0x2f3d55);
 const KNEE = lambert(0x24232b);
 const BOOTS = lambert(0x241c16);
 const SOLE = lambert(0x4a3e33);
-const GLOVE = lambert(0x2c2622);
 const LEATHER = lambert(0x3a2a1e);
 const BRASS = lambert(0x8a7340);
-const ZIP = lambert(0x9aa0a8);
-const STRAP = lambert(0x1c1a1a);
-const FRAME = lambert(0x3c3f44);
-const PACK = lambert(0x3d3a2b);
+const FELT = lambert(0x8a6c48);
 const COAT = lambert(0x241a17);
 const COAT_DARK = lambert(0x1a1210);
 const HAT = lambert(0x1b1614);
@@ -59,8 +56,8 @@ const HAT_BAND = lambert(0x4a1612);
 const WRAP = lambert(0x1e1918);
 const WOOD = lambert(0x4a3524);
 const IRON = lambert(0x55575c);
-/** Unlit parts (kept out of the baked mesh so they glow faintly in the dark). */
-const EMBER = 0xff5a2a, LENS = 0x4f9fb0;
+/** Unlit (kept out of the baked mesh), so they glow faintly in the dark. */
+const EMBER = 0xff5a2a;
 
 const mesh = (g: THREE.BufferGeometry, m: THREE.Material) => new THREE.Mesh(g, m);
 const pivot = (x: number, y: number, z: number, ...kids: THREE.Object3D[]) => {
@@ -153,7 +150,7 @@ export class CharacterRig {
   /** The one material of the baked mesh (vertex colours). */
   private readonly material = new THREE.MeshLambertMaterial({ vertexColors: true });
 
-  /** `bareHands`: for our own eyes, milking a cow: gloves off, and no chest in the way of looking down at them. */
+  /** `bareHands`: for our own eyes, milking a cow: hands closed, and no chest in the way of looking down at them. */
   constructor(readonly kind: "survivor" | "hunter", color: number, bareHands = false) {
     const hunter = kind === "hunter";
     this.jacket = lambert(hunter ? 0x241a17 : color);
@@ -164,16 +161,16 @@ export class CharacterRig {
     const tints: PartOptions["tints"] = { fabric: this.jacket.color };
     const own = hunter ? "hunter" : "survivor";
 
-    // Legs (hip pivots at 0.86 m): thigh, knee pad, shin, boot with a sole and a toe cap.
+    // Legs (hip pivots at 0.86 m): thigh, shin, boot.
     const leg = (side: number) => {
       const mirror = side < 0;
       const hip = pivot(side * 0.1, 0, 0), knee = pivot(0, -0.4, 0), foot = pivot(0, -0.4, 0);
-      hip.add(knee, ...part(hunter ? "hunter.thigh" : "person.thigh", () => [
-        mesh(box(0.15, 0.4, 0.15, 0, -0.2), TROUSERS),
+      hip.add(knee, ...part(`${own}.thigh`, () => [
+        mesh(box(0.15, 0.4, 0.15, 0, -0.2), hunter ? TROUSERS : DENIM),
         ...(hunter ? [] : [mesh(box(0.1, 0.09, 0.02, 0, -0.38, -0.08), KNEE)])], { mirror, bind: limb(hip, null, { bone: knee, at: -0.4, r: 0.06 }) }));
-      knee.add(foot, ...part("person.shin", () => [mesh(box(0.13, 0.4, 0.13, 0, -0.2), TROUSERS)],
+      knee.add(foot, ...part(`${own}.shin`, () => [mesh(box(0.13, 0.4, 0.13, 0, -0.2), hunter ? TROUSERS : DENIM)],
         { mirror, bind: limb(knee, { bone: hip, r: 0.06 }, { bone: foot, at: -0.4, r: 0.04 }) }));
-      foot.add(...part("person.foot", () => [
+      foot.add(...part(`${own}.foot`, () => [
         mesh(box(0.14, 0.09, 0.25, 0, -0.035, -0.045), BOOTS),
         mesh(box(0.15, 0.025, 0.26, 0, -0.0825, -0.045), SOLE),
         mesh(box(0.13, 0.05, 0.05, 0, -0.045, -0.16), BOOTS)], { mirror, bind: limb(foot, { bone: knee, r: 0.04 }) }));
@@ -182,12 +179,12 @@ export class CharacterRig {
     const l = leg(-1), r = leg(1);
     this.legL = l.hip; this.legR = r.hip; this.kneeL = l.knee; this.kneeR = r.knee; this.footL = l.foot; this.footR = r.foot;
 
-    // Arms (shoulder pivots at the top of the torso): sleeve, cuff, glove.
+    // Arms (shoulder pivots at the top of the torso): sleeve, cuff, hand.
     const arm = (side: number) => {
       const mirror = side < 0;
       const hand = new THREE.Group();
-      hand.add(...part(bareHands ? "survivor.barehand" : hunter && side > 0 ? "hunter.fist" : `${own}.hand`, () => {
-        if (!bareHands) return [mesh(box(0.095, 0.11, 0.1, 0, -0.055), hunter ? LEATHER : GLOVE)];
+      hand.add(...part(bareHands ? "survivor.fist" : hunter && side > 0 ? "hunter.fist" : `${own}.hand`, () => {
+        if (!bareHands) return [mesh(box(0.095, 0.11, 0.1, 0, -0.055), hunter ? LEATHER : SKIN)];
         // Palm, curled fingers and a thumb on the inside.
         const shapes = [mesh(box(0.085, 0.065, 0.085, 0, -0.035), SKIN), mesh(box(0.03, 0.06, 0.035, -side * 0.05, -0.045, -0.03), SKIN)];
         for (let i = 0; i < 4; i++) shapes.push(mesh(box(0.08, 0.018, 0.095, 0, -0.07 - i * 0.0005, -0.004).translate(0, -i * 0.0185, 0), i % 2 ? KNUCKLE : SKIN));
@@ -222,21 +219,18 @@ export class CharacterRig {
       );
       else shapes.push(
         mesh(box(0.035, 0.05, 0.04, 0, 0.09, -0.125), SKIN), // nose
-        // Knit cap in the jacket colour with a turned-up band.
-        mesh(box(0.235, 0.085, 0.235, 0, 0.235), this.jacket),
-        mesh(box(0.245, 0.04, 0.245, 0, 0.19), this.jacketDark),
-        // Goggles: a strap round the head, two frames and a bridge over the eyes.
-        mesh(box(0.232, 0.032, 0.232, 0, 0.14), STRAP),
-        mesh(box(0.085, 0.062, 0.03, -0.052, 0.14, -0.122), FRAME),
-        mesh(box(0.085, 0.062, 0.03, 0.052, 0.14, -0.122), FRAME),
-        mesh(box(0.03, 0.022, 0.02, 0, 0.14, -0.128), FRAME),
+        mesh(box(0.03, 0.035, 0.012, -0.045, 0.13, -0.112), KNEE), // eyes
+        mesh(box(0.03, 0.035, 0.012, 0.045, 0.13, -0.112), KNEE),
+        // Felt hat with a band in the player's colour.
+        mesh(box(0.4, 0.02, 0.46, 0, 0.2), FELT),
+        mesh(box(0.23, 0.04, 0.25, 0, 0.23), this.jacket),
+        mesh(box(0.21, 0.08, 0.23, 0, 0.29), FELT),
       );
       return shapes;
     }, { tints }));
-    // Slits, slanting down to the nose; or round lenses, each turned out a little.
-    this.head.add(eyes([-1, 1].map((side) => hunter
-      ? [new THREE.OctahedronGeometry(1).scale(0.038, 0.02, 0.014).rotateZ(side * 0.2).translate(side * 0.047, 0.147, -0.111), EMBER]
-      : [new THREE.CircleGeometry(0.034, 9).rotateY(Math.PI - side * 0.22).translate(side * 0.0538, 0.14, -0.1295), LENS])));
+    // The hunter's eyes: slits, slanting down to the nose.
+    if (hunter) this.head.add(eyes([-1, 1].map((side) =>
+      [new THREE.OctahedronGeometry(1).scale(0.038, 0.02, 0.014).rotateZ(side * 0.2).translate(side * 0.047, 0.147, -0.111), EMBER])));
 
     // Torso (in the chest, so it bends and twists with it), sharing its lowest part with the hips.
     const chest = this.chest = pivot(0, 0, 0, this.head, this.armL, this.armR), hips = this.hips = pivot(0, 0.86, 0);
@@ -251,28 +245,28 @@ export class CharacterRig {
         mesh(box(0.04, 0.6, 0.01, 0, 0.32, -0.142), COAT_DARK), // front opening
         ...[0.18, 0.32, 0.46].map((y) => mesh(box(0.035, 0.035, 0.012, 0.05, y, -0.146), BRASS)),
       ] : [
-        mesh(box(0.4, 0.5, 0.22, 0, 0.27), this.jacket),
-        mesh(box(0.3, 0.06, 0.25, 0, 0.5), this.jacketDark), // collar
-        mesh(box(0.022, 0.4, 0.01, 0, 0.29, -0.113), ZIP),
-        mesh(box(0.1, 0.08, 0.012, -0.11, 0.14, -0.114), this.jacketDark), // pockets
-        mesh(box(0.1, 0.08, 0.012, 0.11, 0.14, -0.114), this.jacketDark),
-        mesh(box(0.41, 0.05, 0.23, 0, 0.03), LEATHER), // belt
-        mesh(box(0.05, 0.04, 0.01, 0, 0.03, -0.118), BRASS),
-        // Backpack and its shoulder straps.
-        mesh(box(0.3, 0.32, 0.12, 0, 0.3, 0.17), PACK),
-        mesh(box(0.26, 0.08, 0.04, 0, 0.42, 0.24), this.jacketDark), // flap
-        mesh(box(0.05, 0.38, 0.012, -0.1, 0.3, -0.114), PACK),
-        mesh(box(0.05, 0.38, 0.012, 0.1, 0.3, -0.114), PACK),
+        mesh(box(0.38, 0.5, 0.22, 0, 0.27), this.jacket),
+        mesh(box(0.22, 0.07, 0.25, 0, 0.51), this.jacket), // neckerchief
+        mesh(box(0.13, 0.4, 0.24, -0.135, 0.26), LEATHER), // waistcoat
+        mesh(box(0.13, 0.4, 0.24, 0.135, 0.26), LEATHER),
+        mesh(box(0.39, 0.05, 0.235, 0, 0), LEATHER), // belt
+        mesh(box(0.08, 0.05, 0.01, 0, 0, -0.12), BRASS),
       ])], { tints, bind: waist(hunter ? 0.24 : 0.2) }));
     // Pelvis and (hunter) coat skirt hang from the hips, not the chest.
     hips.add(chest, this.legL, this.legR);
     if (hunter) {
-      const hem = this.hem = pivot(0, 0, 0), legL = this.legL, legR = this.legR, armL = this.armL, armR = this.armR;
+      const hem = this.hem = pivot(0, 0, 0), legL = this.legL, legR = this.legR, kneeL = this.kneeL, kneeR = this.kneeR, armL = this.armL, armR = this.armR;
       hips.add(hem);
       hem.add(...part("hunter.skirt", () => [mesh(box(0.52, 0.55, 0.3, 0, -0.27), COAT)], { bind: (p, add) => {
         if (p.y > -0.04) return waist(0.24)(p, add);
         // Lower down it is pushed by the thighs, each side by its own, and swings from the belt.
-        const low = Math.min(1, (-0.04 - p.y) / 0.45), legs = 0.72 * low, right = smooth(clamp01(0.5 + p.x / 0.3));
+        const low = Math.min(1, (-0.04 - p.y) / 0.32), legs = 0.88 * low, right = smooth(clamp01(0.5 + p.x / 0.3));
+        // Behind, the hem lies over the calves (four bones at most, so there the swing goes to the legs).
+        const calf = 0.65 * clamp01((-0.36 - p.y) / 0.2) * clamp01(p.z / 0.1);
+        if (calf > 0) {
+          add(legL, (1 - calf) * (1 - right)); add(legR, (1 - calf) * right); add(kneeL, calf * (1 - right)); add(kneeR, calf * right);
+          return;
+        }
         add(legL, legs * (1 - right)); add(legR, legs * right); add(hem, (1 - legs) * low); add(hips, (1 - legs) * (1 - low));
       } }));
       // The cape lies over the shoulders and lifts with the arms.
@@ -289,7 +283,7 @@ export class CharacterRig {
         mesh(box(0.03, 0.03, 0.17, 0, -0.86), IRON)]));
       this.club.rotation.x = 0.55;
       ar.hand.add(this.club);
-    } else hips.add(...part("survivor.pelvis", () => [mesh(box(0.36, 0.12, 0.2, 0, -0.03), TROUSERS)]));
+    } else hips.add(...part("survivor.pelvis", () => [mesh(box(0.36, 0.12, 0.2, 0, -0.03), DENIM)]));
     this.root.add(this.hips);
     this.skin();
     this.root.scale.setScalar(scale);
@@ -301,7 +295,7 @@ export class CharacterRig {
    * instead of dozens). The pivot groups stay as the "bones": each part is
    * rigidly bound (weight 1) to the pivot it hangs from, so posing the pivots
    * poses the mesh exactly as the separate parts did. Unlit parts (the hunter's
-   * ember eyes, the survivor's goggle lenses) stay as separate small meshes.
+   * ember eyes) stay as separate small meshes.
    */
   private skin(): void {
     // Generous fixed bounds: covers every pose (arms overhead, club swing, slumped, lying).
@@ -505,7 +499,7 @@ export class CharacterRig {
       headX = mix(headX, mix(-0.5, 0.45, tip), k);
       headY = mix(headY, 0.7 * tip, k);
       bob *= 1 - k; flat *= 1 - k;
-      toes = mix(toes, -1.05, k);
+      toes = mix(toes, -1.35, k);
       tipX = -1.45 * tip * k;
       // A downed character does nothing else.
       if (this.fall > 0.2) this.action = null;
@@ -621,7 +615,7 @@ export class CharacterRig {
     this.legR.rotation.set(legR, -yaw, splayR + plumb - roll);
     this.kneeL.rotation.x = kneeL;
     this.kneeR.rotation.x = kneeR;
-    const ankle = (pitch: number, leg: number, knee: number) => Math.min(0.7, Math.max(-1.1, (pitch * this.stepping - leg - knee) * flat + toes));
+    const ankle = (pitch: number, leg: number, knee: number) => Math.min(0.7, Math.max(-1.4, (pitch * this.stepping - leg - knee) * flat + toes));
     this.footL.rotation.x = ankle(fl.pitch, legL, kneeL);
     this.footR.rotation.x = ankle(fr.pitch, legR, kneeR);
     const out = (0.06 + breathe * 0.8) * still + 0.05 * this.stride + 0.35 * this.air;

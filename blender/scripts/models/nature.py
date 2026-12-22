@@ -157,9 +157,9 @@ def apple_tree(name, h, seed):
             c *= tone
     # Apples among the lowest leaves at the edge.
     spots = sorted((p for p in outer if math.hypot(p.x, p.z) > 1.0 and p.y < h + 0.75), key=lambda p: math.atan2(p.z, p.x))
-    for i in range(7):
-        p = spots[int(len(spots) * (i + r.uniform(0.1, 0.8)) / 7)]
-        m.lathe((p.x * 0.93, max(h + 0.14, p.y - 0.03), p.z * 0.93), [(0, -0.075), (0.08, 0.01), (0, 0.065)], mix(APPLE, 0x8a6a2a, 0.4 * (i % 3 == 0)), "flat", segments=5, smooth=False)
+    for i in range(5):
+        p = spots[int(len(spots) * (i + r.uniform(0.1, 0.8)) / 5)]
+        m.lathe((p.x * 0.93, max(h + 0.14, p.y - 0.03), p.z * 0.93), [(0, -0.075), (0.08, 0.01), (0, 0.065)], mix(APPLE, 0x8a6a2a, 0.4 * (i % 3 == 0)), "flat", segments=4, smooth=False)
     return m
 
 
@@ -173,6 +173,8 @@ models = [
 ]
 # A crown in the open gets light from all round: baked less dark than furniture is.
 for m in models:
+    if m.name.startswith("apple"):
+        m.drop_hidden(ground=True, least=4)  # deep between the pads there is nothing to see
     m.shade(0.42 if m.name.startswith("apple") else 0.6)
     m.shaded = True
 if "--" in sys.argv:

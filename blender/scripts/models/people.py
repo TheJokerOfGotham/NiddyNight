@@ -1,126 +1,34 @@
 """
 The survivor and the hunter: one model per moving part, around the pivots of client/src/player/CharacterRig.ts.
-Faces with the surface "fabric" take the player's jacket colour. Right-hand parts; the game mirrors them.
+Faces with the surface "fabric" take the player's colour. Right-hand parts; the game mirrors them.
 """
 import math, os, sys
+import bmesh
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from niddy import bundle, preview, ROOT
 from figure import FWD, Part, assemble, grey, ring, shade_together
 
-SKIN, SKIN_RED, STUBBLE, LIP = 0xb48c6e, 0xa87358, 0x8c6b56, 0x74493c
+SKIN, LIP = 0xc4956f, 0x7c4636
 PALE, HOLLOW, WRAP, WRAP_LIT = 0x8f8a80, 0x231d1b, 0x3a302b, 0x4a3e36
+HAIR, NOSE, EAR, EYE, IRIS = 0x4a2f1e, 0xbd8564, 0xb0785a, 0xe0d6c4, 0x2a1d17
 TROUSERS, KNEE = 0x34333f, 0x4a4652
-BOOTS, SOLE, LACE = 0x3a2b20, 0x5a4a3b, 0x8a7a60
-GLOVE, GLOVE_CUFF, LEATHER = 0x3a302a, 0x4a3c32, 0x4a3524
-BRASS, ZIP, STRAP, FRAME = 0x9a8048, 0x9aa0a8, 0x26201d, 0x4b4a48
-PACK, PACK_LIT, CANVAS = 0x4a4632, 0x5c573f, 0x6e6547
+BOOTS, SOLE = 0x3a2b20, 0x5a4a3b
+LEATHER, BRASS, BRASS_LIT, PEARL = 0x4a3524, 0x9a8048, 0xc9ae6c, 0xc9c0ae
+DENIM, DENIM_LIT = 0x414d63, 0x54637d
+BOOT, TOOLING, BELT = 0x6b4027, 0xa87a48, 0x3d291b
+VEST, VEST_EDGE = 0x6a4a31, 0x8c6a48
+FELT, HAT_EDGE, HAT_UNDER = 0xa98a60, 0x8a6c48, 0x7a6044
 COAT, COAT_LIT, COAT_DARK, LINING = 0x2c201c, 0x3a2a24, 0x1c1411, 0x3a1714
 HAT, HAT_BAND = 0x211b18, 0x5a1c16
 WOOD, WOOD_DARK, IRON = 0x5a4029, 0x3c2a1b, 0x63666c
-# Shades of the jacket: the tint is multiplied by these.
-JACKET, FOLD, DARK = grey(1.0), grey(0.8), grey(0.58)
+# Shades of the player's colour: the tint is multiplied by these.
+SCARF, SHIRT, SHIRT_DARK, SHIRT_DEEP = grey(1.0), grey(0.7), grey(0.42), grey(0.44)
 TINT = "fabric"
 
 
 def front(j, sides, reach):
     """Is column j within `reach` columns of the middle of the front (angle -90 degrees)?"""
     return min(j, sides - 1 - j) < reach
-
-
-# ---------------------------------------------------------------- survivor
-def survivor_torso():
-    m = Part("survivor.torso")
-    n = 14
-    # A blouson: gathered into a dark waistband, full over the belly and shoulder blades.
-    fold = lambda i, j, t: 1 + (0.035 if (i in (2, 3)) and j % 2 else 0) - (0.02 if i == 5 and j % 3 == 0 else 0)
-    m.loft([
-        ring(-0.075, 0.0, 0.175, 0.118, 2.6), ring(-0.02, 0.0, 0.182, 0.122, 2.6), ring(0.0, 0.0, 0.208, 0.14, 2.6),
-        ring(0.07, 0.0, 0.21, (0.146, 0.135), 2.6), ring(0.2, 0.0, 0.2, (0.132, 0.122), 2.7), ring(0.33, 0.0, 0.217, (0.14, 0.13), 2.7),
-        ring(0.42, 0.004, 0.23, (0.132, 0.13), 2.6), ring(0.51, 0.008, 0.215, (0.1, 0.105), 2.3), ring(0.56, 0.01, 0.11, 0.085, 2.0),
-    ], lambda i, j: DARK if i < 1 else FOLD if i == 1 else JACKET, TINT, n, half=True, fold=fold, angle=38, caps=(False, False))
-    # Collar: turned up, open at the throat.
-    m.loft([ring(0.49, 0.008, 0.118, 0.105, 2.2), ring(0.545, 0.006, 0.112, 0.108, 2.2), ring(0.6, 0.012, 0.122, 0.112, 2.2)],
-           DARK, TINT, 10, arc=lambda i: 0.25 + 0.17 * i, caps=(False, False), angle=40)
-    m.loft([ring(0.6, 0.012, 0.122, 0.112, 2.2), ring(0.53, 0.008, 0.095, 0.09, 2.2)],
-           grey(0.45), TINT, 10, arc=lambda i: 0.59, caps=(False, False), flip=True)
-    m.loft([ring(0.47, 0.01, 0.06, 0.06), ring(0.585, 0.0, 0.055, 0.055)], SKIN, "flat", 8, caps=(False, False))
-    # Zip, pockets with flaps, waistband buckle.
-    m.strip([(0, 0.0, -0.15), (0, 0.07, -0.156), (0, 0.2, -0.143), (0, 0.33, -0.15), (0, 0.46, -0.124)], 0.02, 0.02, ZIP)
-    for s in (-1, 1):
-        m.box((s * 0.125, 0.09, -0.142), (0.085, 0.09, 0.02), FOLD, TINT, 0, (0, s * 0.18, 0))
-        m.box((s * 0.125, 0.135, -0.144), (0.094, 0.03, 0.026), DARK, TINT, 0, (0, s * 0.18, 0))
-        # Pack straps: down the chest and back under the arm.
-        m.strip([(s * 0.105, 0.49, 0.11), (s * 0.12, 0.548, 0.015), (s * 0.128, 0.49, -0.106), (s * 0.135, 0.36, -0.146), (s * 0.15, 0.24, -0.136), (s * 0.205, 0.18, -0.05)], 0.036, 0.016, PACK_LIT)
-    m.box((0, -0.047, -0.121), (0.05, 0.04, 0.016), BRASS, bevel=0)
-    # Backpack: a small canvas satchel, its flap in the jacket's colour, a rolled blanket below.
-    m.loft([ring(0.13, 0.2, 0.115, 0.058, 3.2), ring(0.17, 0.2, 0.128, 0.072, 3.2), ring(0.34, 0.195, 0.125, 0.068, 3.2), ring(0.41, 0.185, 0.115, 0.052, 3.0)],
-           lambda i, j: PACK, "flat", 10, half=True, angle=40)
-    m.loft([ring(0.425, 0.175, 0.112, 0.045, 3.0), ring(0.415, 0.19, 0.132, 0.068, 3.2), ring(0.31, 0.2, 0.136, 0.08, 3.2)], JACKET, TINT, 10, half=True, angle=40, caps=(True, False))
-    m.strip([(0, 0.33, 0.28), (0, 0.27, 0.279), (0, 0.22, 0.274)], 0.028, 0.014, LEATHER)
-    m.box((0, 0.27, 0.286), (0.04, 0.03, 0.012), BRASS, bevel=0)
-    m.cyl((0, 0.1, 0.2), 0.052, 0.27, CANVAS, "flat", 8, rot=(0, 0, math.pi / 2), jitter=0)
-    for s in (-1, 1):
-        m.cyl((s * 0.08, 0.1, 0.2), 0.057, 0.022, LEATHER, "flat", 8, rot=(0, 0, math.pi / 2), jitter=0)
-    return m
-
-
-def survivor_pelvis():
-    m = Part("survivor.pelvis")
-    m.loft([ring(0.02, 0, 0.168, 0.11, 2.5), ring(-0.07, 0, 0.176, 0.118, 2.5), ring(-0.1, 0, 0.166, 0.112, 2.4), ring(-0.128, 0, 0.13, 0.086, 2.3)], TROUSERS, "flat", 10, half=True, caps=(False, True))
-    m.box((0.165, -0.1, 0.03), (0.045, 0.1, 0.08), LEATHER, bevel=0.01)
-    m.box((0.17, -0.065, 0.03), (0.05, 0.035, 0.086), LEATHER, bevel=0)
-    return m
-
-
-def thigh():
-    m = Part("person.thigh")
-    m.loft([ring(0.05, 0, 0.055, 0.07), ring(0.0, 0, 0.082, 0.098, 2.3), ring(-0.1, -0.004, 0.085, 0.096, 2.3), ring(-0.24, -0.004, 0.075, 0.082, 2.3), ring(-0.345, -0.004, 0.068, 0.073, 2.3), ring(-0.4, -0.004, 0.066, 0.072, 2.3)],
-           lambda i, j: KNEE if i == 4 and front(j, 8, 2) else TROUSERS, "flat", 8, half=True, caps=(True, False), angle=50)
-    return m
-
-
-def hunter_thigh():
-    """Only ever glimpsed through the split of the coat."""
-    m = Part("hunter.thigh")
-    m.loft([ring(-0.02, 0, 0.066, 0.075, 2.2), ring(-0.4, -0.004, 0.066, 0.072, 2.3)], TROUSERS, "flat", 8, half=True, caps=(False, False))
-    return m
-
-
-def shin():
-    """Knee to ankle: trousers bloused into a laced boot."""
-    m = Part("person.shin")
-    m.loft([ring(0, -0.004, 0.066, 0.072, 2.3), ring(-0.055, -0.002, 0.067, 0.072, 2.3), ring(-0.14, 0.008, 0.07, 0.075, 2.2), ring(-0.215, 0.006, 0.073, 0.075, 2.2), ring(-0.235, 0.004, 0.055, 0.058, 2.2)],
-           lambda i, j: KNEE if i == 0 and front(j, 8, 2) else TROUSERS, "flat", 8, half=True, caps=(False, False), angle=50)
-    m.loft([ring(-0.215, 0.004, 0.064, 0.066, 2.2), ring(-0.24, 0.004, 0.066, 0.068, 2.2), ring(-0.33, 0.004, 0.056, 0.06, 2.2), ring(-0.4, 0.0, 0.054, 0.064, 2.2)],
-           lambda i, j: SOLE if i == 0 else BOOTS, "flat", 8, half=True, caps=(False, False))
-    return m
-
-
-def foot():
-    m = Part("person.foot")
-    # The ankle ring matches the shin's last one, so the two bend as one.
-    m.loft([ring(0, 0.0, 0.054, 0.064, 2.2), ring(-0.02, -0.006, 0.055, (0.08, 0.068), 2.2), ring(-0.042, -0.03, 0.056, (0.125, 0.094), 2.4)], BOOTS, "flat", 8, half=True, caps=(False, False))
-    m.loft([ring(0, -0.05, 0.045, (0.04, 0.02), 2, FWD), ring(-0.012, -0.1, 0.053, (0.035, 0.018), 2.3, FWD), ring(-0.02, -0.145, 0.05, (0.026, 0.014), 2.3, FWD), ring(-0.028, -0.17, 0.034, (0.014, 0.008), 2.2, FWD)], BOOTS, "flat", 7)
-    m.loft([ring(-0.06, -0.045, 0.054, (0.125, 0.115), 2.5), ring(-0.036, -0.045, 0.06, (0.134, 0.122), 2.5)], SOLE, "flat", 10, angle=30, caps=(True, True))
-    return m
-
-
-def upper_arm(name, color, surface, big=1.0, cap=None):
-    m = Part(name)
-    m.loft([ring(0.042, 0, 0.04, 0.045, x=-0.055), ring(0.022, 0, 0.066 * big, 0.068 * big, x=-0.022), ring(-0.035, 0, 0.073 * big, 0.079 * big, 2.2, x=-0.004), ring(-0.1, 0, 0.068 * big, 0.074 * big, 2.2), ring(-0.18, 0, 0.061 * big, 0.065 * big, 2.2), ring(-0.255, 0, 0.06 * big, 0.064 * big, 2.2), ring(-0.3, 0, 0.056 * big, 0.06 * big, 2.2)],
-           (lambda i, j: cap if i < 1 else color) if cap else color, surface, 8, half=True, caps=(True, False), angle=50,
-           fold=lambda i, j, t: 1 + (0.05 if i == 4 and j % 2 else 0))
-    return m
-
-
-def forearm(name, color, surface, dark, big=1.0, flare=1.0, elbow=None):
-    m = Part(name)
-    m.loft([ring(0, 0, 0.056 * big, 0.06 * big, 2.2), ring(-0.05, 0, 0.061 * big, 0.065 * big, 2.2), ring(-0.14, 0, 0.056 * big, 0.06 * big, 2.2), ring(-0.225, 0, 0.05 * big, 0.054 * big, 2.2)],
-           (lambda i, j: elbow if i == 0 and 3 <= j <= 4 else color) if elbow else color, surface, 8, half=True, caps=(False, False), angle=50,
-           fold=lambda i, j, t: 1 + (0.05 if i == 1 and j % 2 else 0))
-    m.loft([ring(-0.2, 0, 0.05 * big, 0.053 * big, 2.2), ring(-0.205, 0, 0.061 * big, 0.065 * big, 2.2), ring(-0.27, 0, 0.056 * big * flare, 0.06 * big * flare, 2.2), ring(-0.268, 0, 0.04, 0.042, 2.2)],
-           dark, surface, 8, half=True, caps=(False, True), angle=40)
-    return m
 
 
 def hand(name, skin, cuff=None, curl=0.5, thick=1.0, knuckle=None, fingers=4, sides=4):
@@ -148,31 +56,206 @@ def hand(name, skin, cuff=None, curl=0.5, thick=1.0, knuckle=None, fingers=4, si
     return m
 
 
+# ---------------------------------------------------------------- survivor
+def survivor_shape(grow=0.0):
+    """Shirt outline from the belt to the neck; the waistcoat is the same one a little larger."""
+    g = grow
+    return [ring(-0.05, 0, 0.158 + g, 0.11 + g, 2.5), ring(0.03, 0, 0.16 + g, (0.114 + g, 0.112 + g), 2.5), ring(0.12, 0, 0.17 + g, (0.122 + g, 0.115 + g), 2.5),
+            ring(0.23, 0.002, 0.19 + g, (0.132 + g, 0.124 + g), 2.5), ring(0.34, 0.004, 0.21 + g, (0.136 + g, 0.13 + g), 2.4), ring(0.43, 0.008, 0.212 + g, (0.122 + g, 0.122 + g), 2.3),
+            ring(0.495, 0.012, 0.165 + g, (0.092 + g, 0.1 + g), 2.1), ring(0.535, 0.012, 0.085 + g, (0.07 + g, 0.078 + g), 2.0)]
+
+
+def nudge(m, start, move):
+    """Moves the corners added since face `start`: move(v) changes v in place."""
+    for f in m.faces[start:]:
+        for v in f[0]:
+            move(v)
+
+
+def drop(m, start, hidden):
+    """Leaves out faces nobody sees: those added since face `start` whose middle `hidden(x, y, z)` says is covered."""
+    keep = lambda f: not hidden(*(sum(v[k] for v in f[0]) / len(f[0]) for k in range(3)))
+    m.faces[start:] = [f for f in m.faces[start:] if keep(f)]
+
+
+def survivor_torso():
+    m = Part("survivor.torso")
+    n = 14
+    m.loft(survivor_shape(), SHIRT, TINT, n, half=True, angle=50, caps=(False, False))
+    drop(m, 0, lambda x, y, z: 0.06 < y < 0.45 and (z > -0.02 or abs(x) > 0.11 + 0.04 * (y > 0.3)))
+    m.loft([ring(0.47, 0.01, 0.056, 0.058), ring(0.585, 0.0, 0.052, 0.054)], SKIN, "flat", 8, caps=(False, False))
+    # Shirt placket and pearl snaps, in the opening of the waistcoat.
+    m.strip([(0, 0.02, -0.114), (0, 0.12, -0.123), (0, 0.23, -0.132), (0, 0.33, -0.134)], 0.036, 0.012, SHIRT_DARK, TINT)
+    for y, z in ((0.075, -0.127), (0.165, -0.135), (0.255, -0.141)):
+        m.loft([ring(y, z + 0.005, 0.012, 0.012, 2, FWD), ring(y, z - 0.005, 0.009, 0.009, 2, FWD)], PEARL, "flat", 6, caps=(False, True))
+    # Waistcoat: leather fronts that come over the shoulders to a pointed yoke; the back below it is cloth.
+    start = len(m.faces)
+    rows = survivor_shape(0.015)[1:7]
+    gap = lambda i: (0.2, 0.2, 0.22, 0.3, 0.44, 0.66)[i]
+    cloth = lambda i, j: i < 3 and 5 <= j <= 10
+    m.loft(rows, lambda i, j: SHIRT_DEEP if cloth(i, j) else VEST, lambda i, j: TINT if cloth(i, j) else "flat", 16, arc=gap, angle=42, caps=(False, False))
+    m.loft([ring(0.03, 0, 0.156, 0.108, 2.5), ring(0.03, 0, 0.175, (0.129, 0.127), 2.5)], VEST_EDGE, "flat", 16, arc=lambda i: 0.2, caps=(False, False))
+    def cut(v):
+        if v.y < 0.031 and v.z < 0:
+            v.y -= 0.04 * max(0.0, 1 - abs(abs(v.x) - 0.055) / 0.07)  # two points in front
+        elif abs(v.y - 0.34) < 1e-4 and v.z > 0:
+            v.y -= 0.075 * max(0.0, 1 - abs(v.x) / 0.15)  # the yoke's point
+    nudge(m, start, cut)
+    # Rolled edges down the fronts and round the neck.
+    for s in (-1, 1):
+        path = []
+        for i, r in enumerate(rows):
+            th = -math.pi / 2 + s * gap(i)
+            c, q, e = math.cos(th), math.sin(th), 2 / r["n"]
+            path.append((math.copysign(abs(c) ** e, c) * r["a"], r["c"].y - (0.036 if i == 0 else 0), r["c"].z - abs(q) ** e * r["b"][0]))
+        m.strip(path, 0.02, 0.02, VEST_EDGE, side=(1, 0, 0))
+        # Welt pocket.
+        m.box((s * 0.108, 0.135, -0.124), (0.07, 0.022, 0.014), VEST_EDGE, bevel=0, rot=(0, s * 0.36, s * 0.1))
+    # Cinch on the back.
+    m.strip([(-0.075, 0.1, 0.126), (0, 0.095, 0.134), (0.075, 0.1, 0.126)], 0.024, 0.012, VEST_EDGE, side=(0, 1, 0))
+    m.box((0, 0.096, 0.141), (0.034, 0.036, 0.01), BRASS, bevel=0)
+    # Belt, with a big oval buckle.
+    m.loft([ring(-0.054, 0, 0.16, 0.108, 2.5), ring(-0.052, 0, 0.183, 0.129, 2.5), ring(-0.004, 0, 0.179, 0.128, 2.5), ring(-0.002, 0, 0.156, 0.106, 2.5)], BELT, "flat", 12, half=True, angle=30, caps=(False, False))
+    m.loft([ring(-0.028, -0.125, 0.046, 0.031, 2.2, FWD), ring(-0.028, -0.14, 0.042, 0.027, 2.2, FWD)], BRASS, "flat", 8, caps=(False, True), angle=30, half=True)
+    m.loft([ring(-0.028, -0.139, 0.024, 0.014, 2, FWD), ring(-0.028, -0.145, 0.018, 0.01, 2, FWD)], BRASS_LIT, "flat", 6, caps=(False, True), angle=30, half=True)
+    # Neckerchief: a loose roll, a folded triangle on the chest, its two ends knotted behind.
+    m.loft([ring(0.49, 0.004, 0.092, 0.09, 2.1), ring(0.515, -0.004, 0.112, 0.112, 2.1), ring(0.55, -0.002, 0.104, 0.106, 2.1), ring(0.568, 0.0, 0.068, 0.07, 2.1)],
+           lambda i, j: SCARF if i < 3 else SHIRT_DARK, TINT, 12, half=True, angle=70, caps=(False, False), fold=lambda i, j, t: 1 + (0.05 if j % 3 == 0 and i in (1, 2) else 0))
+    drape(m, [(0.54, 0.09, -0.108), (0.475, 0.082, -0.129), (0.415, 0.046, -0.142), (0.355, 0.004, -0.149)])
+    for s in (-1, 1):
+        m.strip([(s * 0.01, 0.53, 0.112), (s * 0.035, 0.49, 0.132), (s * 0.05, 0.425, 0.152)], 0.05, 0.012, SCARF, TINT, side=(1, s * 0.4, 0), taper=[0.5, 1, 0.75])
+    m.box((0, 0.532, 0.116), (0.045, 0.04, 0.032), SCARF, TINT, bevel=0)
+    return m
+
+
+def drape(m, rows):
+    """The hanging corner of the neckerchief: rows of (height, half width, how far out its middle is)."""
+    bm = bmesh.new()
+    us = (-1, -0.72, 0, 0.72, 1)
+    grid = [[bm.verts.new((u * w, y, z + 0.034 * abs(u) ** 1.5 * w / 0.1 + (0.007 if abs(u) == 0.72 else 0))) for u in us] for y, w, z in rows]
+    tags, info = bm.faces.layers.int.new("tag"), []
+    for i in range(len(rows) - 1):
+        for j in range(4):
+            f = bm.faces.new((grid[i][j], grid[i][j + 1], grid[i + 1][j + 1], grid[i + 1][j]))
+            f[tags] = len(info)
+            info.append((i, j))
+    bm.normal_update()
+    out = sum(f.normal.z for f in bm.faces)
+    m.skin(bm, lambda i, j: PEARL if j in (0, 3) else SCARF, lambda i, j: "flat" if j in (0, 3) else TINT, True, 40, info, tags, flip=out > 0, caps=True)
+
+
+def survivor_pelvis():
+    m = Part("survivor.pelvis")
+    m.loft([ring(-0.02, 0, 0.168, 0.114, 2.5), ring(-0.065, 0.002, 0.18, (0.117, 0.126), 2.5), ring(-0.105, 0.002, 0.172, (0.112, 0.125), 2.4), ring(-0.145, 0, 0.12, 0.088, 2.2)], DENIM, "flat", 12, half=True, caps=(False, True))
+    for s in (-1, 1):
+        m.box((s * 0.078, -0.098, 0.122), (0.078, 0.07, 0.014), DENIM_LIT, bevel=0, rot=(0.06, s * 0.16, 0))
+    return m
+
+
+def survivor_thigh():
+    m = Part("survivor.thigh")
+    m.loft([ring(-0.015, 0, 0.05, 0.066, x=-0.012), ring(-0.045, 0.002, 0.074, 0.094, 2.3, x=-0.004), ring(-0.1, 0, 0.084, 0.1, 2.3), ring(-0.22, -0.002, 0.076, 0.085, 2.3), ring(-0.34, -0.004, 0.068, 0.074, 2.2), ring(-0.4, -0.004, 0.066, 0.071, 2.2)],
+           DENIM, "flat", 10, half=True, caps=(True, False), angle=50)
+    return m
+
+
+def survivor_shin():
+    """Knee to ankle: jeans tucked into the shaft of a tall tooled boot, cut to a dip in front and behind."""
+    m = Part("survivor.shin")
+    m.loft([ring(0, -0.004, 0.066, 0.071, 2.2), ring(-0.06, -0.002, 0.065, 0.07, 2.2), ring(-0.13, 0.004, 0.067, 0.071, 2.2), ring(-0.2, 0.004, 0.06, 0.064, 2.2)],
+           DENIM, "flat", 10, half=True, caps=(False, False), angle=50)
+    start = len(m.faces)
+    m.loft([ring(-0.16, 0.004, 0.062, 0.066, 2.1), ring(-0.142, 0.004, 0.077, 0.081, 2.1), ring(-0.158, 0.004, 0.077, 0.081, 2.1), ring(-0.18, 0.004, 0.076, 0.08, 2.1), ring(-0.19, 0.004, 0.0755, 0.0795, 2.1), ring(-0.235, 0.006, 0.073, 0.077, 2.1), ring(-0.32, 0.004, 0.059, 0.064, 2.1), ring(-0.4, 0.0, 0.052, 0.062, 2.2)],
+           lambda i, j: TOOLING if i in (0, 1, 3) else BOOT, "flat", 10, half=True, caps=(False, False), angle=40)
+    def scallop(v):
+        if v.y > -0.2:
+            v.y += 0.034 * (abs(v.x) / 0.077) ** 2 - 0.022
+    nudge(m, start, scallop)
+    return m
+
+
+def survivor_foot():
+    """A riding boot: pointed toe, arched sole, stacked heel."""
+    m = Part("survivor.foot")
+    # The ankle ring matches the shin's last one, so the two bend as one.
+    m.loft([ring(0, 0.0, 0.052, 0.062, 2.2), ring(-0.014, -0.004, 0.051, (0.076, 0.064), 2.2), ring(-0.032, -0.016, 0.048, (0.1, 0.082), 2.3)], BOOT, "flat", 10, half=True, caps=(False, False))
+    m.loft([ring(-0.006, -0.03, 0.046, (0.034, 0.03), 2.2, FWD), ring(-0.018, -0.075, 0.051, (0.03, 0.026), 2.3, FWD), ring(-0.028, -0.12, 0.049, (0.022, 0.02), 2.3, FWD), ring(-0.034, -0.165, 0.032, (0.016, 0.014), 2.2, FWD), ring(-0.036, -0.198, 0.012, (0.012, 0.008), 2, FWD)],
+           lambda i, j: TOOLING if i == 3 else BOOT, "flat", 8, half=True, caps=(False, True))
+    m.loft([ring(-0.036, 0.068, 0.036, 0.007, 3, FWD), ring(-0.036, 0.015, 0.045, 0.008, 3, FWD), ring(-0.051, -0.07, 0.054, 0.009, 3, FWD), ring(-0.051, -0.125, 0.052, 0.009, 3, FWD), ring(-0.05, -0.17, 0.036, 0.009, 3, FWD), ring(-0.048, -0.21, 0.013, 0.008, 3, FWD)],
+           SOLE, "flat", 6, angle=30)
+    m.box((0, -0.047, 0.042), (0.078, 0.026, 0.056), SOLE, bevel=0, taper=1.12)
+    return m
+
+
+def survivor_arm():
+    m = Part("survivor.arm")
+    # The shoulder slopes out of the chest instead of standing beside it.
+    m.loft([ring(0.014, 0.006, 0.02, 0.045, x=-0.1), ring(-0.004, 0.004, 0.046, 0.058, x=-0.058), ring(-0.046, 0.002, 0.059, 0.066, 2.1, x=-0.021), ring(-0.11, 0, 0.059, 0.065, 2.1, x=-0.004), ring(-0.19, 0, 0.055, 0.06, 2.1), ring(-0.262, 0, 0.054, 0.059, 2.1), ring(-0.3, 0, 0.051, 0.056, 2.1)],
+           SHIRT, TINT, 9, half=True, caps=(True, False), angle=60, fold=lambda i, j, t: 1 + (0.05 if i == 5 and j % 2 else 0))
+    return m
+
+
+def survivor_forearm():
+    m = Part("survivor.forearm")
+    m.loft([ring(0, 0, 0.051, 0.056, 2.1), ring(-0.05, 0, 0.056, 0.06, 2.1), ring(-0.14, 0, 0.051, 0.055, 2.1), ring(-0.215, 0, 0.044, 0.048, 2.1)],
+           SHIRT, TINT, 9, half=True, caps=(False, False), angle=60, fold=lambda i, j, t: 1 + (0.05 if i == 1 and j % 2 else 0))
+    # A deep cuff with two snaps on its outside.
+    m.loft([ring(-0.196, 0, 0.044, 0.048, 2.2), ring(-0.2, 0, 0.053, 0.057, 2.2), ring(-0.262, 0, 0.049, 0.053, 2.2), ring(-0.266, 0, 0.036, 0.039, 2.2)], SHIRT_DARK, TINT, 9, half=True, caps=(False, True), angle=40)
+    for y, x in ((-0.216, 0.052), (-0.244, 0.05)):
+        m.cyl((x, y, 0), 0.008, 0.01, SCARF, TINT, 5, rot=(0, 0, -math.pi / 2), jitter=0)
+    return m
+
+
+def felt_hat():
+    """Cattleman's hat round the origin, the brim at y = 0: rolled at the sides, dipping fore and aft, a creased crown."""
+    m = Part("hat")
+    k = 16
+    m.loft([ring(-0.006, 0, 0.1, 0.112), ring(-0.006, 0, 0.165, 0.182), ring(-0.002, 0, 0.217, 0.242), ring(0.01, 0, 0.219, 0.244), ring(0.012, 0, 0.165, 0.182), ring(0.014, 0, 0.11, 0.122)],
+           lambda i, j: HAT_UNDER if i < 2 else HAT_EDGE if i == 2 else FELT, "flat", k, half=True, caps=(False, False), angle=55)
+    def roll(v):
+        d = math.hypot(v.x / 0.219, v.z / 0.244)
+        q = max(0.0, d - 0.55) / 0.45
+        side = abs(v.x) / 0.219 / max(d, 1e-6)
+        v.y += q * q * (0.062 * side ** 3 - 0.022 * (1 - side))
+        v.x *= 1 - 0.1 * q * q * side ** 3
+    nudge(m, 0, roll)
+    m.loft([ring(0.008, 0, 0.118, 0.13, 2.1), ring(0.011, 0, 0.123, 0.135, 2.1), ring(0.04, 0, 0.12, 0.132, 2.1), ring(0.042, 0, 0.11, 0.122, 2.1)][1:], SCARF, TINT, 14, half=True, caps=(False, False), angle=40)
+    start = len(m.faces)
+    m.loft([ring(0.03, 0, 0.115, 0.127, 2.1), ring(0.075, 0.002, 0.109, 0.122, 2.2), ring(0.118, 0.004, 0.099, 0.114, 2.3), ring(0.137, 0.006, 0.084, 0.099, 2.3), ring(0.139, 0.007, 0.055, 0.074, 2.2), ring(0.137, 0.008, 0.02, 0.045, 2)], FELT, "flat", 14, caps=(False, True), angle=50)
+    def crease(v):
+        h = max(0.0, (v.y - 0.03) / 0.1)
+        if v.y > 0.1:
+            v.y -= 0.034 * math.exp(-(v.x / 0.034) ** 2) * min(1.0, (v.y - 0.1) / 0.03)
+        if v.z < 0:  # the pinch in front, and the crown lower behind it
+            v.x *= 1 - 0.24 * h * min(1.0, -v.z / 0.1)
+        v.y -= 0.1 * h * max(0.0, v.z) * 0.8
+    nudge(m, start, crease)
+    return m
+
+
 def survivor_head():
     m = Part("survivor.head")
-    n = 12
-    face = lambda i, j: STUBBLE if i < 2 or (i == 2 and not front(j, n, 1)) and i < 3 and front(j, n, 4) else SKIN
+    n = 14
     m.loft([
-        ring(-0.012, -0.03, 0.045, (0.05, 0.05)), ring(0.004, -0.022, 0.066, (0.082, 0.07), 2.5), ring(0.04, -0.008, 0.086, (0.1, 0.09), 2.6),
-        ring(0.085, 0.0, 0.098, (0.103, 0.104), 2.5), ring(0.13, 0.002, 0.104, (0.104, 0.112), 2.4), ring(0.175, 0.002, 0.106, (0.106, 0.114), 2.3), ring(0.205, 0.002, 0.1, 0.108, 2.2),
-    ], face, "flat", n, half=True, angle=45, caps=(True, False))
-    # A broad nose, a mouth pulled to one side, ears under the cap.
-    m.loft([ring(0.145, -0.1, 0.012, (0.012, 0.01)), ring(0.1, -0.106, 0.019, (0.03, 0.01), 2.2), ring(0.078, -0.104, 0.026, (0.034, 0.01), 2.2), ring(0.066, -0.102, 0.018, (0.014, 0.01))],
-           lambda i, j: SKIN_RED if i else SKIN, "flat", 7, half=True)
-    m.box((0.006, 0.043, -0.107), (0.052, 0.009, 0.012), LIP, bevel=0, rot=(0, 0, 0.1))
+        ring(-0.014, -0.03, 0.036, (0.042, 0.045)), ring(0.0, -0.024, 0.06, (0.076, 0.066), 2.3), ring(0.034, -0.01, 0.084, (0.097, 0.088), 2.4),
+        ring(0.074, 0.0, 0.1, (0.103, 0.102), 2.4), ring(0.12, 0.002, 0.106, (0.104, 0.11), 2.4), ring(0.165, 0.002, 0.107, (0.105, 0.112), 2.3), ring(0.21, 0.002, 0.1, 0.107, 2.2),
+    ], SKIN, "flat", n, half=True, angle=60, caps=(True, False))
+    drop(m, 0, lambda x, y, z: z > 0.02 and y > 0.05)
+    # Hair: down to the nape and in front of the ears, its front edge turned in to the skull.
+    m.loft([ring(0.014, 0.012, 0.082, 0.09, 2.3), ring(0.045, 0.008, 0.105, 0.112, 2.3), ring(0.11, 0.004, 0.113, 0.121, 2.3), ring(0.19, 0.002, 0.114, 0.122, 2.3)], HAIR, "flat", 12,
+           arc=lambda i: (1.95, 1.72, 1.22, 1.08)[i], fold=lambda i, j, t: 0.9 if j in (0, 12) else 1, caps=(False, False), angle=50)
     for s in (-1, 1):
-        m.blob((s * 0.107, 0.108, 0.012), (0.026, 0.062, 0.045), SKIN_RED, "flat", 1, 0.0, (0, s * 0.3, 0), smooth=True, jitter=0)
-        # Goggles: a round leather-rimmed eyepiece each side, turned out a little.
-        m.cyl((s * 0.05, 0.14, -0.112), 0.047, 0.03, FRAME, "flat", 10, top=0.041, rot=(-math.pi / 2, 0, -s * 0.22), jitter=0)
-    m.box((0, 0.146, -0.122), (0.03, 0.014, 0.016), BRASS, bevel=0)
-    m.loft([ring(0.122, 0.002, 0.112, (0.106, 0.121), 2.4), ring(0.158, 0.002, 0.114, (0.107, 0.123), 2.4)], STRAP, "flat", n, half=True, caps=(True, True))
-    # Knit cap: a ribbed turn-up and a soft crown leaning back.
-    k = 18
-    rib = lambda i, j, t: 1.0 if j % 2 else 0.955
-    m.loft([ring(0.168, 0.004, 0.112, 0.121, 2.2), ring(0.172, 0.004, 0.124, 0.132, 2.2), ring(0.222, 0.006, 0.121, 0.129, 2.2), ring(0.224, 0.006, 0.108, 0.115, 2.2)],
-           lambda i, j: DARK, TINT, k, half=True, fold=rib, angle=30, caps=(False, False))
-    m.loft([ring(0.215, 0.006, 0.112, 0.119, 2.1), ring(0.25, 0.01, 0.103, 0.111), ring(0.276, 0.018, 0.075, 0.083), ring(0.29, 0.024, 0.035, 0.04)],
-           JACKET, TINT, 12, half=True, caps=(False, True), fold=lambda i, j, t: 1 + (0.03 if i == 1 and j % 2 else 0))
+        m.loft([ring(0.092, 0.012, 0.008, 0.012, x=s * 0.112), ring(0.112, 0.016, 0.015, 0.021, x=s * 0.118), ring(0.138, 0.018, 0.017, 0.026, x=s * 0.121), ring(0.154, 0.016, 0.008, 0.014, x=s * 0.117)], EAR, "flat", 6)
+        # Eye with a glint, the brow above it.
+        x = s * 0.042
+        m.loft([ring(0.112, -0.096, 0.0145, 0.0195, 2, FWD, x=x), ring(0.112, -0.1055, 0.012, 0.017, 2, FWD, x=x)], IRIS, "flat", 8, half=True, caps=(False, True))
+        m.loft([ring(0.1185, -0.105, 0.0052, 0.0055, 2, FWD, x=x - 0.0035), ring(0.1185, -0.1075, 0.0046, 0.005, 2, FWD, x=x - 0.0035)], EYE, "flat", 5, half=True, caps=(False, True))
+        m.box((x * 1.08, 0.148, -0.102), (0.042, 0.011, 0.012), HAIR, bevel=0, rot=(0, -s * 0.24, -s * 0.14))
+    m.loft([ring(0.12, -0.1, 0.011, (0.01, 0.01)), ring(0.09, -0.104, 0.017, (0.023, 0.01), 2.1), ring(0.076, -0.103, 0.02, (0.026, 0.01), 2.1), ring(0.064, -0.1, 0.012, (0.012, 0.01))], lambda i, j: NOSE if i else SKIN, "flat", 7, half=True)
+    # A smile, higher on one side.
+    m.tube([(-0.034, 0.05, -0.097), (-0.016, 0.04, -0.107), (0.012, 0.04, -0.108), (0.037, 0.055, -0.096)], [0.004, 0.006, 0.006, 0.004], LIP, "flat", 4, jitter=0)
+    # Pushed back a little, so the face is seen.
+    m.merge(felt_hat(), (0, 0.186, 0.004), (0.09, 0, 0.03))
     return m
 
 
@@ -223,6 +306,50 @@ def hunter_cape():
     return m
 
 
+def hunter_thigh():
+    """Only ever glimpsed through the split of the coat."""
+    m = Part("hunter.thigh")
+    m.loft([ring(-0.02, 0, 0.066, 0.075, 2.2), ring(-0.4, -0.004, 0.066, 0.072, 2.3)], TROUSERS, "flat", 8, half=True, caps=(False, False))
+    return m
+
+
+def hunter_shin():
+    """Knee to ankle: trousers bloused into a laced boot."""
+    m = Part("hunter.shin")
+    m.loft([ring(0, -0.004, 0.066, 0.072, 2.3), ring(-0.055, -0.002, 0.067, 0.072, 2.3), ring(-0.14, 0.008, 0.07, 0.075, 2.2), ring(-0.215, 0.006, 0.073, 0.075, 2.2), ring(-0.235, 0.004, 0.055, 0.058, 2.2)],
+           lambda i, j: KNEE if i == 0 and front(j, 8, 2) else TROUSERS, "flat", 8, half=True, caps=(False, False), angle=50)
+    m.loft([ring(-0.215, 0.004, 0.064, 0.066, 2.2), ring(-0.24, 0.004, 0.066, 0.068, 2.2), ring(-0.33, 0.004, 0.056, 0.06, 2.2), ring(-0.4, 0.0, 0.054, 0.064, 2.2)],
+           lambda i, j: SOLE if i == 0 else BOOTS, "flat", 8, half=True, caps=(False, False))
+    return m
+
+
+def hunter_foot():
+    m = Part("hunter.foot")
+    # The ankle ring matches the shin's last one, so the two bend as one.
+    m.loft([ring(0, 0.0, 0.054, 0.064, 2.2), ring(-0.02, -0.006, 0.055, (0.08, 0.068), 2.2), ring(-0.042, -0.03, 0.056, (0.125, 0.094), 2.4)], BOOTS, "flat", 8, half=True, caps=(False, False))
+    m.loft([ring(0, -0.05, 0.045, (0.04, 0.02), 2, FWD), ring(-0.012, -0.1, 0.053, (0.035, 0.018), 2.3, FWD), ring(-0.02, -0.145, 0.05, (0.026, 0.014), 2.3, FWD), ring(-0.028, -0.17, 0.034, (0.014, 0.008), 2.2, FWD)], BOOTS, "flat", 7)
+    m.loft([ring(-0.06, -0.045, 0.054, (0.125, 0.115), 2.5), ring(-0.036, -0.045, 0.06, (0.134, 0.122), 2.5)], SOLE, "flat", 10, angle=30, caps=(True, True))
+    return m
+
+
+def upper_arm(name, color, surface, big=1.0, cap=None):
+    m = Part(name)
+    m.loft([ring(0.042, 0, 0.04, 0.045, x=-0.055), ring(0.022, 0, 0.066 * big, 0.068 * big, x=-0.022), ring(-0.035, 0, 0.073 * big, 0.079 * big, 2.2, x=-0.004), ring(-0.1, 0, 0.068 * big, 0.074 * big, 2.2), ring(-0.18, 0, 0.061 * big, 0.065 * big, 2.2), ring(-0.255, 0, 0.06 * big, 0.064 * big, 2.2), ring(-0.3, 0, 0.056 * big, 0.06 * big, 2.2)],
+           (lambda i, j: cap if i < 1 else color) if cap else color, surface, 8, half=True, caps=(True, False), angle=50,
+           fold=lambda i, j, t: 1 + (0.05 if i == 4 and j % 2 else 0))
+    return m
+
+
+def forearm(name, color, surface, dark, big=1.0, flare=1.0, elbow=None):
+    m = Part(name)
+    m.loft([ring(0, 0, 0.056 * big, 0.06 * big, 2.2), ring(-0.05, 0, 0.061 * big, 0.065 * big, 2.2), ring(-0.14, 0, 0.056 * big, 0.06 * big, 2.2), ring(-0.225, 0, 0.05 * big, 0.054 * big, 2.2)],
+           (lambda i, j: elbow if i == 0 and 3 <= j <= 4 else color) if elbow else color, surface, 8, half=True, caps=(False, False), angle=50,
+           fold=lambda i, j, t: 1 + (0.05 if i == 1 and j % 2 else 0))
+    m.loft([ring(-0.2, 0, 0.05 * big, 0.053 * big, 2.2), ring(-0.205, 0, 0.061 * big, 0.065 * big, 2.2), ring(-0.27, 0, 0.056 * big * flare, 0.06 * big * flare, 2.2), ring(-0.268, 0, 0.04, 0.042, 2.2)],
+           dark, surface, 8, half=True, caps=(False, True), angle=40)
+    return m
+
+
 def hunter_skirt():
     """The coat below the belt: flared, creased, split in front, lined."""
     m = Part("hunter.skirt")
@@ -231,7 +358,10 @@ def hunter_skirt():
     gap = lambda i: [0.0, 0.03, 0.09, 0.16, 0.24][i]
     crease = lambda i, j, t: 1 + [0, 0.015, 0.03, 0.05, 0.07][i] * (1 if j % 2 else -1)
     m.loft(rows, lambda i, j: COAT if j % 2 else COAT_LIT, "flat", n, arc=gap, fold=crease, caps=(False, False), angle=34)
-    m.loft([ring(r["c"].y, r["c"].z, r["a"] - 0.014, r["b"][0] - 0.014, r["n"]) for r in rows[1:]], LINING, "flat", n, arc=lambda i: gap(i + 1), fold=lambda i, j, t: crease(i + 1, j, t), caps=(False, False), angle=34, flip=True)
+    # Lined from the belt down: through the split you see cloth, not daylight.
+    at = (0, 2, 3, 4)
+    inner = [rows[i] for i in at]
+    m.loft([ring(r["c"].y, r["c"].z, r["a"] - 0.014, r["b"][0] - 0.014, r["n"]) for r in inner], LINING, "flat", n, arc=lambda i: gap(at[i]), fold=lambda i, j, t: crease(at[i], j, t), caps=(False, False), angle=34, flip=True)
     for vs, ns, cols, s, ao, fn in m.faces:
         for v in vs:
             if v.y < -0.59:
@@ -297,25 +427,25 @@ def club():
 
 def build():
     parts = dict(
-        torso=survivor_torso(), pelvis=survivor_pelvis(), head=survivor_head(), thigh=thigh(), shin=shin(), foot=foot(),
-        arm=upper_arm("survivor.arm", JACKET, TINT, 1.0, FOLD), fore=forearm("survivor.forearm", JACKET, TINT, DARK, elbow=FOLD),
-        hand=hand("survivor.hand", GLOVE, GLOVE_CUFF, 0.35, 1.12, fingers=3),
-        bare=hand("survivor.barehand", SKIN, None, 0.95, 1.0, 0xa67d61, sides=6),
+        torso=survivor_torso(), pelvis=survivor_pelvis(), head=survivor_head(), thigh=survivor_thigh(), shin=survivor_shin(), foot=survivor_foot(),
+        arm=survivor_arm(), fore=survivor_forearm(),
+        hand=hand("survivor.hand", SKIN, None, 0.4, 1.0, sides=4),
+        bare=hand("survivor.fist", SKIN, None, 0.95, 1.0, 0xb58763, sides=6),
         htorso=hunter_torso(), cape=hunter_cape(), skirt=hunter_skirt(), hhead=hunter_head(),
-        hthigh=hunter_thigh(), harm=upper_arm("hunter.arm", COAT, "flat", 0.98), hfore=forearm("hunter.forearm", COAT, "flat", COAT_LIT, 1.02, 1.3),
+        hthigh=hunter_thigh(), hshin=hunter_shin(), hfoot=hunter_foot(), harm=upper_arm("hunter.arm", COAT, "flat", 0.98), hfore=forearm("hunter.forearm", COAT, "flat", COAT_LIT, 1.02, 1.3),
         hhand=hand("hunter.hand", LEATHER, None, 0.45, 1.2, fingers=3), fist=hand("hunter.fist", LEATHER, None, 0.98, 1.2, fingers=3), club=club())
     p = parts
 
-    def body(torso, head, arm, fore, handr, handl, wide, leg, extra):
+    def body(torso, head, arm, fore, handr, handl, wide, leg, shin, foot, extra):
         out = [(torso, (0, 0.86, 0), 0), (head, (0, 1.4, 0), 0)] + extra
         for s in (1, -1):
             side = lambda q: q if s > 0 else q.mirrored()
             h = handr if s > 0 else handl.mirrored()
-            out += [(side(leg), (s * 0.1, 0.86, 0), 0), (side(p["shin"]), (s * 0.1, 0.46, 0), 0), (side(p["foot"]), (s * 0.1, 0.06, 0), 0),
+            out += [(side(leg), (s * 0.1, 0.86, 0), 0), (side(shin), (s * 0.1, 0.46, 0), 0), (side(foot), (s * 0.1, 0.06, 0), 0),
                     (side(arm), (s * wide, 1.36, 0), 0), (side(fore), (s * wide, 1.06, 0), 0), (h, (s * wide, 0.78, 0), 0)]
         return out
-    survivor = body(p["torso"], p["head"], p["arm"], p["fore"], p["hand"], p["hand"], 0.26, p["thigh"], [(p["pelvis"], (0, 0.86, 0), 0)])
-    hunter = body(p["htorso"], p["hhead"], p["harm"], p["hfore"], p["fist"], p["hhand"], 0.3, p["hthigh"], [(p["skirt"], (0, 0.86, 0), 0), (p["cape"], (0, 0.86, 0), 0)])
+    survivor = body(p["torso"], p["head"], p["arm"], p["fore"], p["hand"], p["hand"], 0.26, p["thigh"], p["shin"], p["foot"], [(p["pelvis"], (0, 0.86, 0), 0)])
+    hunter = body(p["htorso"], p["hhead"], p["harm"], p["hfore"], p["fist"], p["hhand"], 0.3, p["hthigh"], p["hshin"], p["hfoot"], [(p["skirt"], (0, 0.86, 0), 0), (p["cape"], (0, 0.86, 0), 0)])
     shade_together(survivor)
     shade_together(hunter)
     # Never in the hunter's right hand during that pass, or in the survivor's.
@@ -334,7 +464,7 @@ if __name__ == "__main__":
     if "--preview" in sys.argv:
         turned = []
         for m in (a, b):
-            for deg in (0, 90, 215):
+            for deg in (0, 45, 90, 180) if m is a else (0, 180):
                 t = Part(f"{m.name}{deg}")
                 t.merge(m, (0, 0, 0), (0, math.radians(deg), 0))
                 turned.append(t)

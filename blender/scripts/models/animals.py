@@ -44,15 +44,16 @@ def horse():
         ring(-0.16, 0.0, 0.15, (0.2, 0.2), 2.1), ring(0.0, 0.02, 0.15, (0.215, 0.22), 2.1), ring(0.18, 0.02, 0.128, (0.185, 0.2), 2.1), ring(0.38, 0.015, 0.104, (0.145, 0.17), 2.1),
         ring(0.58, 0.005, 0.09, (0.115, 0.145), 2.1), ring(0.74, 0.0, 0.086, (0.105, 0.125), 2.1), ring(0.86, 0.01, 0.07, (0.075, 0.09), 2.0),
     ], LIT, COAT, 10, caps=(False, True))
-    # Mane: a crest of hair and locks falling to the right, uneven.
+    # Mane: a crest of hair and broad locks falling to the right, lying over each other. "Down" is forward here, as the neck leans.
     neck.loft([ring(0.02, 0.235, 0.02, 0.03), ring(0.12, 0.23, 0.036, 0.05), ring(0.38, 0.185, 0.034, 0.05), ring(0.6, 0.15, 0.032, 0.048), ring(0.8, 0.13, 0.034, 0.045), ring(0.92, 0.09, 0.022, 0.03)], LIT, HAIR, 5, angle=30)
     for k in range(9):
-        y = 0.08 + k * 0.094
+        y = 0.1 + k * 0.094
         crest = 0.235 - 0.125 * (y / 0.86)
         w = 0.15 - 0.078 * (y / 0.86)
-        drop = (0.23, 0.27, 0.21, 0.26, 0.2, 0.24, 0.19, 0.21, 0.15)[k]
-        lock(neck, [(0.01, y + 0.03, crest + 0.03), (w * 0.62 + 0.012, y + 0.0, crest - 0.02), (w + 0.018, y - drop * 0.45, crest - drop * 0.42), (w + 0.014, y - drop * 0.85, crest - drop * 0.8)],
-             0.118, 0.026, LIT if k % 2 else MID, HAIR, (0, 0.8, 0.6))
+        drop = (0.25, 0.3, 0.24, 0.29, 0.23, 0.27, 0.22, 0.24, 0.17)[k]
+        out = 0.004 * (k % 2)
+        lock(neck, [(0.005, y + 0.03, crest + 0.035), (w * 0.66 + 0.012 + out, y + 0.005, crest - 0.02), (w + 0.02 + out, y - drop * 0.38, crest - drop * 0.42), (w + 0.012 + out, y - drop * 0.8, crest - drop * 0.86)],
+             0.135, 0.022, LIT if k % 2 else grey(0.92), HAIR, (0, 0.69, -0.73))
     # Head, straight ahead: flat forehead, deep round cheeks, narrow bridge, soft wide muzzle.
     head = Part("horse.head")
     h = 10
@@ -86,9 +87,9 @@ def horse():
         lock(end, [(x, -0.2, 0.0), (x * 1.2, -0.4, 0.0), (x * 0.9, -l, 0.0)], 0.06, 0.03, MID, HAIR, (0, 0, 1))
     # Legs: a heavy haunch or shoulder, a flat knee or hock, a thin cannon, fetlock, pastern and hoof.
     front = Part("horse.foreleg")
-    front.loft([ring(0.22, 0.02, 0.05, (0.1, 0.1)), ring(0.07, 0.0, 0.1, (0.15, 0.145), 2.1), ring(-0.1, 0.0, 0.094, (0.12, 0.125), 2.1), ring(-0.26, 0.0, 0.07, (0.08, 0.085), 2.1), ring(-0.44, 0, 0.055, 0.06, 2.1), ring(-0.52, 0, 0.056, 0.06, 2.3), ring(-0.56, 0, 0.056, (0.064, 0.056), 2.3)], LIT, COAT, 9, half=True, caps=(True, False))
+    front.loft([ring(0.32, 0.03, 0.04, (0.07, 0.07), x=-0.055), ring(0.18, 0.02, 0.085, (0.125, 0.125), 2.1, x=-0.024), ring(0.04, 0.0, 0.1, (0.15, 0.145), 2.1), ring(-0.1, 0.0, 0.094, (0.12, 0.125), 2.1), ring(-0.26, 0.0, 0.07, (0.08, 0.085), 2.1), ring(-0.44, 0, 0.055, 0.06, 2.1), ring(-0.52, 0, 0.056, 0.06, 2.3), ring(-0.56, 0, 0.056, (0.064, 0.056), 2.3)], LIT, COAT, 9, half=True, caps=(True, False))
     hind = Part("horse.hindleg")
-    hind.loft([ring(0.24, -0.02, 0.05, (0.12, 0.1)), ring(0.1, -0.025, 0.112, (0.215, 0.18), 2.1), ring(-0.08, -0.035, 0.115, (0.2, 0.16), 2.1), ring(-0.22, -0.025, 0.09, (0.15, 0.122), 2.1), ring(-0.38, 0.01, 0.062, (0.085, 0.08), 2.1), ring(-0.5, 0.02, 0.05, (0.06, 0.075), 2.2), ring(-0.56, 0.015, 0.053, (0.058, 0.074), 2.3)], LIT, COAT, 9, half=True, caps=(True, False))
+    hind.loft([ring(0.32, 0.0, 0.04, (0.1, 0.07), x=-0.07), ring(0.19, -0.015, 0.095, (0.18, 0.14), 2.1, x=-0.03), ring(0.06, -0.025, 0.114, (0.215, 0.18), 2.1), ring(-0.08, -0.035, 0.115, (0.2, 0.16), 2.1), ring(-0.22, -0.025, 0.09, (0.15, 0.122), 2.1), ring(-0.38, 0.01, 0.062, (0.085, 0.08), 2.1), ring(-0.5, 0.02, 0.05, (0.06, 0.075), 2.2), ring(-0.56, 0.015, 0.053, (0.058, 0.074), 2.3)], LIT, COAT, 9, half=True, caps=(True, False))
     def lower(name, top):
         m = Part(name)
         m.loft([top, ring(-0.07, 0.004, 0.046, (0.05, 0.052), 2.3), ring(-0.13, 0.004, 0.036, (0.038, 0.046), 2.2), ring(-0.32, 0.004, 0.035, (0.037, 0.046), 2.2), ring(-0.39, 0.002, 0.046, (0.048, 0.056), 2.2), ring(-0.44, -0.008, 0.038, (0.042, 0.044), 2.1), ring(-0.475, -0.014, 0.05, (0.056, 0.05), 2.2)],
@@ -115,14 +116,19 @@ def cow():
     n = 14
     # In the cow's own space (feet at y = 0): square and bony, hips and spine showing, a barrel of a belly.
     trunk = Part("cow.trunk")
-    def spine(i, j, t):
+    def bones(i, j, t):
         up = across(j, n)
-        return 1 + (0.03 if up == 6 else -0.03 if up == 5 and i in (3, 4, 5, 6) else 0)
+        spine = 0.035 if up == 6 else 0.0
+        hooks = 0.05 if up == 5 and i in (2, 3) else 0.0          # hip bones
+        hollow = -0.05 if up in (4, 5) and i in (4, 5) else -0.025 if up == 5 and i == 6 else 0.0  # flank, behind the ribs
+        blade = 0.03 if up in (3, 4) and i == 9 else 0.0          # shoulder
+        return 1 + spine + hooks + hollow + blade
+    # Along the top: tail head, high hips, a dipped back, withers; below: the belly hangs, and tucks up before the udder.
     trunk.loft([
-        ring(1.12, 0.935, 0.12, (0.15, 0.17), 2.4, FWD), ring(1.08, 0.88, 0.25, (0.25, 0.25), 2.6, FWD), ring(1.06, 0.76, 0.318, (0.3, 0.315), 2.9, FWD), ring(1.04, 0.58, 0.33, (0.33, 0.34), 2.8, FWD),
-        ring(1.02, 0.3, 0.348, (0.37, 0.35), 2.5, FWD, egg=-0.05), ring(1.02, 0.0, 0.352, (0.385, 0.35), 2.4, FWD, egg=-0.06), ring(1.03, -0.28, 0.33, (0.36, 0.345), 2.4, FWD, egg=-0.05),
-        ring(1.05, -0.52, 0.29, (0.34, 0.335), 2.4, FWD, egg=-0.04), ring(1.05, -0.69, 0.235, (0.31, 0.29), 2.3, FWD), ring(1.03, -0.8, 0.13, (0.2, 0.18), 2.1, FWD),
-    ], lambda i, j: MID if across(j, n) < 2 else LIT, COAT, n, half=True, fold=spine)
+        ring(1.14, 0.94, 0.1, (0.15, 0.17), 2.3, FWD), ring(1.1, 0.885, 0.23, (0.27, 0.235), 2.4, FWD), ring(1.07, 0.77, 0.3, (0.31, 0.31), 2.4, FWD), ring(1.05, 0.6, 0.325, (0.33, 0.345), 2.4, FWD),
+        ring(1.03, 0.4, 0.33, (0.35, 0.335), 2.3, FWD, egg=-0.05), ring(1.01, 0.18, 0.345, (0.375, 0.337), 2.2, FWD, egg=-0.08), ring(1.0, -0.04, 0.35, (0.385, 0.348), 2.2, FWD, egg=-0.09), ring(1.01, -0.24, 0.338, (0.37, 0.35), 2.2, FWD, egg=-0.08),
+        ring(1.03, -0.42, 0.305, (0.345, 0.345), 2.2, FWD, egg=-0.06), ring(1.05, -0.57, 0.275, (0.345, 0.335), 2.2, FWD, egg=-0.04), ring(1.05, -0.71, 0.225, (0.325, 0.285), 2.2, FWD), ring(1.03, -0.81, 0.125, (0.21, 0.18), 2.1, FWD),
+    ], lambda i, j: MID if across(j, n) < 2 else LIT, COAT, n, half=True, fold=bones)
     # Udder: teats exactly where the milker's hands go (client/src/player/milkPose.ts).
     trunk.loft([ring(0.76, 0.5, 0.2, (0.2, 0.2), 2.6), ring(0.67, 0.5, 0.262, (0.215, 0.2), 2.6), ring(0.57, 0.5, 0.268, (0.2, 0.19), 2.7), ring(0.505, 0.5, 0.235, (0.155, 0.15), 2.6), ring(0.478, 0.5, 0.15, 0.09, 2.3)], PINK, "flat", 10, half=True, caps=(False, True))
     for x in (-0.204, 0.204):
@@ -155,9 +161,9 @@ def cow():
     end.loft([ring(0, 0, 0.02, 0.02), ring(-0.24, 0, 0.018, 0.018)], LIT, COAT, 6, caps=(False, False))
     end.loft([ring(-0.22, 0, 0.022, 0.022), ring(-0.32, 0, 0.044, 0.042), ring(-0.42, 0, 0.038, 0.036), ring(-0.52, 0, 0.006, 0.006)], LIT, HAIR, 7, fold=strands_of(0.15), angle=35)
     front = Part("cow.foreleg")
-    front.loft([ring(0.4, 0.04, 0.05, 0.08, x=-0.04), ring(0.2, 0.02, 0.098, (0.15, 0.13), 2.2, x=-0.01), ring(-0.02, 0, 0.09, (0.11, 0.105), 2.2), ring(-0.2, 0, 0.066, (0.07, 0.072), 2.2), ring(-0.31, 0, 0.06, 0.062, 2.4), ring(-0.355, 0, 0.063, 0.065, 2.3), ring(-0.4, 0, 0.03, 0.03)], LIT, COAT, 8, half=True)
+    front.loft([ring(0.46, 0.05, 0.03, 0.06, x=-0.1), ring(0.31, 0.035, 0.08, (0.12, 0.11), 2.2, x=-0.04), ring(0.15, 0.015, 0.097, (0.145, 0.13), 2.2, x=-0.008), ring(-0.02, 0, 0.09, (0.11, 0.105), 2.2), ring(-0.2, 0, 0.066, (0.07, 0.072), 2.2), ring(-0.31, 0, 0.06, 0.062, 2.4), ring(-0.355, 0, 0.063, 0.065, 2.3), ring(-0.4, 0, 0.03, 0.03)], LIT, COAT, 8, half=True)
     hind = Part("cow.hindleg")
-    hind.loft([ring(0.42, -0.06, 0.05, 0.08, x=-0.07), ring(0.27, -0.05, 0.1, (0.18, 0.11), 2.2, x=-0.022), ring(0.06, -0.025, 0.114, (0.18, 0.115), 2.2, x=-0.004), ring(-0.16, 0.0, 0.068, (0.09, 0.09), 2.2), ring(-0.29, 0.0, 0.056, (0.058, 0.074), 2.3), ring(-0.355, 0.0, 0.062, (0.063, 0.074), 2.3), ring(-0.4, 0, 0.03, 0.03)], LIT, COAT, 8, half=True)
+    hind.loft([ring(0.46, -0.09, 0.03, 0.07, x=-0.12), ring(0.33, -0.065, 0.085, (0.15, 0.1), 2.2, x=-0.05), ring(0.18, -0.04, 0.11, (0.18, 0.11), 2.2, x=-0.012), ring(0.06, -0.025, 0.114, (0.18, 0.115), 2.2, x=-0.004), ring(-0.16, 0.0, 0.068, (0.09, 0.09), 2.2), ring(-0.29, 0.0, 0.056, (0.058, 0.074), 2.3), ring(-0.355, 0.0, 0.062, (0.063, 0.074), 2.3), ring(-0.4, 0, 0.03, 0.03)], LIT, COAT, 8, half=True)
     def lower(name, back):
         m = Part(name)
         m.loft([ring(0.05, 0, 0.03, 0.03), ring(0.01, 0, 0.058, (0.06, 0.056 + back), 2.3), ring(-0.05, 0.002, 0.052, (0.052, 0.054 + back), 2.3), ring(-0.1, 0.002, 0.04, 0.045, 2.2), ring(-0.2, 0.002, 0.04, 0.045, 2.2), ring(-0.245, 0.0, 0.052, 0.056, 2.2), ring(-0.275, -0.008, 0.05, 0.052, 2.2)],

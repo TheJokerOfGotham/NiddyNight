@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { COWS, CowMode, type CowCoat, type NetCow } from "@niddynight/shared";
 import { bakeSkinned } from "../player/bakeSkinned.js";
 import { eyes, neckBind, part, patched } from "../player/figure.js";
+import { burst, Leg, Legs, type FreeLeg, type LegShape } from "./gait.js";
 
 const box = (w: number, h: number, d: number, x = 0, y = 0, z = 0) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
 const lambert = (color: number) => new THREE.MeshLambertMaterial({ color, flatShading: true });
@@ -44,16 +45,18 @@ const PATCHES: Record<"holstein" | "brownWhite", Array<[number, number, number, 
 /** Hip height and half a leg; the body sinks this far to lie down. */
 const HIP = 0.7;
 const BONE = 0.35;
-const LIE = 0.5;
+const LIE = 0.59;
+const FORE: LegShape = { upper: BONE, lower: 0.26, ankle: 0.09, toe: 0.07, bend: -1 };
+const HIND: LegShape = { ...FORE, bend: 1 };
 const MOO_SECONDS = 1.7;
 
-interface Pose { drop: number; neck: number; head: number }
+interface Pose { neck: number; head: number }
 const POSES: Record<number, Pose> = {
-  [CowMode.Stand]: { drop: 0, neck: 0.3, head: -0.75 },
-  [CowMode.Chew]: { drop: 0, neck: 0.2, head: -0.6 },
-  [CowMode.Eat]: { drop: 0, neck: -0.85, head: 0.15 },
-  [CowMode.Lie]: { drop: LIE, neck: 0.4, head: -0.8 },
-  [CowMode.Restless]: { drop: 0, neck: 0.7, head: -0.75 },
+  [CowMode.Stand]: { neck: 0.3, head: -0.75 },
+  [CowMode.Chew]: { neck: 0.2, head: -0.6 },
+  [CowMode.Eat]: { neck: -0.82, head: 0 },
+  [CowMode.Lie]: { neck: 0.4, head: -0.8 },
+  [CowMode.Restless]: { neck: 0.7, head: -0.75 },
 };
 
 /**
@@ -72,7 +75,8 @@ export class CowView {
   private readonly ears: THREE.Group[] = [];
   private readonly tail: THREE.Group;
   private readonly tailEnd: THREE.Group;
-  private readonly legs: Array<{ hip: THREE.Group; knee: THREE.Group }> = [];
+  private readonly legs: Legs;
+  private readonly places: Array<[number, number]>;
   private readonly hay: THREE.Mesh;
   private readonly skin: THREE.SkinnedMesh;
   private readonly pose: Pose = { ...POSES[CowMode.Stand]! };
@@ -81,6 +85,10 @@ export class CowView {
   private mooT = MOO_SECONDS;
   private uneasy = 0;
   private hayK = 0;
+  private eating = 0;
+  private chewing = 0;
+  private resting = 0;
+  private lying = 0;
 
   constructor(scene: THREE.Scene, index: number) {
     const def = COWS[index]!, c = COATS[def.coat];
@@ -126,13 +134,17 @@ export class CowView {
     this.neck.add(...part("cow.neck", () => [mesh(box(0.28, 0.42, 0.3, 0, -0.03, 0), c.head === c.base || c.patch ? c.head : c.base), mesh(box(0.23, 0.3, 0.26, 0, -0.01, -0.18), c.head)], { tints, bind: neckBind(this.neck, this.body, "ahead", 0.12) }));
     this.tailEnd = pivot(0, -0.36, 0, ...part("cow.tailend", () => [mesh(box(0.035, 0.3, 0.035, 0, -0.14), c.base), mesh(box(0.075, 0.19, 0.075, 0, -0.36), c.tuft), mesh(box(0.04, 0.08, 0.04, 0, -0.48), c.tuft)], { tints }));
     this.tail = pivot(0, 1.34, 0.94, ...part("cow.tail", () => [mesh(box(0.045, 0.37, 0.045, 0, -0.18), c.base)], { tints }), this.tailEnd);
+    const legs: Leg[] = [];
     for (const front of [true, false]) for (const side of [-1, 1]) {
       const mirror = side < 0, name = front ? "cow.fore" : "cow.hind";
-      const knee = pivot(0, -BONE, 0, ...part(`${name}shin`, () => [mesh(box(0.13, 0.11, 0.14), c.base), mesh(box(0.1, BONE - 0.06, 0.11, 0, -BONE / 2 + 0.02), c.sock), mesh(box(0.135, 0.085, 0.16, 0, -BONE + 0.0425, -0.015), HOOF)], { mirror, tints }));
-      const hip = pivot(side * 0.22, HIP, front ? -0.55 : 0.8, ...part(`${name}leg`, () => [mesh(box(0.16, BONE + 0.12, front ? 0.18 : 0.22, 0, -BONE / 2 + 0.06), c.base)], { mirror, tints }), knee);
-      this.legs.push({ hip, knee });
+      const leg = new Leg(front ? FORE : HIND, side * 0.22, front ? HIP - 0.008 : HIP - 0.012, front ? -0.55 : 0.8);
+      leg.knee.add(...part(`${name}shin`, () => [mesh(box(0.13, 0.11, 0.14), c.base), mesh(box(0.1, BONE - 0.06, 0.11, 0, -BONE / 2 + 0.02), c.sock), mesh(box(0.135, 0.085, 0.16, 0, -BONE + 0.0425, -0.015), HOOF)], { mirror, tints, bind: leg.bindLower(null, 0.015) }));
+      leg.hip.add(...part(`${name}leg`, () => [mesh(box(0.16, BONE + 0.12, front ? 0.18 : 0.22, 0, -BONE / 2 + 0.06), c.base)], { mirror, tints }));
+      legs.push(leg);
     }
-    this.body.add(this.neck, this.tail, ...this.legs.map((l) => l.hip));
+    this.legs = new Legs(legs);
+    this.places = legs.map((l) => [l.hip.position.x, l.hip.position.z]);
+    this.body.add(this.neck, this.tail, ...legs.map((l) => l.hip));
     this.root.add(this.body);
     this.root.name = `cow-view-${index}`;
     this.skin = bakeSkinned(this.root, new THREE.MeshLambertMaterial({ vertexColors: true }), new THREE.Sphere(new THREE.Vector3(0, 0.9, 0), 2));
@@ -171,28 +183,37 @@ export class CowView {
     this.time += dt;
     const t = this.time, m = this.mode, want = POSES[m] ?? POSES[CowMode.Stand]!, q = this.pose;
     const k = Math.min(1, dt * (m === CowMode.Restless ? 6 : 2));
-    q.drop += (want.drop - q.drop) * k;
     q.neck += (want.neck - q.neck) * k;
     q.head += (want.head - q.head) * k;
     this.uneasy += ((m === CowMode.Restless ? 1 : 0) - this.uneasy) * Math.min(1, dt * 4);
     this.mooT += dt;
     const low = this.mooT < MOO_SECONDS ? Math.sin(Math.PI * Math.min(1, this.mooT / MOO_SECONDS)) ** 0.6 : 0;
-    const u = this.uneasy, lie = q.drop / LIE, eat = m === CowMode.Eat ? 1 : 0, chew = m === CowMode.Chew || m === CowMode.Lie ? 1 : 0;
+    const near = (r: number) => Math.min(1, dt * r);
+    this.eating += ((m === CowMode.Eat ? 1 : 0) - this.eating) * near(3);
+    this.chewing += ((m === CowMode.Chew || m === CowMode.Lie ? 1 : 0) - this.chewing) * near(3);
+    // Down it folds its legs first and then sinks onto them; up again the same way back.
+    this.lying = Math.min(1, Math.max(0, this.lying + (m === CowMode.Lie ? dt / 1.7 : -dt / 1.2)));
+    const fold = this.lying * this.lying * (3 - 2 * this.lying), lie = fold ** 2.6;
+    const u = this.uneasy, eat = this.eating, chew = this.chewing;
     const breath = Math.sin(t * 1.4);
 
     // Weight from one side to the other: slowly at rest, shuffling when uneasy.
     const sway = Math.sin(t * 0.4) * 0.012 * (1 - lie) + Math.sin(t * 5) * 0.03 * u;
-    this.body.position.set(sway, -q.drop + breath * 0.005, 0);
+    this.body.position.set(sway, -LIE * lie + breath * 0.005, 0);
     this.body.rotation.z = -sway * 0.7;
-    this.legs.forEach(({ hip, knee }, i) => {
-      const front = i < 2, right = i % 2;
+    this.resting += ((m !== CowMode.Restless && m !== CowMode.Lie && Math.sin(t * 0.17) > 0.6 ? 1 : 0) - this.resting) * near(2);
+    const free: Array<FreeLeg | null> = this.legs.all.map((l, i) => {
+      const front = i < 2, right = i % 2, side = right ? 1 : -1;
+      // Lying: every leg folded under, the hind ones out beside the belly.
+      l.hip.position.z = this.places[i]![1] + (front ? 0.16 * lie : 0);
+      if (fold > 0.01) return { weight: fold, upper: front ? 1.5 : 1.38, lower: front ? -1.45 : -1.5, foot: front ? -1.5 : -1.3, splay: side * (front ? 0.12 : 0.3) };
       const step = u * Math.max(0, Math.sin(t * 5 + right * Math.PI + (front ? 0 : 1.3)));
-      const rest = !front && right ? Math.max(0, Math.sin(t * 0.17)) ** 4 * (1 - u) * (1 - lie) : 0;
-      // Lying: every leg folded under.
-      hip.rotation.set((front ? 1.5 : 1.35) * lie + 0.35 * step + 0.25 * rest, 0, -this.body.rotation.z);
-      knee.rotation.x = -(front ? 2.95 : 2.75) * lie - 0.75 * step - 0.5 * rest;
+      if (step > 0.01) return { weight: Math.min(1, step * 3), upper: 0.5 * step, lower: -0.55 * step, foot: -0.5 * step, splay: 0 };
+      return !front && right && this.resting > 0.01 ? { weight: this.resting, upper: 0.35, lower: -0.4, foot: -0.28, splay: 0 } : null;
     });
+    this.legs.update({ dt, root: this.root, body: this.body, rest: this.places, stride: null, free, slack: 0.06 });
 
+    this.neck.position.z = -0.62 - 0.1 * eat; // it stretches to reach the trough
     this.neck.rotation.x = q.neck + 0.3 * low + eat * Math.sin(t * 0.9) * 0.06 + breath * 0.01;
     this.neck.rotation.y = eat * Math.sin(t * 0.5) * 0.14 + (1 - eat) * Math.sin(t * 0.31) * Math.sin(t * 0.13) * 0.45 * (1 - u) + u * Math.sin(t * 1.9) * 0.55;
     this.head.rotation.x = q.head + 0.45 * low + eat * Math.max(0, Math.sin(t * 4.4)) * 0.1;
@@ -200,12 +221,12 @@ export class CowView {
     // Cud: the jaw goes round and round; a moo opens it.
     this.jaw.rotation.set(-0.55 * low - (chew + eat) * 0.07 * (1 + Math.sin(t * 6.2)), (chew + eat) * 0.14 * Math.cos(t * 6.2), 0);
     this.ears.forEach((e, i) => {
-      const flick = Math.sin(t * 0.8 + i * 1.9) > 0.9 ? Math.sin(t * 26) * 0.4 : 0;
+      const flick = burst(Math.sin(t * 0.8 + i * 1.9), 0.9) * Math.sin(t * 26) * 0.35;
       e.rotation.z = (i ? -1 : 1) * (0.22 + flick - 0.35 * u);
     });
-    const lash = 0.2 + 0.5 * Math.max(0, Math.sin(t * 0.39)) ** 4 + 0.5 * u, beat = t * (2 + 2.5 * u);
-    this.tail.rotation.set(-0.06 - 0.5 * lie, 0, Math.sin(t * 2.2) * 0.6 * lash + Math.sin(beat) * 0.25 * u);
-    this.tailEnd.rotation.set(-0.5 * lie, 0, Math.sin(t * 2.2 - 0.9) * 0.9 * lash);
+    const lash = (1 - 0.7 * lie) * (0.2 + 0.5 * Math.max(0, Math.sin(t * 0.39)) ** 4 + 0.5 * u), beat = t * (2 + 2.5 * u);
+    this.tail.rotation.set(-0.06 - 0.26 * lie, 0, Math.sin(t * 2.2) * 0.6 * lash + Math.sin(beat) * 0.25 * u);
+    this.tailEnd.rotation.set(-0.6 * lie, 0, Math.sin(t * 2.2 - 0.9) * 0.9 * lash);
 
     this.hayK += (eat - this.hayK) * Math.min(1, dt * (eat ? 5 : 0.8));
     this.hay.visible = this.hayK > 0.05;

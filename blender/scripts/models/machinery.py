@@ -22,6 +22,30 @@ SOOT, TRUCK, PRIMER, ODD_DOOR, LEVER, TAPE = 0x1f1c1a, 0x3e5560, 0x6a6864, 0x6b6
 
 
 # ---- helpers ---------------------------------------------------------------------------------
+def overlap(p, q, n):
+    """Area two convex faces share, seen along `n`."""
+    u = n.orthogonal().normalized()
+    w = n.cross(u)
+    flat = lambda f: [(v.dot(u), v.dot(w)) for v in f]
+    a, b = flat(p), flat(q)
+    if min(x for x, _ in a) >= max(x for x, _ in b) or min(x for x, _ in b) >= max(x for x, _ in a) or min(y for _, y in a) >= max(y for _, y in b) or min(y for _, y in b) >= max(y for _, y in a):
+        return 0
+    side = lambda s, e, v: (e[0] - s[0]) * (v[1] - s[1]) - (e[1] - s[1]) * (v[0] - s[0])
+    for s, e in zip(b, b[1:] + b[:1]):
+        out = []
+        for c, d in zip(a, a[1:] + a[:1]):
+            k, l = side(s, e, c), side(s, e, d)
+            if k >= 0:
+                out.append(c)
+            if k * l < 0:
+                t = k / (k - l)
+                out.append((c[0] + (d[0] - c[0]) * t, c[1] + (d[1] - c[1]) * t))
+        a = out
+        if len(a) < 3:
+            return 0
+    return abs(sum(c[0] * d[1] - d[0] * c[1] for c, d in zip(a, a[1:] + a[:1]))) / 2
+
+
 class Model(NiddyModel):
     """niddy's Model with thrifty boxes: only blocks get all twelve edges bevelled (44 triangles). Beams and
     boards are bevelled along their length (28), and what is too small to show a bevel stays plain (12)."""
@@ -58,6 +82,58 @@ class Model(NiddyModel):
         thin = (max(radius) if isinstance(radius, (list, tuple)) else radius) < 0.031
         return super().tube(path, radius, color, surface, min(segments, 4) if thin else segments, closed, smooth, **k)
 
+
+    # ---- finishing: which part each face came from, so that touching parts can be told apart
+    def add(self, *a, **k):
+        super().add(*a, **k)
+        return self._tag()
+
+    def merge(self, other, pos=(0, 0, 0), rot=(0, 0, 0), scale=1.0):
+        super().merge(other, pos, rot, scale)
+        return self._tag(getattr(other, "part", None))
+
+    def _tag(self, parts=None):
+        part = self.__dict__.setdefault("part", [])
+        new, base = len(self.faces) - len(part), max(part, default=-1) + 1
+        part += [base + q for q in parts] if parts else [base] * new
+        return self
+
+    def finish(self, stands):
+        """Two parts that meet in one plane would flicker: the smaller one is moved out by a hair. stands: a
+        fixture on the ground, whose underside and buried faces go."""
+        self._apart()
+        if stands:
+            keep = [i for i, f in enumerate(self.faces) if not (f[5].y < -0.99 and max(abs(v.y) for v in f[0]) < 0.004)]
+            self.faces = [self.faces[i] for i in keep]
+        return self.drop_hidden(ground=stands, least=2 if stands else 1)
+
+    def _apart(self, hair=0.0014, near=0.0009):
+        faces, part = self.faces, self.part
+        weight = {}
+        for f, q in zip(faces, part):
+            weight[q] = weight.get(q, 0) + sum(((b - f[0][0]).cross(c - f[0][0])).length for b, c in zip(f[0][1:], f[0][2:])) / 2
+        for _ in range(12):
+            planes, move = {}, {}
+            for i, f in enumerate(faces):
+                n, d = f[5], f[5].dot(f[0][0])
+                for e in {math.floor((d - near) / 0.01), math.floor((d + near) / 0.01)}:
+                    planes.setdefault((round(n.x, 1), round(n.y, 1), round(n.z, 1), e), []).append(i)
+            for ids in planes.values():
+                for x, i in enumerate(ids):
+                    for j in ids[x + 1:]:
+                        a, b = part[i], part[j]
+                        if a == b or a in move or b in move or faces[i][5].dot(faces[j][5]) < 0.9998:
+                            continue
+                        n = faces[i][5]
+                        if abs(n.dot(faces[j][0][0] - faces[i][0][0])) > near or overlap(faces[i][0], faces[j][0], n) < 2e-5:
+                            continue
+                        move[a if (weight[a], a) < (weight[b], b) else b] = n * hair
+            if not move:
+                return
+            for i, q in enumerate(part):
+                if q in move:
+                    faces[i] = ([v + move[q] for v in faces[i][0]], *faces[i][1:])
+        print("STILL TOUCHING", self.name, len(move))
 
     def arrays(self):
         """Vertices that differ in nothing one can see are shared: plain colour has no pattern to place, and
@@ -1272,6 +1348,10 @@ if __name__ == "__main__":
     only = os.environ.get("ONLY")
     built = {g: (cols, [f() for f in fs]) for g, (cols, fs) in GROUPS.items() if not only or g in only.split(",")}
     models = [m for _, ms in built.values() for m in ms]
+    for m in models:
+        before = m.triangles()
+        m.finish(not m.name.startswith(("truck_", "gate_leaf")) and m.name != "tractor" and m.bounds()[0][1] > -0.02)
+        print("FINISH", m.name, before, "->", m.triangles())
     if not only:
         bundle("environment/machinery", models)
     else:

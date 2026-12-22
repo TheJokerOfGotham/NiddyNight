@@ -29,6 +29,7 @@ The README is ~1,500 lines: open the linked section, not the file.
 | Map, buildings, prop placement | [SYSTEMS › Map](SYSTEMS.md#map-and-prop-placement), [README › One map definition](../README.md#one-map-definition-two-consumers) | `shared/src/map/farm/` |
 | Rendering, performance | [SYSTEMS › Rendering](SYSTEMS.md#rendering-and-audio), [README › Rendering and performance](../README.md#rendering-and-performance) | `client/src/world/`, `client/src/render/` |
 | Models, textures, fonts, audio files | [ASSETS](ASSETS.md) | `client/public/` |
+| Make or change a model, or judge how something should look | [ART_DIRECTION](ART_DIRECTION.md), [ASSET_PIPELINE](ASSET_PIPELINE.md) | `blender/scripts/`, `client/src/assets/modelLibrary.ts` |
 | Reuse a helper or component | [COMPONENTS](COMPONENTS.md) | — |
 | Env vars, ports, flags, saved settings | [CONFIGURATION](CONFIGURATION.md) | `server/src/config.ts`, `client/src/core/config.ts` |
 | Run, build, branch, deploy | [DEVELOPMENT_WORKFLOW](DEVELOPMENT_WORKFLOW.md) | `package.json` |
@@ -60,6 +61,11 @@ The type says how far to trust a document. Source code beats all of them.
 | [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) | Design guideline (binding) | The minimal UI standard |
 | [TESTING_BRANCH.md](TESTING_BRANCH.md) | Current implementation | Playtest tools (from the former `testing` branch): collision outlines and id labels, the Short timers and Round time limit room switches, background tabs |
 | [ASSETS.md](ASSETS.md) | Guideline + inventory | Asset origins, licences, rules for adding assets |
+| [ART_DIRECTION.md](ART_DIRECTION.md) | Design guideline (binding) | The look of the 3D world |
+| [ASSET_PIPELINE.md](ASSET_PIPELINE.md) | Procedures | Blender to game, budgets, performance targets |
+| [ASSET_INVENTORY.md](ASSET_INVENTORY.md) | Inventory + art review | Every visual asset and its source |
+| [ASSET_IMPROVEMENT_PLAN.md](ASSET_IMPROVEMENT_PLAN.md) | Historical plan | Priorities of the visual overhaul |
+| [PERFORMANCE_BASELINE.md](PERFORMANCE_BASELINE.md) | Measurements | Frame cost before and after the visual overhaul |
 | [milestone-7-network-security.md](milestone-7-network-security.md) | Specification / audit, maintained | What each client is sent, and open anti-cheat issues |
 | [milestone-6-plan.md](milestone-6-plan.md) | Historical plan | Abilities, doors, lights, distractions. Its anti-camping section was later removed |
 | [milestone-7-plan.md](milestone-7-plan.md) | Historical plan + phase reports | Visual overhaul, network filtering, measurements at the time |

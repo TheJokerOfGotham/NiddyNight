@@ -43,3 +43,14 @@ The same scripts run in an open Blender through the Blender MCP server: put `ble
 | Character or animal | 3,000 |
 | Tree (instanced) | 250 |
 | Bundle file | 2.5 MB |
+
+## Performance targets
+
+| Setting | Judged on | Target at 1080p |
+|---|---|---|
+| Low | 12th-gen Intel i3, integrated graphics | 60 fps |
+| Medium | 12th-gen Intel UHD | playable, 30 fps or better in the busiest scene |
+| High | RTX 3050 laptop | 60 fps with room to spare |
+
+Measure with `npm run test:perf-m7`: `GPU=intel LEVELS=low,medium` renders on the integrated GPU of a
+two-GPU Windows laptop, and `LEVELS=high` on its discrete one. Check the GPU name the tool prints first.

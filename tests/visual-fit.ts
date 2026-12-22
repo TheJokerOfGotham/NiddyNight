@@ -196,7 +196,9 @@ const fit = (what: string, model: THREE.BufferGeometry[], shapes: THREE.BufferGe
   fit("tractor", [modelGeometry("tractor")!], [buildShapesGeometry(drivableTractor())], [{ y: TRACTOR.half.y, z: 0, half: TRACTOR.half }], ghost, air);
   const t = brokenTruck(), at = (g: THREE.BufferGeometry, pos: readonly number[], roll = 0, k = 1) =>
     g.clone().applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(pos[0], pos[1], pos[2]), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, roll)), new THREE.Vector3(k, k, k)));
-  fit("pickup", [modelGeometry("truck_body")!, at(modelGeometry("truck_hood")!, t.hoodHinge), ...t.wheels.map((w) => at(modelGeometry("truck_wheel")!, w.at, w.lean, w.r / 0.42))],
+  fit("pickup", [modelGeometry("truck_body")!, at(modelGeometry("truck_hood")!, t.hoodHinge), ...t.wheels.map((w, i) => at(modelGeometry(`truck_wheel_${i}`)!, w.at, w.lean, w.r / 0.42)),
+    // The loose parts where TruckView hangs them (`LOOSE`).
+    at(modelGeometry("truck_bumper")!, [-0.62, 0.52, -2.4], -0.1), at(modelGeometry("truck_lamp")!, [0.74, 0.86, -2.27], 0.12), at(modelGeometry("truck_door")!, [-0.87, 0.55, -0.79]), at(modelGeometry("truck_exhaust")!, [0.5, 0.42, 0.9])],
     [buildShapesGeometry(t.body), at(buildShapesGeometry(t.hood), t.hoodHinge), ...t.wheels.map((w) => at(buildShapesGeometry(w.shapes), w.at, w.lean))], TRUCK.boxes, ghost, air);
   report("vehicles: nothing visible stands out of the body that collides, below 2 m", ghost);
   report("vehicles: where the model lies further inside the body than the shapes did (6 cm or more)", air, true);

@@ -202,7 +202,7 @@ def barrel_x(m, pos, r, length, color, axis="x", seg=14, bevel=0.03, **k):
 
 
 # ---- wheels ----------------------------------------------------------------------------------
-def wheel(name, r, w, rim, lugs=0, lug=0.035, seg=16, both=False, dish=0.05, slots=5, rimr=0.6, plain=False):
+def wheel(name, r, w, rim, lugs=0, lug=0.035, seg=16, both=False, dish=0.05, slots=5, rimr=0.6, plain=False, slot_sides=None):
     """A wheel round its own Y axis (local +Y is the outside). lugs: chevron pairs of a drive tyre."""
     m = Model(name)
     h, tread = w / 2, r - (lug if lugs else 0)
@@ -219,7 +219,7 @@ def wheel(name, r, w, rim, lugs=0, lug=0.035, seg=16, both=False, dish=0.05, slo
     back = [(a, -b) for a, b in reversed(face)] if both else [(0, -h + 0.04), (R, -h + 0.04)]
     m.lathe((0, 0, 0), back + face, rim, "metal", seg, caps=False, smooth_angle=30)
     # Dark slots in the rim, so the turning shows.
-    for side in ((1, -1) if both else (1,)):
+    for side in slot_sides or ((1, -1) if both else (1,)):
         for i in range(slots):
             a = math.tau * i / slots
             mat = Matrix.Rotation(-a, 4, "Y") @ Matrix.Translation((R * 0.61, side * (h - dish * 0.82), 0))
@@ -442,8 +442,8 @@ def truck_body():
     # Fenders: front ones carry the lamps, the right one is all rust.
     pontoon(m, -0.6, -0.985, -1.45, 0.42, 0.46, 1.06, -2.3, -0.86, 0.36, paint, n=8)
     pontoon(m, 0.6, 0.985, -1.45, 0.42, 0.46, 1.06, -2.28, -0.86, 0.36, rusty, n=8)
-    pontoon(m, -0.88, -1.02, 1.4, 0.42, 0.45, 0.98, 0.72, 2.1, 0.4, paint, n=6)
-    pontoon(m, 0.88, 1.02, 1.4, 0.42, 0.45, 0.98, 0.72, 2.1, 0.4, worn(PRIMER, RUST, 0.4, 3), n=6)
+    pontoon(m, -0.88, -1.02, 1.4, 0.42, 0.45, 0.98, 0.72, 2.1, 0.4, paint, n=5)
+    pontoon(m, 0.88, 1.02, 1.4, 0.42, 0.45, 0.98, 0.72, 2.1, 0.4, worn(PRIMER, RUST, 0.4, 3), n=5)
     # Lamp pods: the left one works (its lens is TruckView's), the right one is a hole with the lamp on its wire.
     for s in (-1, 1):
         m.lathe((s * 0.74, 0.88, -2.18), [(0.05, -0.17), (0.125, -0.03), (0.14, 0.1), (0.115, 0.135), (0.1, 0.1)], paint if s < 0 else rusty, "metal", 12, rot=(-PI / 2, 0, 0), caps=False)
@@ -606,18 +606,18 @@ def _pickup_wheel(name, rim, **k):
 def truck_wheels():
     """The four that don't match, each radius 0.42 round the X axis (TruckView scales them): a rusty dish,
     a mustard one with a spoke's worth of wobble, a bare steel one that kept its hubcap, and a cart wheel."""
-    rust = _pickup_wheel("truck_wheel_0", worn(mix(RUST, METAL, 0.25), DARK, 0.45, 6), slots=5, dish=0.06, plain=True)
-    mustard = _pickup_wheel("truck_wheel_1", worn(BRASS, RUST, 0.3, 5), slots=3, dish=0.03, rimr=0.66, plain=True)
+    rust = _pickup_wheel("truck_wheel_0", worn(mix(RUST, METAL, 0.25), DARK, 0.45, 6), slots=5, dish=0.06, plain=True, slot_sides=(1,))
+    mustard = _pickup_wheel("truck_wheel_1", worn(BRASS, RUST, 0.3, 5), slots=3, dish=0.03, rimr=0.66, plain=True, slot_sides=(-1,))
     for i in range(5):
         a = math.tau * i / 5
         if i != 2:  # one nut short
             mustard.box((0.128, math.cos(a) * 0.075, math.sin(a) * 0.075), (0.03, 0.035, 0.035), SOOT, "metal", bevel=0)
-    steel = _pickup_wheel("truck_wheel_2", worn(mix(METAL, CREAM, 0.25), RUST, 0.25, 5), slots=6, dish=0.07, rimr=0.56, plain=True)
+    steel = _pickup_wheel("truck_wheel_2", worn(mix(METAL, CREAM, 0.25), RUST, 0.25, 5), slots=6, dish=0.07, rimr=0.56, plain=True, slot_sides=(1,))
     # Its hubcap, dented and off centre.
     steel.lathe((-0.12, 0.025, 0.01), [(0.12, 0), (0.1, 0.03), (0, 0.045)], mix(METAL, CREAM, 0.7), "metal", 10, rot=(0, 0, PI / 2 + 0.12), caps=False)
     cart = Model("truck_wheel_3")
     ring_ = [(0.33, -0.05), (0.4, -0.05), (0.42, -0.045), (0.42, 0.045), (0.4, 0.05), (0.33, 0.05), (0.33, -0.05)]
-    cart.lathe((0, 0, 0), ring_, lambda v: HOOP if math.hypot(v[1], v[2]) > 0.41 else PLANK, "planks", 14, rot=(0, 0, PI / 2), caps=False, smooth_angle=30)
+    cart.lathe((0, 0, 0), ring_, lambda v: HOOP if math.hypot(v[1], v[2]) > 0.41 else PLANK, "planks", 12, rot=(0, 0, PI / 2), caps=False, smooth_angle=30)
     for i in range(8):
         if i == 3:
             continue  # lost
@@ -644,8 +644,8 @@ def station_water_pump():
     for i in range(5):
         a = math.tau * i / 5
         barrel_x(m, (0.525, 0.52 + math.sin(a) * 0.29, -0.02 + math.cos(a) * 0.29), 0.028, 0.03, BRASS, seg=5, bevel=0)
-    m.tube([(0.42, 0.74, 0.2), (0.42, 1.0, 0.3), (0.42, 1.05, 0.42), (0.42, 0.86, 0.5), (0.42, 0.2, 0.5)], 0.075, RUST, "metal", 8)
-    m.cyl((0.42, 0.3, 0.5), 0.11, 0.05, HOOP, "metal", 8)
+    m.tube([(0.42, 0.74, 0.2), (0.42, 1.0, 0.3), (0.4, 1.05, 0.34), (0.38, 0.86, 0.4), (0.38, 0.2, 0.4)], 0.075, RUST, "metal", 8)
+    m.cyl((0.38, 0.3, 0.4), 0.11, 0.05, HOOP, "metal", 8)
     # Flywheel on the left behind a guard rail.
     barrel_x(m, (-0.47, 0.56, 0.0), 0.37, 0.1, HOOP, seg=16, bevel=0)
     barrel_x(m, (-0.52, 0.56, 0.0), 0.29, 0.04, worn(0x3f5a6a, DARK, 0.6, 3), seg=14, bevel=0)
@@ -934,10 +934,10 @@ def silo(name, r, y0, y1, base, eave, tip, seg, ladder):
         c, s = math.cos(a), math.sin(a)
         m.tube([(c * q * 1.0, y + 0.02, s * q) for q, y in prof[2:5]], 0.045, METAL, "metal", 4)
     # Hatch at the foot, facing the yard (-X).
-    m.box((-r - 0.02, y0 + 1.05, 0), (0.14, 1.3, 0.9), worn(METAL, RUST, 0.5, 2), "metal", bevel=0.03)
-    m.box((-r - 0.1, y0 + 1.05, 0.3), (0.04, 0.2, 0.05), HOOP, "metal", bevel=0.01)
+    m.box((-r + 0.03, y0 + 1.05, 0), (0.14, 1.3, 0.9), worn(METAL, RUST, 0.5, 2), "metal", bevel=0.03)
+    m.box((-r - 0.05, y0 + 1.05, 0.3), (0.04, 0.2, 0.05), HOOP, "metal", bevel=0.01)
     for y in (y0 + 0.65, y0 + 1.45):
-        m.box((-r - 0.095, y, -0.1), (0.03, 0.08, 0.7), HOOP, "metal", bevel=0)
+        m.box((-r - 0.045, y, -0.1), (0.03, 0.08, 0.7), HOOP, "metal", bevel=0)
     if ladder:
         x = r + 0.1
         for s in (-1, 1):
@@ -1009,8 +1009,8 @@ def plough():
         # Mouldboard: a twisted blade.
         blade = [((x + 0.3, 0.02, -0.24), (x + 0.26, 0.1, -0.2)), ((x + 0.1, 0.0, 0.0), (x + 0.1, 0.32, -0.02)), ((x - 0.16, 0.04, 0.18), (x - 0.2, 0.4, 0.12)), ((x - 0.34, 0.12, 0.38), (x - 0.4, 0.4, 0.34))]
         loft(m, [[p, q, (q[0] - 0.01, q[1], q[2] + 0.025), (p[0] - 0.01, p[1], p[2] + 0.025)] for p, q in blade], steel, "metal", smooth_angle=50)
-    m.tube([(-0.95, 0.42, 0.0), (-1.0, 0.8, 0.02), (-0.95, 1.08, 0.0)], 0.028, iron, "metal", 5)
-    ring(m, (-0.9, 0.98, 0.0), 0.12, 0.02, HOOP, "metal", rot=(PI / 2, 0, 0), n=10, sides=4)
+    m.tube([(-0.7, 0.42, 0.0), (-0.75, 0.8, 0.02), (-0.7, 1.08, 0.0)], 0.028, iron, "metal", 5)
+    ring(m, (-0.65, 0.98, 0.0), 0.12, 0.02, HOOP, "metal", rot=(PI / 2, 0, 0), n=10, sides=4)
     # Land wheel: spoked iron.
     ring(m, (0.9, 0.24, -0.34), 0.22, 0.028, iron, "metal", rot=(PI / 2, 0, 0), n=12, sides=4)
     for i in range(3):
@@ -1075,8 +1075,8 @@ def water_tower():
         m.tube([(x, 0, s * 0.22), (x, Y + 0.1, s * 0.22)], 0.028, DARK, "metal", 4)
     for i in range(17):
         slabs(m, Matrix.Translation((x, 0.35 + i * 0.43, 0)), (0.03, 0.035, 0.44), HOOP, "metal", drop=("z+", "z-"))
-    m.tube([(0, 0, 0.6), (0, Y, 0.6)], 0.075, RUST, "metal", 7)
-    m.cyl((0, 0.14, 0.6), 0.16, 0.28, 0x77746e, "concrete", 8)
+    # It crosses to a post up in the timbers and hugs it down: nothing hangs in the open middle, which is walked through.
+    m.tube([(0, Y, 0.6), (0, Y - 0.6, 0.6), (G - 0.02, Y - 1.5, G - 0.4), (G - 0.02, Y - 1.8, G - 0.17), (G - 0.02, 0.1, G - 0.17)], 0.05, RUST, "metal", 6)
     return m
 
 

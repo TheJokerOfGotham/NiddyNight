@@ -34,13 +34,25 @@ The same scripts run in an open Blender through the Blender MCP server: put `ble
   Emissive shapes in a kit stay shapes (light switches control them), so leave their space free.
 - The map material is single-sided: give thin sheets both windings.
 - No two faces in one plane (they flicker). `Model.drop_hidden()` removes faces nobody can see; `test:models`
-  checks every model and the whole map, and names may only ever leave its `FLICKER` list.
+  checks every model and the whole map; there are no exceptions.
 - Shapes already in world coordinates (`objectives.ts`) take a model with `skinnedAt()`.
 - Characters and animals: one model per moving part around the pivots of its view. A surface name is a tint slot
   (`fabric` = the player's colour; see the head of `people.py` and `animals.py`), and `client/src/player/figure.ts`
   binds the parts into one skinned mesh. An extra mesh goes on after `bakeSkinned`, or it is merged into the body.
-- A prop that rolls is round about its roll axis and centred on it (`tests/rolling-unit.ts`).
+- A prop that rolls is round about its roll axis and centred on it (`test:rolling`). `PropView` presses what stands
+  proud (a tap, a handle) in while it rolls, and leaves the keg's cradle behind.
+- The pickup is one body (`truck_body`) and the parts that shake loose, each about its own pivot in `TruckView`:
+  `truck_bumper`, `truck_lamp`, `truck_door`, `truck_exhaust`, `truck_wheel_0` to `_3` (four odd wheels, on purpose).
+- `npm run test:fit` lists where a model and its collision part ways (3 to 6 minutes; `--no-map`, `--all`). It is a
+  survey to read, not a pass or fail.
 - three.js strips dots from node names; `modelLibrary.ts` reads the original from `userData.name`.
+
+## How it reaches the player
+
+`npm run build` gzips the bundles in `client/dist` (`gzipModels` in `client/vite.config.ts`, 8.3 to 2.9 MB) under their
+own names; `modelLibrary.ts` looks at the first bytes and unpacks what is still packed, so it doesn't matter whether
+the host does. A bundle that sends nothing for 8 s is given up and its models fall back to the code shapes; a slow one
+is waited for. New files in `client/public/assets` loaded by anything else must be left out of `gzipModels`.
 
 ## How the map is built from it
 

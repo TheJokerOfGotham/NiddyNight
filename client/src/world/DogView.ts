@@ -37,6 +37,9 @@ const LEG: LegShape = { upper: BONE, lower: 0.18, ankle: 0.05, toe: 0.05, bend: 
 
 const BITE_SECONDS = 0.42;
 const BARK_SECONDS = 0.26;
+/** Against a post: when (s) it goes, the drops in the air at once, how long each falls (s), and from where to where (right, up, back). */
+const PEE_FROM = 0.5, PEE_TO = 2.8, DROPS = 16, FALL = 0.26;
+const PEE = { from: new THREE.Vector3(-0.05, 0.33, 0.17), to: new THREE.Vector3(-0.42, 0.01, 0.2) };
 
 /**
  * Where each part wants to be. `drop`: hips below standing height; `pitch`: nose up; `front`, `hind`: how far
@@ -73,7 +76,7 @@ export class DogView {
   readonly root = new THREE.Group();
   onSound: ((sound: DogSound, x: number, y: number, z: number) => void) | null = null;
   onStep: ((x: number, y: number, z: number, running: boolean) => void) | null = null;
-  /** Drops flying (`puddle`: what is left on the ground afterwards). */
+  /** What it leaves on the ground (the stream itself is drawn here). `puddle` is always true. */
   onPee: ((x: number, y: number, z: number, puddle: boolean) => void) | null = null;
 
   private readonly body: THREE.Group;
@@ -86,6 +89,7 @@ export class DogView {
   /** Front left, front right, hind left, hind right. */
   private readonly legs: Legs;
   private readonly skin: THREE.SkinnedMesh;
+  private readonly stream = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.008, 0), new THREE.MeshLambertMaterial({ color: 0xd9c877 }), DROPS);
   private readonly material = new THREE.MeshLambertMaterial({ vertexColors: true });
 
   readonly track = new AnimalTrack();
@@ -159,6 +163,11 @@ export class DogView {
     this.root.name = "dog-view";
     this.root.position.set(DOG.bed.x, 0, DOG.bed.z);
     this.skin = bakeSkinned(this.root, this.material, new THREE.Sphere(new THREE.Vector3(0, 0.5, 0), 1.2));
+    // After the bake, which would take it for a part of the body.
+    this.stream.name = "dog-stream";
+    this.stream.visible = false;
+    this.stream.frustumCulled = false;
+    this.root.add(this.stream);
     this.root.visible = false;
     scene.add(this.root);
   }
@@ -170,6 +179,7 @@ export class DogView {
   /** The server isn't telling us where it is (far from the hunter, behind walls). */
   setAbsent(): void {
     this.track.clear();
+    this.stream.visible = false;
     this.barks = this.bites = -1;
     this.root.visible = false;
     this.legs.reset();
@@ -213,6 +223,26 @@ export class DogView {
     if (this.travelled > (running ? 1.1 : 0.45)) { this.travelled = 0; this.onStep?.(p.x, p.y, p.z, running); }
     this.noises(dt);
     this.animate(dt, stepped);
+    this.pee();
+  }
+
+  /** A thin stream in an arc: drops spaced evenly along it, each on its way down. */
+  private pee(): void {
+    const since = this.modeTime - PEE_FROM, on = this.mode === DogMode.Pee && since > 0 && this.modeTime < PEE_TO + FALL;
+    this.stream.visible = on;
+    if (!on) return;
+    const m = new THREE.Matrix4(), at = new THREE.Vector3(), size = new THREE.Vector3(), turn = new THREE.Quaternion(), way = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+    for (let i = 0; i < DROPS; i++) {
+      const k = (since / FALL + i / DROPS) % 1, left = since - k * FALL;
+      // Not before the first one left, nor after the last.
+      const there = left >= 0 && left < PEE_TO - PEE_FROM;
+      at.lerpVectors(PEE.from, PEE.to, k);
+      at.y = PEE.from.y + (PEE.to.y - PEE.from.y) * (0.25 * k + 0.75 * k * k);
+      way.subVectors(PEE.to, PEE.from).setY((PEE.to.y - PEE.from.y) * (0.25 + 1.5 * k)).normalize();
+      const s = there ? 1 : 0;
+      this.stream.setMatrixAt(i, m.compose(at, turn.setFromUnitVectors(up, way), size.set(s, s * 1.9, s)));
+    }
+    this.stream.instanceMatrix.needsUpdate = true;
   }
 
   private sound(s: DogSound): void {
@@ -222,11 +252,10 @@ export class DogView {
 
   private noises(dt: number): void {
     this.noiseIn -= dt;
-    if (this.mode === DogMode.Pee && this.modeTime > 0.5 && this.modeTime < 2.8) {
+    if (this.mode === DogMode.Pee && this.modeTime > PEE_FROM && this.modeTime < PEE_TO) {
       // From between the hind legs, to its left.
       const h = this.root.rotation.y, p = this.root.position;
       const at = (side: number, back: number) => [p.x - Math.cos(h) * side + Math.sin(h) * back, p.z + Math.sin(h) * side + Math.cos(h) * back] as const;
-      if (Math.floor(this.modeTime * 9) !== Math.floor((this.modeTime - dt) * 9)) { const [x, z] = at(0.22, 0.2); this.onPee?.(x, p.y + 0.3, z, false); }
       if (this.modeTime - dt <= 1.2 && this.modeTime > 1.2) { const [x, z] = at(0.42, 0.2); this.onPee?.(x, p.y, z, true); }
     }
     if (this.noiseIn > 0) return;
@@ -318,6 +347,9 @@ export class DogView {
 
   dispose(): void {
     this.skin.geometry.dispose();
+    this.stream.geometry.dispose();
+    (this.stream.material as THREE.Material).dispose();
+    this.stream.dispose();
     this.material.dispose();
     this.root.removeFromParent();
   }

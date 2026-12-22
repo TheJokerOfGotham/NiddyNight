@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { PLAYER_COLORS, TRACTOR, drivableTractor, type TractorPose } from "@niddynight/shared";
+import { modelGeometry } from "../assets/modelLibrary.js";
 import { CharacterRig } from "../player/CharacterRig.js";
 import { buildShapesGeometry } from "./staticGeometry.js";
 
@@ -20,7 +21,7 @@ export class TractorView {
   private shake = 0;
 
   constructor(material: THREE.Material) {
-    this.mesh = new THREE.Mesh(buildShapesGeometry(drivableTractor()), material);
+    this.mesh = new THREE.Mesh(modelGeometry("tractor") ?? buildShapesGeometry(drivableTractor()), material);
     this.mesh.receiveShadow = true;
     this.mesh.name = "tractor";
     this.root.add(this.mesh);

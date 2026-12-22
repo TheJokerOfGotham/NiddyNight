@@ -17,6 +17,18 @@ export interface Rect {
   maxZ: number;
 }
 
+/**
+ * A model the client draws INSTEAD of the shapes that carry it (furniture, fixtures). The shapes stay
+ * the collision, and what is drawn if the model file can't be loaded. Never read by physics or the server.
+ */
+export interface SkinRef {
+  /** Node name in the model bundles (client/src/assets/modelLibrary.ts). */
+  model: string;
+  pos: Vec3;
+  yaw: number;
+  scale: number;
+}
+
 interface ShapeBase {
   pos: Vec3;
   rot?: Vec3;
@@ -32,6 +44,8 @@ interface ShapeBase {
   lightGroup?: string;
   /** Nobody can stay on top of it: bodies slide off, away from its middle or its ridge (SLIDE). */
   slippery?: boolean;
+  /** Drawn as part of this model instead (client rendering only); see skinned(). */
+  skin?: SkinRef;
   /** Surface detail pattern (client rendering only); inferred from the colour when absent. */
   detail?: string;
 }

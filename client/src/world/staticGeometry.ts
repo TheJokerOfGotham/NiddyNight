@@ -11,6 +11,8 @@ import {
 } from "@niddynight/shared";
 import { SURFACE_TILE, surfaceIndex, type Surface } from "../render/detailTextures.js";
 import { surfaceOf } from "../render/surfaces.js";
+import { addGroundTop } from "./ground.js";
+import { hash, shade } from "./shading.js";
 
 /**
  * Turns the shared map's shapes into merged, flat-shaded, vertex-coloured
@@ -27,11 +29,7 @@ export interface StaticGeometry {
   groups: Map<string, THREE.BufferGeometry>;
 }
 
-/** Max ground cell size; ground tops are subdivided for colour variation and dirt paths. */
-const GROUND_CELL = 2;
-const DIRT = new THREE.Color(0x5a4630);
-
-class Builder {
+export class Builder {
   readonly pos: number[] = [];
   readonly nrm: number[] = [];
   readonly col: number[] = [];
@@ -75,6 +73,23 @@ class Builder {
     }
   }
 
+  /** Appends a loaded model (non-indexed, with the shared attributes) at a place in the map. */
+  model(g: THREE.BufferGeometry, pos: readonly [number, number, number], yaw: number, scale: number): void {
+    const m = new THREE.Matrix4().compose(new THREE.Vector3(...pos), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw), new THREE.Vector3(scale, scale, scale));
+    const turn = new THREE.Matrix3().setFromMatrix4(new THREE.Matrix4().makeRotationY(yaw));
+    const { position, normal, color, detailUv, detailLayer } = g.attributes as Record<string, THREE.BufferAttribute>;
+    const v = new THREE.Vector3();
+    for (let i = 0; i < position!.count; i++) {
+      v.fromBufferAttribute(position!, i).applyMatrix4(m);
+      this.pos.push(v.x, v.y, v.z);
+      v.fromBufferAttribute(normal!, i).applyMatrix3(turn);
+      this.nrm.push(v.x, v.y, v.z);
+      this.col.push(color!.getX(i), color!.getY(i), color!.getZ(i));
+      this.uv.push(detailUv!.getX(i) * scale, detailUv!.getY(i) * scale);
+      this.layer.push(detailLayer!.getX(i));
+    }
+  }
+
   toGeometry(): THREE.BufferGeometry {
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.Float32BufferAttribute(this.pos, 3));
@@ -88,29 +103,28 @@ class Builder {
   }
 }
 
-/** Deterministic hash -> [0, 1). Same on every client, so the map looks identical everywhere. */
-function hash(...n: number[]): number {
-  let h = 2166136261;
-  for (const v of n) {
-    h ^= Math.round(v * 1000);
-    h = Math.imul(h, 16777619);
-  }
-  return ((h >>> 0) % 100000) / 100000;
-}
-
-function shade(base: THREE.Color, seed: number, amount = 0.07): THREE.Color {
-  return base.clone().multiplyScalar(1 + (seed - 0.5) * 2 * amount);
-}
-
 export function buildStaticGeometry(
   map: MapDefinition,
   include: (s: MapShape) => boolean = (s) => s.visible !== false,
+  /** Models that replace the shapes tagged with them (skinned()); null for any that isn't loaded: the shapes are drawn. */
+  models: (name: string) => THREE.BufferGeometry | null = () => null,
 ): StaticGeometry {
   const opaque = new Builder();
   const emissive = new Builder();
   const groups = new Map<string, Builder>();
+  const placed = new Set<string>();
   map.shapes.forEach((shape, index) => {
     if (!include(shape)) return;
+    if (shape.skin) {
+      const model = models(shape.skin.model);
+      if (model) {
+        const { pos, yaw, scale } = shape.skin;
+        const key = `${shape.skin.model}@${pos.join()}@${yaw}`;
+        if (!placed.has(key)) opaque.model(model, pos, yaw, scale);
+        placed.add(key);
+        return;
+      }
+    }
     let target = shape.emissive ? emissive : opaque;
     // Lamps and lit windows of a switchable light group get their own mesh (it dims with the group).
     if (shape.emissive && shape.lightGroup) {
@@ -274,45 +288,5 @@ function addBox(
     return;
   }
 
-  // Ground top: subdivided into <= 2 m cells, each triangle coloured by position
-  // (grass variation + dirt paths). Same vertices as the flat face, just more of them.
-  const nx = Math.max(1, Math.ceil((sx * 2) / GROUND_CELL));
-  const nz = Math.max(1, Math.ceil((sz * 2) / GROUND_CELL));
-  for (let i = 0; i < nx; i++) {
-    for (let j = 0; j < nz; j++) {
-      const x0 = -sx + (2 * sx * i) / nx, x1 = -sx + (2 * sx * (i + 1)) / nx;
-      const z0 = -sz + (2 * sz * j) / nz, z1 = -sz + (2 * sz * (j + 1)) / nz;
-      const a = P(x0, sy, z0), bb = P(x1, sy, z0), c = P(x1, sy, z1), d = P(x0, sy, z1);
-      const g1 = groundColor(top, (a.x + bb.x + c.x) / 3, (a.z + bb.z + c.z) / 3, decor);
-      const g2 = groundColor(top, (a.x + c.x + d.x) / 3, (a.z + c.z + d.z) / 3, decor);
-      b.tri(a, bb, c, g1, center, groundSurface(g1, top));
-      b.tri(a, c, d, g2, center, groundSurface(g2, top));
-    }
-  }
-}
-
-function groundColor(grass: THREE.Color, x: number, z: number, decor: DecorDefinition): THREE.Color {
-  const patch = decor.groundPatches.find((p) => x > p.rect.minX && x < p.rect.maxX && z > p.rect.minZ && z < p.rect.maxZ);
-  if (patch) return shade(new THREE.Color(patch.color), hash(x, z), 0.08);
-  const c = shade(grass, hash(x, z), 0.09);
-  let dirt = 0;
-  for (const path of decor.dirtPaths) {
-    for (let i = 0; i < path.points.length - 1; i++) {
-      const [ax, az] = path.points[i]!, [bx, bz] = path.points[i + 1]!;
-      const d = distToSegment(x, z, ax, az, bx, bz);
-      dirt = Math.max(dirt, 1 - THREE.MathUtils.smoothstep(d, path.halfWidth * 0.6, path.halfWidth * 1.4));
-    }
-  }
-  return dirt > 0 ? c.lerp(shade(DIRT, hash(z, x), 0.1), dirt) : c;
-}
-
-function distToSegment(px: number, pz: number, ax: number, az: number, bx: number, bz: number): number {
-  const dx = bx - ax, dz = bz - az;
-  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / (dx * dx + dz * dz || 1)));
-  return Math.hypot(px - (ax + t * dx), pz - (az + t * dz));
-}
-
-/** Grass texture where the ground is green, soil where paths and patches made it brown. */
-function groundSurface(c: THREE.Color, grass: THREE.Color): Surface {
-  return c.g > c.r * 1.05 && Math.abs(c.g - grass.g) < 0.12 ? "grass" : "soil";
+  addGroundTop(b, shape, P, center, top, decor);
 }

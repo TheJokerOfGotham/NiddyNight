@@ -8,6 +8,7 @@ import { el } from "./ui/dom.js";
 import { Hud } from "./ui/Hud.js";
 import { Lobby } from "./ui/Lobby.js";
 import { Tutorial } from "./ui/Tutorial.js";
+import { loadModels } from "./assets/modelLibrary.js";
 import { buildEnvironment } from "./world/Environment.js";
 import { QUALITY_PRESETS, loadQuality, saveQuality, type QualityLevel } from "./core/quality.js";
 import { readAudioPrefs, writeAudioPrefs } from "./fx/Effects.js";
@@ -26,7 +27,7 @@ import { applyUiPrefs } from "./ui/uiSettings.js";
  */
 async function main(): Promise<void> {
   applyUiPrefs(); // interface size, skill-check size, reduced motion
-  await initPhysics();
+  await Promise.all([initPhysics(), loadModels()]);
 
   const renderer = new Renderer(el("app"));
   const env = buildEnvironment(renderer.scene, renderer.renderer, FARM_MAP);

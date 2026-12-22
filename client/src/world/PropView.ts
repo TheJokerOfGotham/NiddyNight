@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { BALANCE, MAX_PLAYERS, PROP_FLAG, PROP_TYPES, ROLLING, poseReach, propType, type MapDefinition, type PropPose, type PropType } from "@niddynight/shared";
+import { modelGeometry } from "../assets/modelLibrary.js";
 import { buildShapesGeometry } from "./staticGeometry.js";
 
 /** One drawn prop (an original or a copy): its body instance plus one instance per animated part. */
@@ -94,10 +95,11 @@ export class PropView {
     const partGeometries: THREE.BufferGeometry[][] = [];
     let maxParts = 0;
     for (const t of PROP_TYPES) {
-      const g = buildShapesGeometry(t.shapes);
+      // One geometry per type for originals, copies and decoys alike, whichever source it comes from.
+      const g = modelGeometry(t.id) ?? buildShapesGeometry(t.shapes);
       geometries.push(g);
       vertices += g.attributes.position!.count;
-      const parts = t.parts.map((part) => buildShapesGeometry(part.shapes));
+      const parts = t.parts.map((part) => modelGeometry(`${t.id}.${part.id}`) ?? buildShapesGeometry(part.shapes));
       for (const pg of parts) vertices += pg.attributes.position!.count;
       partGeometries.push(parts);
       maxParts = Math.max(maxParts, t.parts.length);

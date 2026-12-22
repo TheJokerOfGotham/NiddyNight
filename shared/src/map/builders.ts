@@ -1,5 +1,5 @@
 import { subtractRects } from "./geometry.js";
-import type { BoxShape, CylinderShape, MapShape, PrismShape, Rect, Vec3 } from "./types.js";
+import type { BoxShape, CylinderShape, MapShape, PrismShape, Rect, SkinRef, Vec3 } from "./types.js";
 
 /**
  * Small, composable helpers that turn architectural intent ("a wall with a door
@@ -183,6 +183,19 @@ export function place(pieces: MapShape[], x: number, y: number, z: number, rotY 
     // Rotation about Y: x' = x cos + z sin, z' = -x sin + z cos (Three.js convention).
     const pos: Vec3 = [x + lx * c + lz * s, y + ly, z - lx * s + lz * c];
     const r = p.rot ?? [0, 0, 0];
-    return { ...p, pos, rot: [r[0], r[1] + rotY, r[2]] as Vec3 };
+    const out = { ...p, pos, rot: [r[0], r[1] + rotY, r[2]] as Vec3 };
+    if (!p.skin) return out;
+    const [sx, sy, sz] = p.skin.pos;
+    const skin: SkinRef = { ...p.skin, pos: [x + sx * c + sz * s, y + sy, z - sx * s + sz * c], yaw: p.skin.yaw + rotY };
+    return { ...out, skin };
   });
+}
+
+/**
+ * Marks a kit (built round its local origin, facing -Z) as drawn by a model. Emissive pieces keep
+ * being drawn as shapes: they belong to the switchable lights. Collision is unchanged.
+ */
+export function skinned(model: string, pieces: MapShape[], scale = 1): MapShape[] {
+  const skin: SkinRef = { model, pos: [0, 0, 0], yaw: 0, scale };
+  return pieces.map((p) => (p.emissive ? p : { ...p, skin }));
 }

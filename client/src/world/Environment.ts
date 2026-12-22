@@ -17,6 +17,7 @@ import { BlobShadows } from "./BlobShadows.js";
 import { applyDetail, buildDetailTexture, detailUniforms } from "../render/detailTextures.js";
 import { setHeightFog } from "../render/heightFog.js";
 import type { QualitySettings } from "../core/quality.js";
+import { modelGeometry } from "../assets/modelLibrary.js";
 import { AssetLoader } from "../assets/AssetLoader.js";
 import { KITS } from "../assets/kits.js";
 import { Rain } from "./Rain.js";
@@ -121,7 +122,7 @@ export function buildEnvironment(scene: THREE.Scene, renderer: THREE.WebGLRender
   scene.add(createStars(1400, 320));
 
   // Static map geometry: one lit mesh + one emissive mesh.
-  const geo = buildStaticGeometry(map);
+  const geo = buildStaticGeometry(map, undefined, modelGeometry);
   // One material description for the whole static map AND every prop (originals, copies, decoys): identical look by construction.
   const material = new THREE.MeshLambertMaterial({ vertexColors: true });
   applyDetail(material);

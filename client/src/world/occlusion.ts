@@ -37,6 +37,8 @@ export class Occluders {
   /** Lists of solids per cell of a plain 3D grid over the map. */
   private readonly cells: Array<Solid[] | undefined>;
   private readonly solids: Solid[] = [];
+  /** Last answer of facing() per cell. */
+  private readonly asked: Array<{ own: number; nx: number; ny: number; nz: number; plane: number; list: Solid[] } | undefined>;
   private readonly i0: number; private readonly k0: number;
   private readonly ni: number; private readonly nj: number; private readonly nk: number;
 
@@ -53,6 +55,7 @@ export class Occluders {
     this.i0 = cell(x0 - REACH); this.k0 = cell(z0 - REACH);
     this.ni = cell(x1 + REACH) - this.i0 + 1; this.nj = cell(y1 + REACH) - J0 + 1; this.nk = cell(z1 + REACH) - this.k0 + 1;
     this.cells = new Array<Solid[] | undefined>(this.ni * this.nj * this.nk).fill(undefined);
+    this.asked = new Array(this.cells.length).fill(undefined);
     for (const s of this.solids) {
       const i1 = cell(s.x1 + REACH) - this.i0, j1 = cell(s.y1 + REACH) - J0, k1 = cell(s.z1 + REACH) - this.k0;
       for (let i = cell(s.x0 - REACH) - this.i0; i <= i1; i++) for (let k = cell(s.z0 - REACH) - this.k0; k <= k1; k++) for (let j = Math.max(0, cell(s.y0 - REACH) - J0); j <= j1; j++) {
@@ -69,16 +72,33 @@ export class Occluders {
     return this.cells[(i * this.nk + k) * this.nj + j] ?? NONE;
   }
 
+  /** The solids of a cell that stand out of the plane through the point: the only ones that can shade it. Points of one face ask in a row, so the last answer of every cell is kept. */
+  private facing(x: number, y: number, z: number, nx: number, ny: number, nz: number, own: number): readonly Solid[] {
+    const i = Math.floor(x / CELL) - this.i0, j = Math.floor(y / CELL) - J0, k = Math.floor(z / CELL) - this.k0;
+    if (i < 0 || j < 0 || k < 0 || i >= this.ni || j >= this.nj || k >= this.nk) return NONE;
+    const at = (i * this.nk + k) * this.nj + j, all = this.cells[at], plane = x * nx + y * ny + z * nz + 0.004;
+    if (!all) return NONE;
+    let m = this.asked[at];
+    if (m && m.own === own && m.nx === nx && m.ny === ny && m.nz === nz && Math.abs(m.plane - plane) < 1e-6) return m.list;
+    if (!m) this.asked[at] = m = { own, nx, ny, nz, plane, list: [] };
+    m.own = own; m.nx = nx; m.ny = ny; m.nz = nz; m.plane = plane;
+    const list = m.list;
+    list.length = 0;
+    for (let n = 0; n < all.length; n++) {
+      const s = all[n]!;
+      if (s.index !== own && (nx > 0 ? s.x1 : s.x0) * nx + (ny > 0 ? s.y1 : s.y0) * ny + (nz > 0 ? s.z1 : s.z0) * nz >= plane) list.push(s);
+    }
+    return list;
+  }
+
   /** Light reaching a surface point with normal n: 1 = open, about 0.4 in a tight corner. `own` is the point's shape. */
   light(x: number, y: number, z: number, nx: number, ny: number, nz: number, own: number): number {
-    const list = this.at(x, y, z), plane = x * nx + y * ny + z * nz + 0.004;
+    const list = this.facing(x, y, z, nx, ny, nz, own);
     let d0 = P0, d1 = P1, d2 = P2, d3 = P3;
     for (let i = 0; i < list.length; i++) {
       const s = list[i]!;
-      if (s.index === own) continue;
-      // Too far, or nothing of it stands out of the surface's plane (the next piece of the same wall, whatever is behind it).
+      // Too far?
       if (s.x1 < x - R || s.x0 > x + R || s.y1 < y - R || s.y0 > y + R || s.z1 < z - R || s.z0 > z + R) continue;
-      if ((nx > 0 ? s.x1 : s.x0) * nx + (ny > 0 ? s.y1 : s.y0) * ny + (nz > 0 ? s.z1 : s.z0) * nz < plane) continue;
       if (s.planes) {
         d3 = Math.min(d3, distance(s, x + nx * P3, y + ny * P3, z + nz * P3)); d2 = Math.min(d2, distance(s, x + nx * P2, y + ny * P2, z + nz * P2));
         d1 = Math.min(d1, distance(s, x + nx * P1, y + ny * P1, z + nz * P1)); d0 = Math.min(d0, distance(s, x + nx * P0, y + ny * P0, z + nz * P0));
@@ -111,8 +131,7 @@ export class Occluders {
 
   /** Is something other than `own` standing out of the plane (point, normal) within `radius` of the point? */
   near(x: number, y: number, z: number, nx: number, ny: number, nz: number, own: number, radius: number): boolean {
-    for (const s of this.at(x, y, z)) {
-      if (s.index === own) continue;
+    for (const s of this.facing(x, y, z, nx, ny, nz, own)) {
       const top = (nx > 0 ? s.x1 : s.x0) * nx + (ny > 0 ? s.y1 : s.y0) * ny + (nz > 0 ? s.z1 : s.z0) * nz;
       if (top - (x * nx + y * ny + z * nz) > 0.02 && distance(s, x, y, z) < radius && distance(s, x + nx * 0.01, y + ny * 0.01, z + nz * 0.01) > 0) return true;
     }

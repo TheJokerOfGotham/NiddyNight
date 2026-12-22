@@ -39,21 +39,24 @@ export class Cover {
 
   /** Is the rectangle (on the two axes after `axis`) at height `at` along `axis` inside boxes all over? */
   covers(axis: number, at: number, rect: Rect): boolean {
-    const u = (axis + 1) % 3, v = (axis + 2) % 3, lo = [0, 0, 0], hi = [0, 0, 0];
-    lo[axis] = hi[axis] = at; lo[u] = rect[0]; lo[v] = rect[1]; hi[u] = rect[2]; hi[v] = rect[3];
+    const u = (axis + 1) % 3, v = (axis + 2) % 3;
+    const x0 = axis === 0 ? at : rect[u === 0 ? 0 : 1], x1 = axis === 0 ? at : rect[u === 0 ? 2 : 3], z0 = axis === 2 ? at : rect[u === 2 ? 0 : 1], z1 = axis === 2 ? at : rect[u === 2 ? 2 : 3];
     let open: Rect[] = [rect];
-    for (let i = Math.floor(lo[0]! / CELL); i <= Math.floor(hi[0]! / CELL); i++) for (let k = Math.floor(lo[2]! / CELL); k <= Math.floor(hi[2]! / CELL); k++) {
-      for (const b of this.cells.get(i * 4096 + k) ?? []) {
-        if (b[axis]! >= at || b[axis + 3]! <= at) continue;
-        const x0 = b[u]! - 1e-5, y0 = b[v]! - 1e-5, x1 = b[u + 3]! + 1e-5, y1 = b[v + 3]! + 1e-5;
+    const i1 = Math.floor(x1 / CELL), k1 = Math.floor(z1 / CELL);
+    for (let i = Math.floor(x0 / CELL); i <= i1; i++) for (let k = Math.floor(z0 / CELL); k <= k1; k++) {
+      const list = this.cells.get(i * 4096 + k);
+      if (!list) continue;
+      for (const b of list) {
+        if (b[axis]! >= at || b[axis + 3]! <= at || b[u]! >= rect[2] || b[u + 3]! <= rect[0] || b[v]! >= rect[3] || b[v + 3]! <= rect[1]) continue;
+        const l0 = b[u]! - 1e-5, m0 = b[v]! - 1e-5, l1 = b[u + 3]! + 1e-5, m1 = b[v + 3]! + 1e-5;
         const next: Rect[] = [];
         for (const r of open) {
-          if (x0 >= r[2] || x1 <= r[0] || y0 >= r[3] || y1 <= r[1]) { next.push(r); continue; }
-          if (r[0] < x0) next.push([r[0], r[1], x0, r[3]]);
-          if (r[2] > x1) next.push([x1, r[1], r[2], r[3]]);
-          const a = Math.max(r[0], x0), c = Math.min(r[2], x1);
-          if (r[1] < y0) next.push([a, r[1], c, y0]);
-          if (r[3] > y1) next.push([a, y1, c, r[3]]);
+          if (l0 >= r[2] || l1 <= r[0] || m0 >= r[3] || m1 <= r[1]) { next.push(r); continue; }
+          if (r[0] < l0) next.push([r[0], r[1], l0, r[3]]);
+          if (r[2] > l1) next.push([l1, r[1], r[2], r[3]]);
+          const a = Math.max(r[0], l0), c = Math.min(r[2], l1);
+          if (r[1] < m0) next.push([a, r[1], c, m0]);
+          if (r[3] > m1) next.push([a, m1, c, r[3]]);
         }
         open = next;
         if (open.length === 0) return true;

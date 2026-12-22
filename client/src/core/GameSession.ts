@@ -1004,7 +1004,10 @@ export class GameSession {
         const p = this.disposed ? undefined : at();
         if (!p) return;
         this.effects.fallen(p.x, p.y - 0.8, p.z);
-        if (e.who === this.selfId) { this.effects.hurt(); this.kick(0.05, 0.7, 200); }
+        if (e.who !== this.selfId) return;
+        this.effects.hurt();
+        this.kick(0.05, 0.7, 200);
+        if (this.role === "survivor" && this.room?.phase === "active") this.hud.flashDamage(); // it cost health (BALANCE.horse.throwDamage)
       }, LANDED_MS);
     }
     if (e.kind === "dog_chase") {

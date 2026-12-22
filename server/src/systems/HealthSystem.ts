@@ -93,7 +93,7 @@ export const HealthRules = {
   },
 
   /**
-   * After damage was applied (takeDamage: swing, slam or bite): restart the regen
+   * After damage was applied (takeDamage: swing, slam, bite or a fall off a horse): restart the regen
    * wait and wear down the disguise. Returns true if the disguise just broke.
    */
   hurt(p: HealthPlayer, damage: number, tick: number, disguised: boolean, downed: boolean): boolean {

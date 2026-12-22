@@ -11,10 +11,12 @@
  */
 import RAPIER from "@dimforge/rapier3d-compat";
 import * as THREE from "three";
-import { FARM_MAP, PROP_TYPES, TRACTOR, TRUCK, brokenTruck, createPhysicsWorld, drivableTractor, initPhysics, type MapShape, type VehicleBox } from "@niddynight/shared";
+import { FARM_MAP, PLAYER_CENTER_HEIGHT, PLAYER_SHAPE, PROP_TYPES, TRACTOR, TRUCK, brokenTruck, createPhysicsWorld, drivableTractor, initPhysics, type MapShape, type VehicleBox } from "@niddynight/shared";
 import { buildMapView, buildShapesGeometry, buildStaticGeometry } from "../client/src/world/staticGeometry.js";
 import { modelGeometry } from "./support/models.js";
 
+/** No floor to stand on is higher than the attic and the lofts. */
+const ROOFS = 4.2;
 const LIMIT = 0.06, STEP = 0.05, REACH = 2;
 const ALL = process.argv.includes("--all");
 await initPhysics();
@@ -102,11 +104,19 @@ if (!process.argv.includes("--no-map")) {
     return hit ? (hit.isInside ? 0 : p.distanceTo(new THREE.Vector3(hit.point.x, hit.point.y, hit.point.z))) : Infinity;
   };
   const inside = (p: THREE.Vector3) => phys.world.projectPoint(p, true)?.isInside ?? false;
-  /** Somebody can stand within reach of it, on the side it faces. */
+  const body = new RAPIER.Capsule(PLAYER_SHAPE.halfHeight, PLAYER_SHAPE.radius), upright = { x: 0, y: 0, z: 0, w: 1 };
+  const down = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
+  /** Somebody can stand right in front of it, on a floor less than 2 m under it (not on a roof). */
   const reachable = (p: THREE.Vector3, n: THREE.Vector3) => {
-    const o = p.clone().addScaledVector(n, 0.12), b = FARM_MAP.bounds;
+    const b = FARM_MAP.bounds, side = Math.hypot(n.x, n.z);
+    const o = p.clone().addScaledVector(n, 0.12);
     if (o.x < b.minX || o.x > b.maxX || o.z < b.minZ || o.z > b.maxZ || inside(o)) return false;
-    return phys.world.castRay(new RAPIER.Ray(o, { x: 0, y: -1, z: 0 }), REACH, true) !== null;
+    // An arm's length away on the side it faces (straight below what faces up or down).
+    if (side > 0.3) o.add(new THREE.Vector3(n.x / side, 0, n.z / side).multiplyScalar(0.3));
+    down.origin = o;
+    const hit = phys.world.castRay(down, REACH, true), floor = hit ? o.y - hit.timeOfImpact : Infinity;
+    if (floor > ROOFS) return false;
+    return phys.world.intersectionWithShape({ x: o.x, y: floor + PLAYER_CENTER_HEIGHT + 0.03, z: o.z }, upright, body) === null;
   };
   const view = buildMapView(FARM_MAP, modelGeometry, "coarse");
   const now = new Surface([...view.chunks, view.emissive, ...view.groups.values()]);

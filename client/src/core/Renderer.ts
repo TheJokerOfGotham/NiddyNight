@@ -48,7 +48,7 @@ export class Renderer {
     this.camera.far = 400 * q.viewDistance;
     this.camera.updateProjectionMatrix();
     this.resize();
-    this.post.setMode(q.post);
+    this.post.setMode(q.post, q.msaa);
     this.renderer.shadowMap.needsUpdate = true;
   }
 

@@ -87,6 +87,30 @@ function offCradle(out: THREE.Matrix4, axis: number, height: number, k: number):
   return out.set(1, 0, 0, 0, 0, c, -s, axis * (1 - c) + (height / 2 - axis) * k, 0, s, c, -axis * s, 0, 0, 0, 1);
 }
 
+/** The same triangles in the same order, each distinct corner stored (and transformed by the GPU) once. */
+function indexed(g: THREE.BufferGeometry): THREE.BufferGeometry {
+  if (g.index) return g;
+  const names = Object.keys(g.attributes), attrs = names.map((n) => g.attributes[n] as THREE.BufferAttribute);
+  const seen = new Map<string, number>(), corners: number[] = [], index: number[] = [];
+  for (let v = 0; v < attrs[0]!.count; v++) {
+    let key = "";
+    for (const a of attrs) for (let k = 0; k < a.itemSize; k++) key += `${a.getComponent(v, k)},`;
+    let at = seen.get(key);
+    if (at === undefined) {
+      seen.set(key, (at = corners.length));
+      corners.push(v);
+    }
+    index.push(at);
+  }
+  const out = new THREE.BufferGeometry();
+  attrs.forEach((a, i) => {
+    const data = new Float32Array(corners.length * a.itemSize);
+    corners.forEach((v, j) => { for (let k = 0; k < a.itemSize; k++) data[j * a.itemSize + k] = a.getComponent(v, k); });
+    out.setAttribute(names[i]!, new THREE.BufferAttribute(data, a.itemSize));
+  });
+  return out.setIndex(index);
+}
+
 function rollLook(t: PropType, model: THREE.BufferGeometry): RollLook {
   const axis = LYING_KEGS[t.id]?.axis ?? null, geometry = model.clone(), p = geometry.attributes.position as THREE.BufferAttribute;
   const points = Float32Array.from(p.array);
@@ -148,23 +172,29 @@ export class PropView {
   private static readonly AXES = { x: new THREE.Vector3(1, 0, 0), y: new THREE.Vector3(0, 1, 0), z: new THREE.Vector3(0, 0, 1) };
 
   constructor(private readonly map: MapDefinition, material: THREE.Material) {
-    let vertices = 0;
+    let vertices = 0, indices = 0;
+    // Every geometry of the batch, models and shapes in code alike: a batch is indexed or it isn't.
+    const batched = (source: THREE.BufferGeometry) => {
+      const g = indexed(source);
+      vertices += g.attributes.position!.count;
+      indices += g.index!.count;
+      return g;
+    };
     const geometries: THREE.BufferGeometry[] = [];
     const partGeometries: THREE.BufferGeometry[][] = [];
     const looks = new Map<string, RollLook>();
     let maxParts = 0;
     for (const t of PROP_TYPES) {
       // One geometry per type for originals, copies and decoys alike, whichever source it comes from.
-      const g = modelGeometry(t.id) ?? buildShapesGeometry(t.shapes);
+      const g = batched(modelGeometry(t.id) ?? buildShapesGeometry(t.shapes));
       geometries.push(g);
-      vertices += g.attributes.position!.count;
       if (t.movement.pose?.rollable) {
         const look = rollLook(t, g);
         looks.set(t.id, look);
         vertices += look.points.length / 3;
+        indices += g.index!.count;
       }
-      const parts = t.parts.map((part) => modelGeometry(`${t.id}.${part.id}`) ?? buildShapesGeometry(part.shapes));
-      for (const pg of parts) vertices += pg.attributes.position!.count;
+      const parts = t.parts.map((part) => batched(modelGeometry(`${t.id}.${part.id}`) ?? buildShapesGeometry(part.shapes)));
       partGeometries.push(parts);
       maxParts = Math.max(maxParts, t.parts.length);
     }
@@ -173,7 +203,7 @@ export class PropView {
 
     // Originals (+ their parts) + one copy per player and decoy (+ parts).
     const movers = MAX_PLAYERS + BALANCE.abilities.decoy.maxActiveTotal;
-    this.mesh = new THREE.BatchedMesh(map.props.length + originalParts + movers * (1 + maxParts), Math.max(3, vertices), 0, material);
+    this.mesh = new THREE.BatchedMesh(map.props.length + originalParts + movers * (1 + maxParts), Math.max(3, vertices), Math.max(3, indices), material);
     this.mesh.name = "props";
     PROP_TYPES.forEach((t, i) => {
       this.geometryOf.set(t.id, this.mesh.addGeometry(geometries[i]!));

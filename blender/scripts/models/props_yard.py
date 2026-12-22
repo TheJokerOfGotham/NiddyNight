@@ -234,7 +234,7 @@ def cask(m, length, end_r, belly, hoops, n, wood, seed, hoop_w, **k):
 
 def barrel():
     m = Model("barrel")
-    cask(m, 1.2, .35, .402, (.14, .42, .78, 1.06), 14, BARREL, 5, .06)
+    cask(m, 1.2, .35, .402, (.14, .42, .78, 1.06), 13, BARREL, 5, .06)
     # Bung in the belly
     turn(m, [(.036, 0), (.03, .022)], [(CUT, "bark")], 7, None, (CUT, "bark", 1.1), pos=(0, .6, -.388), rot=(-math.pi / 2, 0, 0))
     return m
@@ -344,7 +344,7 @@ def gas_can():
     for x in (-.045, .045):  # twin carrying bars
         bar(m, (x, .495, -.02), (x, .495, .125), .022, .022, 0x7a1e1a, "metal", 0)
     for z in (-.02, .125):
-        bar(m, (0, .435, z), (0, .5, z), .112, .02, 0x7a1e1a, "metal", 0)
+        bar(m, (0, .435, z), (0, .5, z), .108, .02, 0x7a1e1a, "metal", 0)
     d = math.radians(38)
     turn(m, [(.03, 0), (.028, .05), (.041, .052), (.041, .078), (.03, .086)], [r, (HOOP, "metal"), (HOOP, "metal"), (HOOP, "metal", 1.4)], 8, None, (HOOP, "metal", 1.2), pos=(0, .4, -.095), rot=(-d * .5, 0, 0))
     return m
@@ -383,17 +383,17 @@ def tire():
     n, rub = 16, 0x2e2a28
     rim, rim_dk = 0x8a7038, mix(0x8a7038, RUST, .55)
     t, side = (rub, "flat"), (mix(rub, 0x5d5a55, .22), "flat")
-    prof = [(.31, .045), (.35, .02), (.47, 0), (.535, .045), (.55, .1), (.55, .23), (.535, .285), (.47, .33), (.35, .31), (.31, .285),
+    prof = [(.31, .04), (.47, 0), (.535, .045), (.553, .1), (.553, .23), (.535, .285), (.47, .33), (.31, .29),
             (.295, .285), (.27, .2), (.12, .185)]
     # Closed shell: tyre, then a dished wheel with a hub; the underside mirrors it.
     prof = [(.12, .145), (.27, .13), (.295, .045)] + prof
     d, r = (rim_dk, "metal"), (rim, "metal")
-    bands = [r, d, (rim, "metal", 1.2), side, side, t, t, t, t, t, side, side, (rim, "metal", 1.2), d, r]
+    bands = [r, d, (rim, "metal", 1.2), side, t, t, t, t, t, side, (rim, "metal", 1.2), d, r]
     turn(m, prof, bands, n, (HOOP, "metal"), (HOOP, "metal"), angle=40)
     turn(m, [(.075, .18), (.07, .235), (.04, .245)], [r, (rim, "metal", 1.2)], 8, None, (DARK, "metal"), angle=30)
     for i in range(5):  # wheel nuts
         a = TAU * i / 5 + .3
-        turn(m, [(.018, .18), (.014, .207)], [(HOOP, "metal", 1.4)], 4, None, (HOOP, "metal", 1.6), pos=(math.cos(a) * .15, 0, math.sin(a) * .15))
+        turn(m, [(.02, .18), (0, .21)], [(HOOP, "metal", 1.5)], 4, None, None, pos=(math.cos(a) * .15, 0, math.sin(a) * .15))
     # Tractor lugs: slanted bars reaching in from alternate shoulders
     k = 12
     for i in range(2 * k):
@@ -686,7 +686,7 @@ def scarecrow():
     r = m.rng
     # Foot: lapped cross with four braces; crooked pole
     bar(m, (-.3, .032, 0), (.3, .032, 0), .085, .064, PLANK_DK, "planks", 0)
-    bar(m, (0, .03, -.3), (0, .03, .3), .085, .06, PLANK_DK, "boards", 0)
+    bar(m, (0, .034, -.3), (0, .034, .3), .085, .06, PLANK_DK, "boards", 0)
     for x, z in ((1, 0), (-1, 0), (0, 1), (0, -1)):
         bar(m, (x * .2, .05, z * .2), (x * .03, .25, z * .03), .04, .035, PLANK, "bark", 0)
     tube(m, [(0, .04, 0), (.008, .9, 0), (0, 1.74, 0)], [.05, .044, .04], PLANK_DK, "bark", 6, 1.1)
@@ -765,7 +765,7 @@ ALL = [hay_bale, barrel, watering_can, tire, drum, wheelbarrow, wheelbarrow_whee
 
 if __name__ == "__main__":
     args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    models = [f() for f in ALL]
+    models = [f().drop_hidden() for f in ALL]
     if "--only" in args:
         want = args[args.index("--only") + 1].split(",")
         models = [m for m in models if m.name in want]

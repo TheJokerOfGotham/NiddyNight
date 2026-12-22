@@ -8,10 +8,13 @@ const R = 2 * P3;
 /** Every solid within this distance of a cell is in the cell's list. */
 const REACH = 1.3; // less than R: what is left of the longest probe out there is too faint to miss
 const CELL = 1.5;
-const MIN_Y = -4.5;
+/** The lowest layer of cells: under the cellar floor. */
+const J0 = -3;
 
 interface Solid {
   index: number;
+  /** Drawn as a model, which seldom fills its collision shape: it darkens what is near, but hides nothing. */
+  open: boolean;
   kind: 0 | 1 | 2;
   x: number; y: number; z: number;
   /** Rotation (rows of the world-to-local matrix); null when axis-aligned. */
@@ -31,40 +34,71 @@ interface Solid {
  * same on every client.
  */
 export class Occluders {
-  private readonly cells = new Map<number, Solid[]>();
+  /** Lists of solids per cell of a plain 3D grid over the map. */
+  private readonly cells: Array<Solid[] | undefined>;
   private readonly solids: Solid[] = [];
+  /** Last answer of facing() per cell. */
+  private readonly asked: Array<{ own: number; nx: number; ny: number; nz: number; plane: number; list: Solid[] } | undefined>;
+  private readonly i0: number; private readonly k0: number;
+  private readonly ni: number; private readonly nj: number; private readonly nk: number;
 
-  constructor(shapes: readonly MapShape[]) {
+  constructor(shapes: readonly MapShape[], modelled: (s: MapShape) => boolean = () => false) {
     shapes.forEach((s, i) => {
       if (s.visible === false || s.emissive || s.kind === "ramp" || s.kind === "hip") return;
-      this.solids.push(solidOf(s, i));
+      const solid = solidOf(s, i);
+      solid.open = modelled(s);
+      this.solids.push(solid);
     });
+    const cell = (v: number) => Math.floor(v / CELL);
+    let x0 = 0, x1 = 0, y1 = 0, z0 = 0, z1 = 0;
+    for (const s of this.solids) { x0 = Math.min(x0, s.x0); x1 = Math.max(x1, s.x1); y1 = Math.max(y1, s.y1); z0 = Math.min(z0, s.z0); z1 = Math.max(z1, s.z1); }
+    this.i0 = cell(x0 - REACH); this.k0 = cell(z0 - REACH);
+    this.ni = cell(x1 + REACH) - this.i0 + 1; this.nj = cell(y1 + REACH) - J0 + 1; this.nk = cell(z1 + REACH) - this.k0 + 1;
+    this.cells = new Array<Solid[] | undefined>(this.ni * this.nj * this.nk).fill(undefined);
+    this.asked = new Array(this.cells.length).fill(undefined);
     for (const s of this.solids) {
-      const lo = [s.x0, s.y0, s.z0].map((v) => Math.floor((v - REACH) / CELL)), hi = [s.x1, s.y1, s.z1].map((v) => Math.floor((v + REACH) / CELL));
-      const y0 = Math.max(lo[1]!, Math.floor(MIN_Y / CELL));
-      for (let i = lo[0]!; i <= hi[0]!; i++) for (let j = y0; j <= hi[1]!; j++) for (let k = lo[2]!; k <= hi[2]!; k++) {
-        const key = cellKey(i, j, k);
-        const list = this.cells.get(key);
+      const i1 = cell(s.x1 + REACH) - this.i0, j1 = cell(s.y1 + REACH) - J0, k1 = cell(s.z1 + REACH) - this.k0;
+      for (let i = cell(s.x0 - REACH) - this.i0; i <= i1; i++) for (let k = cell(s.z0 - REACH) - this.k0; k <= k1; k++) for (let j = Math.max(0, cell(s.y0 - REACH) - J0); j <= j1; j++) {
+        const at = (i * this.nk + k) * this.nj + j, list = this.cells[at];
         if (list) list.push(s);
-        else this.cells.set(key, [s]);
+        else this.cells[at] = [s];
       }
     }
   }
 
   private at(x: number, y: number, z: number): Solid[] {
-    return this.cells.get(cellKey(Math.floor(x / CELL), Math.floor(y / CELL), Math.floor(z / CELL))) ?? NONE;
+    const i = Math.floor(x / CELL) - this.i0, j = Math.floor(y / CELL) - J0, k = Math.floor(z / CELL) - this.k0;
+    if (i < 0 || j < 0 || k < 0 || i >= this.ni || j >= this.nj || k >= this.nk) return NONE;
+    return this.cells[(i * this.nk + k) * this.nj + j] ?? NONE;
+  }
+
+  /** The solids of a cell that stand out of the plane through the point: the only ones that can shade it. Points of one face ask in a row, so the last answer of every cell is kept. */
+  private facing(x: number, y: number, z: number, nx: number, ny: number, nz: number, own: number): readonly Solid[] {
+    const i = Math.floor(x / CELL) - this.i0, j = Math.floor(y / CELL) - J0, k = Math.floor(z / CELL) - this.k0;
+    if (i < 0 || j < 0 || k < 0 || i >= this.ni || j >= this.nj || k >= this.nk) return NONE;
+    const at = (i * this.nk + k) * this.nj + j, all = this.cells[at], plane = x * nx + y * ny + z * nz + 0.004;
+    if (!all) return NONE;
+    let m = this.asked[at];
+    if (m && m.own === own && m.nx === nx && m.ny === ny && m.nz === nz && Math.abs(m.plane - plane) < 1e-6) return m.list;
+    if (!m) this.asked[at] = m = { own, nx, ny, nz, plane, list: [] };
+    m.own = own; m.nx = nx; m.ny = ny; m.nz = nz; m.plane = plane;
+    const list = m.list;
+    list.length = 0;
+    for (let n = 0; n < all.length; n++) {
+      const s = all[n]!;
+      if (s.index !== own && (nx > 0 ? s.x1 : s.x0) * nx + (ny > 0 ? s.y1 : s.y0) * ny + (nz > 0 ? s.z1 : s.z0) * nz >= plane) list.push(s);
+    }
+    return list;
   }
 
   /** Light reaching a surface point with normal n: 1 = open, about 0.4 in a tight corner. `own` is the point's shape. */
   light(x: number, y: number, z: number, nx: number, ny: number, nz: number, own: number): number {
-    const list = this.at(x, y, z), plane = x * nx + y * ny + z * nz + 0.004;
+    const list = this.facing(x, y, z, nx, ny, nz, own);
     let d0 = P0, d1 = P1, d2 = P2, d3 = P3;
     for (let i = 0; i < list.length; i++) {
       const s = list[i]!;
-      if (s.index === own) continue;
-      // Too far, or nothing of it stands out of the surface's plane (the next piece of the same wall, whatever is behind it).
+      // Too far?
       if (s.x1 < x - R || s.x0 > x + R || s.y1 < y - R || s.y0 > y + R || s.z1 < z - R || s.z0 > z + R) continue;
-      if ((nx > 0 ? s.x1 : s.x0) * nx + (ny > 0 ? s.y1 : s.y0) * ny + (nz > 0 ? s.z1 : s.z0) * nz < plane) continue;
       if (s.planes) {
         d3 = Math.min(d3, distance(s, x + nx * P3, y + ny * P3, z + nz * P3)); d2 = Math.min(d2, distance(s, x + nx * P2, y + ny * P2, z + nz * P2));
         d1 = Math.min(d1, distance(s, x + nx * P1, y + ny * P1, z + nz * P1)); d0 = Math.min(d0, distance(s, x + nx * P0, y + ny * P0, z + nz * P0));
@@ -97,8 +131,7 @@ export class Occluders {
 
   /** Is something other than `own` standing out of the plane (point, normal) within `radius` of the point? */
   near(x: number, y: number, z: number, nx: number, ny: number, nz: number, own: number, radius: number): boolean {
-    for (const s of this.at(x, y, z)) {
-      if (s.index === own) continue;
+    for (const s of this.facing(x, y, z, nx, ny, nz, own)) {
       const top = (nx > 0 ? s.x1 : s.x0) * nx + (ny > 0 ? s.y1 : s.y0) * ny + (nz > 0 ? s.z1 : s.z0) * nz;
       if (top - (x * nx + y * ny + z * nz) > 0.02 && distance(s, x, y, z) < radius && distance(s, x + nx * 0.01, y + ny * 0.01, z + nz * 0.01) > 0) return true;
     }
@@ -107,14 +140,14 @@ export class Occluders {
 
   /** Is the point inside a solid (deeper than `depth`), ignoring one shape? */
   inside(x: number, y: number, z: number, own = -1, depth = 0.001): boolean {
-    for (const s of this.at(x, y, z)) if (s.index !== own && x >= s.x0 && x <= s.x1 && y >= s.y0 && y <= s.y1 && z >= s.z0 && z <= s.z1 && distance(s, x, y, z) < -depth) return true;
+    for (const s of this.at(x, y, z)) if (s.index !== own && !s.open && x >= s.x0 && x <= s.x1 && y >= s.y0 && y <= s.y1 && z >= s.z0 && z <= s.z1 && distance(s, x, y, z) < -depth) return true;
     return false;
   }
 
   /** Does ONE other solid contain every point (x, y, z triples)? Solids are convex, so the hull is buried. */
   buried(points: readonly number[], own: number): boolean {
     next: for (const s of this.at(points[0]!, points[1]!, points[2]!)) {
-      if (s.index === own || points[0]! < s.x0 || points[0]! > s.x1 || points[1]! < s.y0 || points[1]! > s.y1 || points[2]! < s.z0 || points[2]! > s.z1) continue;
+      if (s.index === own || s.open || points[0]! < s.x0 || points[0]! > s.x1 || points[1]! < s.y0 || points[1]! > s.y1 || points[2]! < s.z0 || points[2]! > s.z1) continue;
       for (let i = 0; i < points.length; i += 3) if (distance(s, points[i]!, points[i + 1]!, points[i + 2]!) > -0.0005) continue next;
       return true;
     }
@@ -123,7 +156,6 @@ export class Occluders {
 }
 
 const NONE: Solid[] = [];
-const cellKey = (i: number, j: number, k: number) => ((i + 512) * 64 + (j + 8)) * 1024 + (k + 512);
 
 function distance(s: Solid, px: number, py: number, pz: number): number {
   if (s.planes) {
@@ -168,7 +200,7 @@ function solidOf(s: MapShape, index: number): Solid {
   ];
   const turned = !!s.rot && s.rot.some((v) => v !== 0);
   const inv = turned ? [m[0]!, m[3]!, m[6]!, m[1]!, m[4]!, m[7]!, m[2]!, m[5]!, m[8]!] : null;
-  const out: Solid = { index, kind: 0, x, y, z, r: inv, a: 0, b: 0, c: 0, planes: null, x0: 0, y0: 0, z0: 0, x1: 0, y1: 0, z1: 0 };
+  const out: Solid = { index, open: false, kind: 0, x, y, z, r: inv, a: 0, b: 0, c: 0, planes: null, x0: 0, y0: 0, z0: 0, x1: 0, y1: 0, z1: 0 };
   const bounds = (lo: number[], hi: number[]) => { [out.x0, out.y0, out.z0] = lo as [number, number, number]; [out.x1, out.y1, out.z1] = hi as [number, number, number]; };
   let ext: [number, number, number] = [0, 0, 0];
   if (s.kind === "box") {

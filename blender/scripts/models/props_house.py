@@ -43,21 +43,27 @@ def loft(m, rings, color, surface="flat", caps=(True, True), smooth=True, worn=(
     return m.add(bm, color, surface, smooth=smooth, fix_normals=False, **k)
 
 
-def bar(m, pos, size, color, surface="flat", axis="x", b=0.01, caps=(True, True), rot=(0, 0, 0), taper=1.0, **k):
-    """Squared timber with its four long edges chamfered. taper scales the section at the + end."""
+def bar(m, pos, size, color, surface="flat", axis="x", b=0.01, caps=(True, True), rot=(0, 0, 0), taper=1.0, worn=None, **k):
+    """Squared timber with its four long edges chamfered. taper scales the section at the + end.
+    worn: only these edges are, as (sign, sign) on the other two axes."""
     ax = "xyz".index(axis)
     u, v = [i for i in range(3) if i != ax]
     b = min(b, size[u] * 0.45, size[v] * 0.45)
-    rings = []
+    rings, cut = [], []
     for s in (-1, 1):
         t = taper if s > 0 else 1.0
-        hu, hv, ring = size[u] / 2 * t, size[v] / 2 * t, []
-        for x, y in ((-hu + b, -hv), (hu - b, -hv), (hu, -hv + b), (hu, hv - b), (hu - b, hv), (-hu + b, hv), (-hu, hv - b), (-hu, -hv + b)):
-            p = [0, 0, 0]
-            p[ax], p[u], p[v] = s * size[ax] / 2, x, y
-            ring.append(Vector(p))
+        hu, hv, ring, cut = size[u] / 2 * t, size[v] / 2 * t, [], []
+        for x, y in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+            corner = [(x * hu, y * hv)]
+            if worn is None or (x, y) in worn:
+                cut.append(len(ring))
+                corner = [(x * hu, y * (hv - b)), (x * (hu - b), y * hv)][::x * y]
+            for q in corner:
+                p = [0, 0, 0]
+                p[ax], p[u], p[v] = s * size[ax] / 2, *q
+                ring.append(Vector(p))
         rings.append(ring)
-    return loft(m, rings, color, surface, caps, smooth=False, worn=(1, 3, 5, 7), pos=pos, rot=rot, **k)
+    return loft(m, rings, color, surface, caps, smooth=False, worn=cut, pos=pos, rot=rot, **k)
 
 
 def block(m, pos, size, color, surface="flat", **k):
@@ -67,18 +73,19 @@ def block(m, pos, size, color, surface="flat", **k):
 
 def plate(m, pos, n, w, h, depth, color, surface="flat", b=0.008, ends=True, **k):
     """A board nailed to a face: front and chamfered edges only. pos: centre of its front; n: +x -x +y +z -z;
-    w runs along the horizontal of that face (x for +y), h along its other axis. ends=False: no chamfer on the w ends."""
+    w runs along the horizontal of that face (x for +y), h along its other axis. ends=False: no chamfer on the w ends;
+    ends=None: only on the upper long edge."""
     nrm = dict(x=Vector((1, 0, 0)), y=Vector((0, 1, 0)), z=Vector((0, 0, 1)))[n[1]] * (1 if n[0] == "+" else -1)
     U = Vector((0, 0, 1)) if n[1] == "x" else Vector((1, 0, 0))
     V = Vector((0, 0, 1)) if n[1] == "y" else Vector((0, 1, 0))
     p, e = Vector(pos), b if ends else 0
-    f = [p + U * s * (w / 2 - e) + V * t * (h / 2 - b) for s, t in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+    f = [p + U * s * (w / 2 - e) + V * t * (h / 2 - (b if t > 0 or ends is not None else 0)) for s, t in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
     g = [p - nrm * depth + U * s * w / 2 + V * t * h / 2 for s, t in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
     bm = bmesh.new()
     wear = bm.faces.layers.int.new("wear")
     F, G = [bm.verts.new(q) for q in f], [bm.verts.new(q) for q in g]
     bm.faces.new(F)
-    for i in ((0, 1, 2, 3) if ends else (0, 2)):
+    for i in ((0, 1, 2, 3) if ends else (2,) if ends is None else (0, 2)):
         bm.faces.new((F[i], F[(i + 1) % 4], G[(i + 1) % 4], G[i]))[wear] = 1
     bm.normal_update()
     inside = p - nrm * (w + h)
@@ -252,7 +259,7 @@ def bench():
         side(m, [(-0.16, 0), (-0.085, 0), (-0.06, 0.07), (0, 0.1), (0.06, 0.07), (0.085, 0), (0.16, 0), (0.12, 0.2), (0.135, 0.415), (-0.135, 0.415), (-0.12, 0.2)], x, 0.06, DARK, "bark")
         bar(m, (x, 0.395, 0), (0.1, 0.045, 0.31), OAK, "bark", axis="z", b=0.01)
         block(m, (s * 0.585, 0.245, 0), (0.022, 0.11, 0.03), PALE, rot=(0, 0, s * 0.08))  # wedge through the tenon
-        bar(m, (s * 0.41, 0.32, 0), (0.2, 0.034, 0.045), DARK, "planks", b=0.007, caps=(False, False), rot=(0, 0, s * 0.72))
+        bar(m, (s * 0.41, 0.32, 0), (0.2, 0.034, 0.037), DARK, "planks", b=0.007, caps=(False, False), rot=(0, 0, s * 0.72))
         for z in (-0.087, 0.087):
             block(m, (x, 0.4705, z), (0.022, 0.004, 0.022), IRON, "metal")
     bar(m, (0, 0.245, 0), (1.24, 0.085, 0.045), OAK, "planks", b=0.01)
@@ -267,7 +274,7 @@ def table():
     for z in (-0.21, 0.21):
         block(m, (0, 0.635, z), (0.72, 0.11, 0.025), OAK, "planks")
     for x in (-0.36, 0.36):
-        block(m, (x, 0.635, 0), (0.025, 0.11, 0.42), OAK, "bark")
+        block(m, (x, 0.6365, 0), (0.025, 0.107, 0.42), OAK, "bark")
     plate(m, (0, 0.633, -0.235), "-z", 0.32, 0.085, 0.012, HONEY, "planks", b=0.008)  # drawer
     turn(m, (0, 0.633, -0.23), (0, 0.633, -0.268), [(0, 0.01), (0.4, 0.01), (0.65, 0.019), (1, 0.011)], BRASS, "metal", caps=(False, True))
     for x in (-0.375, 0.375):
@@ -286,7 +293,7 @@ def cupboard():
     m.box((0, 1.074, 0.02), (0.72, 0.032, 0.42), DARK, "planks", bevel=0.01)
     bar(m, (0, 1.049, 0.018), (0.69, 0.022, 0.39), OAK, "planks", b=0.009, caps=(True, True))
     block(m, (0, 0.075, 0.02), (0.64, 0.03, 0.36), OAK, "planks")
-    block(m, (0, 0.56, 0.2), (0.64, 0.98, 0.022), DARK, "bark")
+    block(m, (0, 0.56, 0.2), (0.634, 0.98, 0.022), DARK, "bark")
     block(m, (0, 0.58, 0.04), (0.64, 0.025, 0.3), HONEY, "planks")
     # Scalloped skirt under the doors.
     front(m, [(-0.33, 0.078), (-0.33, 0.035), (-0.24, 0.04), (-0.13, 0.06), (0, 0.045), (0.13, 0.06), (0.24, 0.04), (0.33, 0.035), (0.33, 0.078)], -0.15, 0.025, DARK, "planks")
@@ -332,7 +339,7 @@ def grandfather_clock():
         bar(m, (x * 0.193, 0.86, -0.153), (0.054, 1.1, 0.034), RUSSET, "bark", axis="y", b=0.009, caps=(False, False))
         turn(m, (x * 0.075, 0.76, -0.06), (x * 0.075, 1.0, -0.06), [(0, 0.03), (0.92, 0.032), (1, 0.02)], BRASS, "metal")
         rod(m, (x * 0.075, 1.0, -0.06), (x * 0.075, 1.4, -0.06), 0.008, IRON, seg=3)
-    block(m, (0, 0.86, 0.13), (0.4, 1.1, 0.03), W, "bark")
+    block(m, (0, 0.86, 0.13), (0.4, 1.094, 0.026), W, "bark")
     plate(m, (0, 0.86, 0.0), "-z", 0.39, 1.1, 0.02, 0x2E211A, "bark", b=0.001)
     plate(m, (0, 0.36, -0.17), "-z", 0.335, 0.08, 0.03, RUSSET, "planks", b=0.008)
     front(m, [(-0.17, 1.41), (0.17, 1.41), (0.17, 1.26)] + arc(5, 0, 180, 0.15, 0.075, 0, 1.27) + [(-0.17, 1.26)], -0.153, 0.032, RUSSET, "planks")
@@ -378,20 +385,22 @@ def crate():
         for i in range(4):
             y = f + 0.072 + i * 0.144
             p = (0, y, s * (h - 0.018)) if n[1] == "z" else (s * (h - 0.018), y, 0)
-            plate(m, p, n, 0.6, 0.132, 0.02, tones[(i + (n[1] == "x")) % 4], "planks", b=0.008, ends=False)
+            plate(m, p, n, 0.6, 0.132, 0.02, tones[(i + (n[1] == "x")) % 4], "planks", b=0.01, ends=None)
         a = math.atan2(0.57, 0.57)
         p = (0, 0.35, s * (h - 0.012)) if n[1] == "z" else (s * (h - 0.012), 0.35, 0)
         r = (0, 0, s * a) if n[1] == "z" else (s * a, 0, 0)
-        bar(m, p, (0.78, 0.07, 0.022) if n[1] == "z" else (0.022, 0.07, 0.78), DARK, "planks", axis="x" if n[1] == "z" else "z", b=0.007, caps=(False, False), rot=r)
+        bar(m, p, (0.78, 0.07, 0.022) if n[1] == "z" else (0.022, 0.07, 0.78), DARK, "planks", axis="x" if n[1] == "z" else "z", caps=(False, False), rot=r, worn=())
     for i in range(4):
-        plate(m, (0, 0.688, -0.216 + i * 0.144), "+y", 0.6, 0.132, 0.02, tones[(i + 1) % 4], "planks", b=0.008, ends=False)
+        plate(m, (0, 0.688, -0.216 + i * 0.144), "+y", 0.6, 0.132, 0.02, tones[(i + 1) % 4], "planks", b=0.01, ends=None)
     for x in (-1, 1):
         for z in (-1, 1):
-            bar(m, (x * (h - f / 2), 0.35, z * (h - f / 2)), (f, 0.7, f), DARK, "bark", axis="y", b=0.012)
-    for y in (f / 2, 0.7 - f / 2):
+            bar(m, (x * (h - f / 2), 0.35, z * (h - f / 2)), (f, 0.7, f), DARK, "bark", axis="y", b=0.014, worn=((x, z),))
+    # Rails a hair behind the posts, so the two never share a plane.
+    g = 0.0025
+    for up, y in ((-1, f / 2 + g), (1, 0.7 - f / 2 - g)):
         for s in (-1, 1):
-            bar(m, (0, y, s * (h - f / 2)), (0.724 - 2 * f, f, f), DARK, "planks", b=0.012, caps=(False, False))
-            bar(m, (s * (h - f / 2), y, 0), (f, f, 0.724 - 2 * f), DARK, "bark", axis="z", b=0.012, caps=(False, False))
+            bar(m, (0, y, s * (h - f / 2 - g)), (0.724 - 2 * f, f, f), DARK, "planks", b=0.014, caps=(False, False), worn=((up, s),))
+            bar(m, (s * (h - f / 2 - g), y, 0), (f, f, 0.724 - 2 * f), DARK, "bark", axis="z", b=0.014, caps=(False, False), worn=((s, up),))
     return m
 
 
@@ -518,7 +527,7 @@ def bucket():
     m.lathe((0, 0, 0), [(0.118, 0), (0.127, 0.0), (0.127, 0.022), (0.121, 0.028), (0.142, 0.185), (0.15, 0.195), (0.145, 0.208), (0.155, 0.285), (0.17, 0.288), (0.17, 0.305), (0.152, 0.305), (0.112, 0.03), (0, 0.03)],
             zinc, "metal", segments=12)
     for s in (-1, 1):
-        block(m, (s * 0.157, 0.272, 0), (0.02, 0.066, 0.05), IRON, "metal")
+        block(m, (s * 0.157, 0.27, 0), (0.02, 0.066, 0.05), IRON, "metal")
     wire(m, [(-0.163, 0.285, 0)] + [(x, y, 0) for x, y in arc(6, 170, 10, 0.158, 0.108, 0, 0.293)] + [(0.163, 0.285, 0)], 0.0095, IRON, seg=4)
     turn(m, (-0.055, 0.398, 0), (0.055, 0.398, 0), [(0, 0.013), (0.2, 0.019), (0.8, 0.019), (1, 0.013)], HONEY, "planks")
     return m
@@ -696,6 +705,8 @@ MODELS = [chair(), table(), flower_pot(), table_lamp(), bucket(), stool(), rocki
           cupboard(), cupboard_door(-1), cupboard_door(1), rocking_horse(), grandfather_clock(), clock_pendulum(),
           milking_stool(), milk_crate(), wash_basin(), rubber_boot(), toolbox(), toolbox_lid(), birdhouse(), crate(),
           wooden_box(), ladder(), bench()]
+for model in MODELS:
+    model.drop_hidden()
 bundle("props/props-house", MODELS)
 
 if os.environ.get("PREVIEW"):

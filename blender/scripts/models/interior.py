@@ -4,11 +4,10 @@ Each model fills the kit of the same name in shared/src/map/furniture.ts. Run:
 
     blender -b --factory-startup -P blender/scripts/models/interior.py [-- preview.png]
 """
-import math, os, random, sys
+import math, os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import bmesh
 from mathutils import Vector
-from mathutils.bvhtree import BVHTree
 import niddy
 from niddy import bundle, preview
 
@@ -35,32 +34,6 @@ def mix(a, b, t):
 def cull(m, *tests):
     """Drops faces nobody can see: each test gets (centre, normal)."""
     m.faces = [f for f in m.faces if not any(t(sum(f[0], Vector()) / len(f[0]), f[5]) for t in tests)]
-    return m
-
-
-def drop_hidden(m, ground=True, rays=36):
-    """Drops faces buried in other parts: from points spread over each, no ray gets out."""
-    rng = random.Random(3)
-    dirs = [Vector([rng.gauss(0, 1) for _ in range(3)]).normalized() for _ in range(rays)]
-    verts, polys = [], []
-    for f in m.faces:
-        polys.append(tuple(range(len(verts), len(verts) + len(f[0]))))
-        verts += f[0]
-    if ground:
-        polys.append(tuple(range(len(verts), len(verts) + 4)))
-        verts += [Vector((x, -0.002, z)) for x, z in ((-50, -50), (-50, 50), (50, 50), (50, -50))]
-    tree = BVHTree.FromPolygons(verts, polys)
-
-    def seen(f):
-        mid = sum(f[0], Vector()) / len(f[0])
-        for v in [mid] + [v.lerp(mid, t) for t in (0.08, 0.4, 0.7) for v in f[0]]:
-            for d in dirs:
-                d = d if d.dot(f[5]) > 0 else -d
-                if tree.ray_cast(v + f[5] * 0.0005, d, 20)[0] is None:
-                    return True
-        return False
-
-    m.faces = [f for f in m.faces if seen(f)]
     return m
 
 
@@ -127,7 +100,7 @@ def loft(m, rings, color, surface="flat", segments=16, pos=(0, 0, 0), rot=(0, 0,
     return m.add(bm, color, surface, pos, rot, smooth=True, smooth_angle=55, **k)
 
 
-def turned(m, x, z, y0, y1, r, color, segments=8):
+def turned(m, x, z, y0, y1, r, color, segments=7):
     """A turned wooden leg: foot, swell and a square block at the top."""
     h = y1 - y0
     m.lathe((x, y0, z), [(r * 0.62, 0), (r * 0.95, h * 0.05), (r * 0.6, h * 0.12), (r * 1.05, h * 0.5), (r * 0.65, h * 0.74), (r * 1.1, h * 0.79)], color, "flat", segments, caps=False)
@@ -144,7 +117,7 @@ def panel(m, x, y, z, w, h, color, side=-1, rail=0.055, depth=0.018, inner=None,
 
 
 def knob(m, x, y, z, color=BRASS, side=-1, r=0.019):
-    m.lathe((x, y, z), [(r * 0.5, 0), (r * 0.5, r * 0.7), (r, r * 1.1), (r * 0.8, r * 1.9), (0, r * 2.1)], color, "metal", 6, rot=(side * math.pi / 2, 0, 0), caps=False)
+    m.lathe((x, y, z), [(r * 0.5, 0), (r, r * 1.1), (r * 0.8, r * 1.9), (0, r * 2.1)], color, "metal", 6, rot=(side * math.pi / 2, 0, 0), caps=False)
 
 
 # ---------------------------------------------------------------- living room
@@ -264,7 +237,7 @@ def bookshelf():
     m.box((0, 0.05, 0.01), (1.1, 0.1, 0.36), PLANK_DARK, "flat", bevel=0.006)
     m.box((0, 1.965, -0.01), (1.27, 0.06, 0.44), w, "flat", bevel=0.014)
     m.box((0, 1.91, -0.01), (1.22, 0.06, 0.41), PLANK_DARK, "flat", bevel=0.012)
-    m.box((0, 1.0, 0.18), (1.1, 1.9, 0.03), 0x3c2a1c, "flat", bevel=0)
+    m.box((0, 1.0, 0.18), (1.094, 1.9, 0.024), 0x3c2a1c, "flat", bevel=0)
     ys = [0.11, 0.5, 0.87, 1.22, 1.56]
     tones = [BRICK, PLUM, GREEN, BLUE, 0x8f7f5c, 0x6b3f2c, 0x9a8a6c, 0x4a4238]
     for k, y in enumerate(ys):
@@ -455,14 +428,14 @@ def bed():
     brass = BRASS
     for z, top, y1 in ((-1.0, 1.02, 0.96), (1.03, 0.78, 0.72)):
         for s in (-1, 1):
-            m.lathe((s * 0.72, 0, z), [(0.03, 0), (0.038, 0.03), (0.026, 0.06), (0.026, top - 0.05), (0.038, top - 0.03), (0.026, top - 0.01), (0.045, top + 0.03), (0.032, top + 0.066), (0, top + 0.08)], brass, "metal", 8, caps=False)
+            m.lathe((s * 0.72, 0, z), [(0.03, 0), (0.038, 0.03), (0.026, 0.06), (0.026, top - 0.05), (0.038, top - 0.03), (0.026, top - 0.01), (0.045, top + 0.03), (0.032, top + 0.066), (0, top + 0.08)], brass, "metal", 6, caps=False)
         arch = 0.17 if z < 0 else 0.05
-        m.tube([(-0.72 + 1.44 * i / 8, y1 - 0.02 + arch * math.sin(math.pi * i / 8) ** 0.8, z) for i in range(9)], 0.021, brass, "metal", 6)
-        m.tube([(-0.72, 0.42, z), (0.72, 0.42, z)], 0.018, brass, "metal", 6)
+        m.tube([(-0.72 + 1.44 * i / 8, y1 - 0.02 + arch * math.sin(math.pi * i / 8) ** 0.8, z) for i in range(9)], 0.021, brass, "metal", 5)
+        m.tube([(-0.72, 0.42, z), (0.72, 0.42, z)], 0.018, brass, "metal", 5)
         for i in (-2, -1, 0, 1, 2):
             x = i * 0.24
             yt = y1 - 0.02 + arch * math.cos(x / 1.44 * math.pi) ** 0.8
-            m.tube([(x, 0.42, z), (x, yt, z)], 0.013, brass, "metal", 5)
+            m.tube([(x, 0.42, z), (x, yt, z)], 0.013, brass, "metal", 4)
             if i % 2 == 0:
                 m.lathe((x, (yt + 0.68) / 2 if z < 0 else 0.6, z), [(0, -0.035), (0.03, 0), (0, 0.035)], brass, "metal", 6)
     # Mattress, valance down to the floor boards, the sheet turned over.
@@ -497,7 +470,8 @@ def bed():
                 p = [a.lerp(Vector((s * 0.765, hem(j), a.z)), (u + e) / 2) for e in (0, 1)]
                 q = [b.lerp(Vector((s * 0.765, hem(j + 1), b.z)), (u + e) / 2) for e in (0, 1)]
                 quad = (p[0], p[1], q[1], q[0]) if s < 0 else (p[0], q[0], q[1], p[1])
-                patch(*quad, color(i + s * (u + 1) + 7, j), 0.014)
+                m.cards([quad], color(i + s * (u + 1) + 7, j), "fabric", jitter=0.06)
+                m.faces[-1] = (*m.faces[-1][:4], True, m.faces[-1][5])
     for i in range(nx):
         a, b = top[i][nz], top[i + 1][nz]
         lo = [Vector((v.x, 0.5, 1.018)) for v in (a, b)]
@@ -511,7 +485,7 @@ def bed():
 def cabinet_feet(m, w, d, color, h=0.09):
     for sx in (-1, 1):
         for sz in (-1, 1):
-            m.lathe((sx * (w / 2 - 0.06), 0, sz * (d / 2 - 0.06)), [(0.034, 0), (0.05, h * 0.45), (0.036, h)], color, "flat", 8, caps=False)
+            m.lathe((sx * (w / 2 - 0.06), 0, sz * (d / 2 - 0.06)), [(0.034, 0), (0.05, h * 0.45), (0.036, h)], color, "flat", 6, caps=False)
 
 
 def wardrobe():
@@ -533,7 +507,7 @@ def wardrobe():
         panel(m, x, 1.31, z - 0.012, 0.52, 0.98, wood, rail=0.075, depth=0.03, inner=inner)
         panel(m, x, 0.52, z - 0.012, 0.52, 0.56, wood, rail=0.075, depth=0.03, inner=inner)
         for y in (0.42, 1.55):
-            m.cyl((s * 0.55, y, z - 0.03), 0.013, 0.09, BRASS, "metal", 6)
+            m.cyl((s * 0.55, y, z - 0.03), 0.013, 0.09, BRASS, "metal", 4)
         knob(m, s * 0.05, 1.0, z - 0.042, r=0.022)
         # Panelled sides.
         for y, h in ((1.36, 0.82), (0.55, 0.6)):
@@ -550,7 +524,7 @@ def dresser():
     m.box((0, 0.5, 0), (1.04, 0.72, 0.43), wood, "bark", bevel=0.008)
     for sx in (-1, 1):
         for sz in (-1, 1):
-            m.lathe((sx * 0.505, 0.165, sz * 0.205), [(0.03, 0), (0.034, 0.06), (0.024, 0.1), (0.03, 0.35), (0.024, 0.6), (0.034, 0.64), (0.03, 0.7)], dark, "flat", 7, caps=False)
+            m.lathe((sx * 0.505, 0.165, sz * 0.205), [(0.03, 0), (0.034, 0.06), (0.024, 0.1), (0.03, 0.35), (0.024, 0.6), (0.034, 0.64), (0.03, 0.7)], dark, "flat", 6, caps=False)
     m.box((0, 0.877, 0), (1.12, 0.045, 0.52), wood, "flat", bevel=0.014)
     # Drawers on both long sides: the map stands one against a wall each way round.
     for side in (-1, 1):
@@ -566,7 +540,7 @@ def dresser():
     # Linen runner.
     m.box((0, 0.902, 0), (0.5, 0.006, 0.526), LINEN, "fabric", bevel=0)
     for side in (-1, 1):
-        m.extrude([(-0.25, 0), (0.25, 0), (0.25, -0.05), (0.125, -0.09), (0, -0.05), (-0.125, -0.09), (-0.25, -0.05)], 0.008, LINEN, "fabric", pos=(0, 0.905, side * 0.265))
+        m.extrude([(-0.25, 0), (0.25, 0), (0.25, -0.05), (0.125, -0.09), (0, -0.05), (-0.125, -0.09), (-0.25, -0.05)], 0.008, LINEN, "fabric", pos=(0, 0.9035, side * 0.265))
     return cull(m, on_floor)
 
 
@@ -653,8 +627,8 @@ def sink():
 def hay_block():
     m = Model("hay_block")
     r = m.rng
-    # A bale is pressed in flakes: six uneven slices held by two twines.
-    n, x = 6, -0.9
+    # A bale is pressed in flakes: four uneven slices held by two twines.
+    n, x = 4, -0.9
     for i in range(n):
         w = 1.8 / n
         s = r.uniform(0, 0.03)
@@ -665,7 +639,7 @@ def hay_block():
         for pos, size in (((x, 1.0, 0), (0.03, 0.016, 1.0)), ((x, 0.5, -0.5), (0.03, 1.0, 0.016)), ((x, 0.5, 0.5), (0.03, 1.0, 0.016))):
             m.box(pos, size, TWINE, "flat", bevel=0)
     # Loose straws, three-sided so they need no double-sided material.
-    for i in range(16):
+    for i in range(6):
         f = r.choice((0, 0, 1, 2, 2, 3))
         a, b = r.uniform(-0.85, 0.85), r.uniform(0.06, 0.94)
         p, d = ((Vector((a, b, -0.49)), Vector((0, 0, -1))), (Vector((a, 0.985, b - 0.5)), Vector((0, 1, 0))), (Vector((a, b, 0.49)), Vector((0, 0, 1))), (Vector((r.choice((-0.88, 0.88)), b, a * 0.5)), None))[f]
@@ -683,10 +657,10 @@ def pallet_flat():
     r = m.rng
     for i in range(7):
         w = 1.2 / 7
-        m.box((-0.6 + w * (i + 0.5), 0.145, r.uniform(-0.008, 0.008)), (w - 0.022, 0.03, 0.99), mix(OAK, PLANK_DARK, r.uniform(0.1, 0.6)), "bark", bevel=0.005, jitter=0.1, rot=(0, r.uniform(-0.01, 0.01), 0))
+        m.box((-0.6 + w * (i + 0.5), 0.145, r.uniform(-0.008, 0.008)), (w - 0.022, 0.03, 0.99), mix(OAK, PLANK_DARK, r.uniform(0.1, 0.6)), "bark", bevel=0, jitter=0.1, rot=(0, r.uniform(-0.01, 0.01), 0))
     for z in (-0.44, 0, 0.44):
         m.box((0, 0.075, z), (1.2, 0.11, 0.1), PLANK_DARK, "flat", bevel=0)
-        m.box((0, 0.01, z), (1.2, 0.02, 0.12), PLANK, "flat", bevel=0)
+        m.box((0, 0.013, z), (1.196, 0.026, 0.12), PLANK, "flat", bevel=0)
     return cull(m, on_floor)
 
 
@@ -702,7 +676,7 @@ def shelf(length):
     # Shelves with a lip, on ladder-shaped ends.
     for y in (0.4, 1.1, 1.8):
         for z in (0.15, 0.375):
-            m.box((0, y, z), (length - 0.05, 0.05, 0.22), mix(PLANK, OAK, r.uniform(0, 0.5)), "flat", bevel=0.007, jitter=0.06)
+            m.box((0, y, z), (length - 0.05, 0.05, 0.22), mix(PLANK, OAK, r.uniform(0, 0.5)), "flat", bevel=0, jitter=0.06)
         m.box((0, y - 0.045, 0.45), (length - 0.05, 0.05, 0.03), PLANK_DARK, "flat", bevel=0)
     spans = [-1, 1] + ([0] if length >= 3 else [])
     for s in spans:
@@ -722,8 +696,8 @@ def shelf(length):
                     break
                 h, rad = r.uniform(0.09, 0.12), r.uniform(0.032, 0.038)
                 glass = r.choice((0x6a4a2a, 0x5e6b4c, 0x7a4436))
-                m.lathe((x, 1.825, 0.085), [(rad, 0), (rad, h * 0.72), (rad * 0.75, h * 0.84)], glass, "flat", 6, caps=False)
-                m.lathe((x, 1.825 + h * 0.82, 0.085), [(rad * 0.95, 0), (rad * 0.85, h * 0.18), (0, h * 0.2)], r.choice((LINEN, BRICK, METAL)), "flat", 6, caps=False)
+                m.lathe((x, 1.825, 0.085), [(rad, 0), (rad, h * 0.72), (rad * 0.75, h * 0.84)], glass, "flat", 5, caps=False)
+                m.lathe((x, 1.825 + h * 0.82, 0.085), [(rad * 0.95, 0), (rad * 0.85, h * 0.18), (0, h * 0.2)], r.choice((LINEN, BRICK, METAL)), "flat", 5, caps=False)
                 x += 0.085
         x += r.uniform(0.12, 0.4)
     return cull(m, on_floor, lambda c, n: n.z < -0.9 and c.z < -0.03)
@@ -868,7 +842,7 @@ MODELS = [bed(), sofa(), armchair(), fireplace(), fridge(), stove(), counter(), 
           door_house(), door_barn(), device_bell(), device_crate(), milking_stool(), milking_bucket()]
 
 for model in MODELS:
-    drop_hidden(model, ground=not model.name.startswith(("door", "device")))
+    model.drop_hidden(ground=not model.name.startswith(("door", "device")), least=3)
 bundle("environment/interior", MODELS)
 
 if "--" in sys.argv:

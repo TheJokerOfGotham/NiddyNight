@@ -12,12 +12,14 @@ export interface DeviceHooks {
 }
 
 const CRATE = 0.55;
+/** Height of the pallet the stack stands on: what falls off it lies this much lower. */
+const PALLET = 0.12;
 /** Crate stack: resting offsets (on the pallet) and toppled offsets/rotations, relative to the stack point. */
 const STACK: Array<{ rest: [number, number, number, number]; down: [number, number, number, number, number] }> = [
   { rest: [-0.3, 0, 0, 0.05], down: [-0.55, 0, 0.25, 0.4, 0] },
   { rest: [0.3, 0, 0, -0.08], down: [0.7, 0, -0.1, -0.3, 0] },
-  { rest: [0, CRATE, 0, 0.2], down: [0.15, 0, 0.85, 1.1, 1.2] },
-  { rest: [-0.02, CRATE * 2, 0.02, -0.15], down: [-0.9, 0, -0.55, 0.7, -1.4] },
+  { rest: [0, CRATE, 0, 0.2], down: [0.15, -PALLET, 0.9, 1.1, 1.2] },
+  { rest: [-0.02, CRATE * 2, 0.02, -0.15], down: [-0.95, -PALLET, -0.55, 0.7, 1.4] },
 ];
 
 /**
@@ -138,6 +140,9 @@ export class DeviceView {
       // The pallet top is 0.48 m below the device point.
       this.p.set(def.point[0] + rx + (dx - rx) * e, def.point[1] - 0.48 + ry + (dy - ry) * e + arc, def.point[2] + rz + (dz - rz) * e);
       this.q.setFromEuler(this.e.set(droll * e * 0.6, ryaw + (dyaw - ryaw) * e, droll * e));
+      // A tipped crate rests on its lowest corner (its origin is the middle of its base).
+      const up = this.m.makeRotationFromQuaternion(this.q).elements;
+      this.p.y += (Math.abs(up[1]!) + Math.abs(up[9]!)) * (CRATE / 2) - Math.min(0, up[5]!) * CRATE;
       this.crates.setMatrixAt(base + i, this.m.compose(this.p, this.q, this.one));
     });
     this.crates.instanceMatrix.needsUpdate = true;

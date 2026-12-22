@@ -18,10 +18,34 @@ PI = math.pi
 PLANK, PLANK_D, METAL, RUST, DARK, HOOP = 0x7a5a3a, 0x5a4028, 0x6c7378, 0x7b4a2e, 0x2a2624, 0x3b3936
 RED, RED_D, CREAM, HAY, ROOF, STONE = 0x8a3a24, 0x6e2c1c, 0xb9b2a4, 0xc9a245, 0x3d3434, 0x5d5a55
 BRASS, RUBBER, LENS, RUSTY, SILO, BARREL = 0xa8862e, 0x24211f, 0xffc46b, 0x6b4128, 0x8f9294, 0x6e4a2c
-SOOT, TRUCK, PRIMER, ODD_DOOR, LEVER = 0x1f1c1a, 0x3e5560, 0x6a6864, 0x6b6a45, 0xb3261e
+SOOT, TRUCK, PRIMER, ODD_DOOR, LEVER, TAPE = 0x1f1c1a, 0x3e5560, 0x6a6864, 0x6b6a45, 0xb3261e, 0x9a9c98
 
 
 # ---- helpers ---------------------------------------------------------------------------------
+def overlap(p, q, n):
+    """Area two convex faces share, seen along `n`."""
+    u = n.orthogonal().normalized()
+    w = n.cross(u)
+    flat = lambda f: [(v.dot(u), v.dot(w)) for v in f]
+    a, b = flat(p), flat(q)
+    if min(x for x, _ in a) >= max(x for x, _ in b) or min(x for x, _ in b) >= max(x for x, _ in a) or min(y for _, y in a) >= max(y for _, y in b) or min(y for _, y in b) >= max(y for _, y in a):
+        return 0
+    side = lambda s, e, v: (e[0] - s[0]) * (v[1] - s[1]) - (e[1] - s[1]) * (v[0] - s[0])
+    for s, e in zip(b, b[1:] + b[:1]):
+        out = []
+        for c, d in zip(a, a[1:] + a[:1]):
+            k, l = side(s, e, c), side(s, e, d)
+            if k >= 0:
+                out.append(c)
+            if k * l < 0:
+                t = k / (k - l)
+                out.append((c[0] + (d[0] - c[0]) * t, c[1] + (d[1] - c[1]) * t))
+        a = out
+        if len(a) < 3:
+            return 0
+    return abs(sum(c[0] * d[1] - d[0] * c[1] for c, d in zip(a, a[1:] + a[:1]))) / 2
+
+
 class Model(NiddyModel):
     """niddy's Model with thrifty boxes: only blocks get all twelve edges bevelled (44 triangles). Beams and
     boards are bevelled along their length (28), and what is too small to show a bevel stays plain (12)."""
@@ -57,6 +81,74 @@ class Model(NiddyModel):
         """Thin rods get four sides: smooth shading hides it."""
         thin = (max(radius) if isinstance(radius, (list, tuple)) else radius) < 0.031
         return super().tube(path, radius, color, surface, min(segments, 4) if thin else segments, closed, smooth, **k)
+
+
+    # ---- finishing: which part each face came from, so that touching parts can be told apart
+    def add(self, *a, **k):
+        super().add(*a, **k)
+        return self._tag()
+
+    def merge(self, other, pos=(0, 0, 0), rot=(0, 0, 0), scale=1.0):
+        super().merge(other, pos, rot, scale)
+        return self._tag(getattr(other, "part", None))
+
+    def _tag(self, parts=None):
+        part = self.__dict__.setdefault("part", [])
+        new, base = len(self.faces) - len(part), max(part, default=-1) + 1
+        part += [base + q for q in parts] if parts else [base] * new
+        return self
+
+    def finish(self, stands):
+        """Two parts that meet in one plane would flicker: the smaller one is moved out by a hair. stands: a
+        fixture on the ground, whose underside and buried faces go."""
+        self._apart()
+        if stands:
+            keep = [i for i, f in enumerate(self.faces) if not (f[5].y < -0.99 and max(abs(v.y) for v in f[0]) < 0.004)]
+            self.faces = [self.faces[i] for i in keep]
+        return self.drop_hidden(ground=stands, least=2 if stands else 1)
+
+    def _apart(self, hair=0.0014, near=0.0009):
+        faces, part = self.faces, self.part
+        weight = {}
+        for f, q in zip(faces, part):
+            weight[q] = weight.get(q, 0) + sum(((b - f[0][0]).cross(c - f[0][0])).length for b, c in zip(f[0][1:], f[0][2:])) / 2
+        for _ in range(12):
+            planes, move = {}, {}
+            for i, f in enumerate(faces):
+                n, d = f[5], f[5].dot(f[0][0])
+                for e in {math.floor((d - near) / 0.01), math.floor((d + near) / 0.01)}:
+                    planes.setdefault((round(n.x, 1), round(n.y, 1), round(n.z, 1), e), []).append(i)
+            for ids in planes.values():
+                for x, i in enumerate(ids):
+                    for j in ids[x + 1:]:
+                        a, b = part[i], part[j]
+                        if a == b or a in move or b in move or faces[i][5].dot(faces[j][5]) < 0.9998:
+                            continue
+                        n = faces[i][5]
+                        if abs(n.dot(faces[j][0][0] - faces[i][0][0])) > near or overlap(faces[i][0], faces[j][0], n) < 2e-5:
+                            continue
+                        move[a if (weight[a], a) < (weight[b], b) else b] = n * hair
+            if not move:
+                return
+            for i, q in enumerate(part):
+                if q in move:
+                    faces[i] = ([v + move[q] for v in faces[i][0]], *faces[i][1:])
+        print("STILL TOUCHING", self.name, len(move))
+
+    def arrays(self):
+        """Vertices that differ in nothing one can see are shared: plain colour has no pattern to place, and
+        shades of less than half a percent are the same."""
+        verts, index = super().arrays()
+        seen, out, to = {}, [], []
+        for v in verts:
+            if v[11] == 0:
+                v = (*v[:9], 0.0, 0.0, 0)
+            key = (*(round(x, 4) for x in v[:3]), *(round(x, 2) for x in v[3:6]), *(round(x * 200) for x in v[6:9]), round(v[9], 3), round(v[10], 3), v[11])
+            if key not in seen:
+                seen[key] = len(out)
+                out.append(v)
+            to.append(seen[key])
+        return out, [to[i] for i in index]
 
 
 def mix(a, b, t):
@@ -186,7 +278,7 @@ def barrel_x(m, pos, r, length, color, axis="x", seg=14, bevel=0.03, **k):
 
 
 # ---- wheels ----------------------------------------------------------------------------------
-def wheel(name, r, w, rim, lugs=0, lug=0.035, seg=16, both=False, dish=0.05, slots=5, rimr=0.6, plain=False):
+def wheel(name, r, w, rim, lugs=0, lug=0.035, seg=16, both=False, dish=0.05, slots=5, rimr=0.6, plain=False, slot_sides=None):
     """A wheel round its own Y axis (local +Y is the outside). lugs: chevron pairs of a drive tyre."""
     m = Model(name)
     h, tread = w / 2, r - (lug if lugs else 0)
@@ -203,7 +295,7 @@ def wheel(name, r, w, rim, lugs=0, lug=0.035, seg=16, both=False, dish=0.05, slo
     back = [(a, -b) for a, b in reversed(face)] if both else [(0, -h + 0.04), (R, -h + 0.04)]
     m.lathe((0, 0, 0), back + face, rim, "metal", seg, caps=False, smooth_angle=30)
     # Dark slots in the rim, so the turning shows.
-    for side in ((1, -1) if both else (1,)):
+    for side in slot_sides or ((1, -1) if both else (1,)):
         for i in range(slots):
             a = math.tau * i / slots
             mat = Matrix.Rotation(-a, 4, "Y") @ Matrix.Translation((R * 0.61, side * (h - dish * 0.82), 0))
@@ -348,7 +440,7 @@ def tractor_old():
     m = Model("tractor_old")
     paint = worn(mix(RED, RUSTY, 0.25), mix(RUST, DARK, 0.35), 0.6, 1.8, low=(0.4, 1.1))
     tractor_nose(m, -1.68, 0.42, 0.78, 0.7, 1.41, paint, fine=False)
-    engine(m, -1.35, 0.35, 0.5, 0.52, 1.0)
+    engine(m, -1.35, 0.35, 0.5, 0.52, 1.0, fine=False)
     m.box((-0.36, 0.96, -0.62), (0.04, 0.42, 1.0), paint, "metal", bevel=0.01, rot=(0, 0, 0.06))  # the side panel that is left
     m.box((0, 0.6, 0.7), (0.5, 0.4, 1.3), DARK, "metal", bevel=0.03)
     barrel_x(m, (0, 0.75, 1.0), 0.13, 1.4, HOOP, seg=8, bevel=0)
@@ -414,56 +506,75 @@ def truck_body():
     m.box((0, 0.7, -1.6), (0.46, 0.42, 0.74), METAL, "metal", bevel=0.03)
     m.box((0, 0.93, -1.6), (0.2, 0.08, 0.66), RED_D, "metal", bevel=0.02)  # valve cover
     m.cyl((0.02, 1.01, -1.52), 0.15, 0.09, HOOP, "metal", 12, bevel=0.02)  # air cleaner
-    m.box((-0.42, 0.85, -1.22), (0.24, 0.2, 0.2), SOOT, "flat", bevel=0.012)  # battery
+    m.box((-0.42, 0.85, -1.22), (0.24, 0.2, 0.2), SOOT, "flat", bevel=0)  # battery
     m.tube([(0.2, 0.9, -1.95), (0.26, 1.0, -2.0), (0.12, 0.98, -2.12)], 0.03, SOOT, "flat", 5)
     m.box((0, 0.78, -2.1), (1.1, 0.5, 0.05), SOOT, "flat", bevel=0)  # radiator
     # Nose: a rounded shell with five sagging bars, a letterbox of chrome long gone dull.
-    shell = lambda k, z, y1: at_z(hump(1.3 * k, 0.5, y1, 0.2, 3), z)
+    shell = lambda k, z, y1: at_z(hump(1.3 * k, 0.5, y1, 0.2, 2), z)
     hole = lambda k, z: at_z([(x * 0.86, 0.56 + (y - 0.5) * 0.76) for x, y, _ in shell(k, z, 1.05)], z)
     loft(m, [shell(1.0, -2.06, 1.07), shell(1.0, -2.2, 1.06), shell(0.95, -2.27, 1.02), hole(0.95, -2.27), hole(0.95, -2.1)], paint, "metal", caps=False, smooth_angle=50)
     for i in range(4):
         m.box((0.02 * (i == 1), 0.62 + i * 0.105, -2.27), (1.1 - 0.05 * i, 0.04, 0.04), worn(METAL, RUST, 0.4, 6), "metal", bevel=0.01, rot=(0, 0, -0.07 if i == 1 else 0))
     # Fenders: front ones carry the lamps, the right one is all rust.
-    pontoon(m, -0.6, -0.985, -1.45, 0.42, 0.46, 1.06, -2.3, -0.86, 0.36, paint)
-    pontoon(m, 0.6, 0.985, -1.45, 0.42, 0.46, 1.06, -2.28, -0.86, 0.36, rusty)
-    pontoon(m, -0.88, -1.02, 1.4, 0.42, 0.45, 0.98, 0.72, 2.1, 0.4, paint, n=8)
-    pontoon(m, 0.88, 1.02, 1.4, 0.42, 0.45, 0.98, 0.72, 2.1, 0.4, worn(PRIMER, RUST, 0.4, 3), n=8)
+    pontoon(m, -0.6, -0.985, -1.45, 0.42, 0.46, 1.06, -2.3, -0.86, 0.36, paint, n=8)
+    pontoon(m, 0.6, 0.985, -1.45, 0.42, 0.46, 1.06, -2.28, -0.86, 0.36, rusty, n=8)
+    pontoon(m, -0.88, -1.02, 1.4, 0.42, 0.45, 0.98, 0.72, 2.1, 0.4, paint, n=5)
+    pontoon(m, 0.88, 1.02, 1.4, 0.42, 0.45, 0.98, 0.72, 2.1, 0.4, worn(PRIMER, RUST, 0.4, 3), n=5)
     # Lamp pods: the left one works (its lens is TruckView's), the right one is a hole with the lamp on its wire.
     for s in (-1, 1):
         m.lathe((s * 0.74, 0.88, -2.18), [(0.05, -0.17), (0.125, -0.03), (0.14, 0.1), (0.115, 0.135), (0.1, 0.1)], paint if s < 0 else rusty, "metal", 12, rot=(-PI / 2, 0, 0), caps=False)
     disc(m, 0.74, 0.88, -2.29, 0.1, SOOT)
-    m.tube([(0.74, 0.86, -2.27), (0.78, 0.78, -2.37), (0.77, 0.64, -2.36)], 0.012, SOOT, "flat", 4)
-    m.lathe((0.77, 0.58, -2.36), [(0, -0.09), (0.07, -0.05), (0.1, 0.02), (0, 0.035)], METAL, "metal", 9, rot=(-1.15, 0, 0.4), caps=False)
-    # Bumper on one bolt.
-    q = Model("bumper")
-    bend = [(-0.97, -0.1), (-0.86, 0.02), (-0.4, 0.05), (0.4, 0.05), (0.86, 0.02), (0.97, -0.1)]
-    loft(q, [[(x, y, -2.38 - z + d) for y, d in ((-0.08, 0), (-0.05, -0.03), (0.05, -0.03), (0.08, 0), (0.08, 0.02), (-0.08, 0.02))] for x, z in bend], worn(METAL, RUST, 0.45, 3), "metal", smooth_angle=35)
-    m.merge(q, pos=(0.02, 0.47, 0), rot=(0, 0, -0.1))
-    m.box((-0.4, 0.5, -2.28), (0.06, 0.06, 0.2), HOOP, "metal", bevel=0)
+    m.box((-0.62, 0.52, -2.29), (0.07, 0.07, 0.2), HOOP, "metal", bevel=0)  # the bracket that still holds the bumper
+    m.box((0.62, 0.52, -2.2), (0.07, 0.07, 0.1), RUST, "metal", bevel=0)  # and the one that gave up
     # Cab: cowl, rolled lower body, doors, pillars, domed roof. No glass left.
-    m.box((0, 0.55, -0.34), (1.62, 0.1, 1.5), DARK, "metal", bevel=0.01)
+    # The floor, with a well for the driver's boots: they hang to 0.42.
+    m.box((0.38, 0.55, -0.34), (0.86, 0.1, 1.5), DARK, "metal", bevel=0.01)
+    m.box((-0.43, 0.55, 0.1), (0.76, 0.1, 0.62), DARK, "metal", bevel=0)
+    m.box((-0.43, 0.33, -0.63), (0.76, 0.03, 0.92), DARK, "metal", bevel=0)
+    for x in (-0.8, -0.06):
+        m.box((x, 0.46, -0.63), (0.03, 0.28, 0.92), DARK, "metal", bevel=0)
+    for z in (-1.08, -0.18):
+        m.box((-0.43, 0.46, z), (0.76, 0.28, 0.03), DARK, "metal", bevel=0)
     loft(m, [at_z(hump(1.7, 0.56, 1.13, 0.12, 2), -1.1), at_z(hump(1.8, 0.56, 1.17, 0.12, 2), -1.0)], paint, "metal")
     m.box((0, 1.1, -0.95), (1.62, 0.18, 0.08), mix(TRUCK, DARK, 0.4), "metal", bevel=0.02)  # dashboard
     m.cards([[(-0.36 + math.cos(a) * 0.06, 1.12 + math.sin(a) * 0.06, -0.905) for a in (math.tau * i / 9 for i in range(9))]], CREAM)
     m.box((0.35, 1.09, -0.906), (0.3, 0.1, 0.01), SOOT, "flat", bevel=0)  # glovebox without a lid
     for s in (-1, 1):
-        door = worn(ODD_DOOR if s < 0 else TRUCK, RUST, 0.42, 2.6, low=(0.45, 0.72))
+        door = worn(TRUCK, RUST, 0.42, 2.6, low=(0.45, 0.72))
         prof = [(0.86, 0.5), (0.915, 0.58), (0.93, 0.8), (0.925, 1.02), (0.89, 1.13), (0.84, 1.13), (0.84, 0.5)]
         loft(m, [[(s * x, y, z) for x, y in prof] for z in (-1.0, -0.84)], paint, "metal", smooth_angle=35)
-        loft(m, [[(s * (x + 0.006), y, z) for x, y in prof] for z in (-0.82, 0.2)], door, "metal", smooth_angle=35)
+        if s > 0:  # the odd one is a part of its own: it doesn't fit, so it flaps
+            loft(m, [[(s * (x + 0.006), y, z) for x, y in prof] for z in (-0.82, 0.2)], door, "metal", smooth_angle=35)
         loft(m, [[(s * x, y, z) for x, y in prof] for z in (0.22, 0.43)], paint, "metal", smooth_angle=35)
-        m.tube([(s * 0.94, 0.98, 0.02), (s * 0.975, 0.99, 0.04), (s * 0.975, 0.99, 0.16)], 0.016, METAL, "metal", 5)
+        if s > 0:
+            m.tube([(0.94, 0.98, 0.02), (0.975, 0.99, 0.04), (0.975, 0.99, 0.16)], 0.016, METAL, "metal", 5)
         # Pillars lean in to the roof; running board between the fenders.
         for zb, zt in ((-1.02, -0.86), (0.36, 0.34)):
+            if s > 0 and zb < 0:  # one pillar is a fence post, taped on
+                m.box((0.825, 1.53, -0.94), (0.085, 0.98, 0.08), PLANK, "planks", bevel=0.012, rot=(0.17, 0, 0.085))
+                for y in (1.17, 1.24, 1.82):
+                    m.box((0.862 - (y - 1.1) * 0.08, y, -1.0 + (y - 1.1) * 0.17), (0.105, 0.05, 0.1), TAPE, "flat", bevel=0, rot=(0.17, 0, 0.1))
+                continue
             m.tube([(s * 0.86, 1.1, zb), (s * 0.79, 1.98, zt)], 0.045, paint, "metal", 6)
         m.box((s * 0.88, 0.37, -0.1), (0.2, 0.05, 1.56), worn(DARK, RUST, 0.6, 3), "metal", bevel=0.012, rot=(0, 0, 0.12 if s > 0 else 0))
     m.box((0.945, 0.76, -0.3), (0.02, 0.3, 0.5), PRIMER, "flat", bevel=0.006)
     loft(m, [at_z(hump(1.8, 0.54, 1.36, 0.06, 1), 0.36), at_z(hump(1.8, 0.54, 1.36, 0.06, 1), 0.43)], paint, "metal", smooth=False)
-    # Roof: a dome, dented over the passenger, rust eating the middle.
+    # Roof: a dome that slumped towards the passenger, with a dent somebody could sit in.
     roof = lambda w, y, h: [(-w, y), (-w * 0.93, y + h * 0.55), (-w * 0.5, y + h * 0.93), (0, y + h), (w * 0.5, y + h * 0.8), (w * 0.93, y + h * 0.5), (w, y), (w * 0.5, y + 0.005), (-w * 0.5, y + 0.005)]
-    loft(m, [at_z(roof(w, y, h), z) for z, w, y, h in ((-1.12, 0.8, 1.96, 0.03), (-1.04, 0.87, 1.95, 0.09), (-0.75, 0.9, 1.95, 0.15), (0.05, 0.9, 1.95, 0.15), (0.34, 0.87, 1.95, 0.1), (0.45, 0.8, 1.95, 0.04))], worn(TRUCK, RUST, 0.5, 1.7), "metal", smooth_angle=55)
-    m.tube([(-0.88, 1.2, -1.0), (-1.0, 1.32, -1.02), (-1.0, 1.42, -1.02)], 0.012, HOOP, "metal", 4)  # mirror arm
-    m.cyl((-1.0, 1.44, -1.02), 0.075, 0.025, HOOP, "metal", 9, rot=(PI / 2, 0, 0))
+    def dent(p):
+        x, y, z = p
+        d = math.hypot((x - 0.42) / 0.42, (z + 0.3) / 0.5)
+        return (x, y - 0.045 * (x + 0.9) - (0.1 * (1 - d * d) if d < 1 else 0), z)
+    rows = ((-1.12, 0.8, 1.985, 0.03), (-1.04, 0.87, 1.975, 0.08), (-0.75, 0.9, 1.975, 0.12), (0.05, 0.9, 1.975, 0.12), (0.34, 0.87, 1.975, 0.09), (0.45, 0.8, 1.975, 0.04))
+    loft(m, [[dent(p) for p in at_z(roof(w, y, h), z)] for z, w, y, h in rows], worn(TRUCK, RUST, 0.5, 1.7), "metal", smooth_angle=55)
+    m.tube([(-0.85, 1.2, -1.05), (-0.9, 1.32, -1.12), (-0.87, 1.4, -1.12)], 0.012, HOOP, "metal", 4)  # mirror arm
+    m.cyl((-0.87, 1.44, -1.12), 0.075, 0.025, HOOP, "metal", 9, rot=(PI / 2, 0, 0.4))
+    # Repairs: tape over a hole in the good door, a board bolted over what was the right wing's side.
+    for a in (0.7, -0.8):
+        m.box((0.952, 0.82, -0.02), (0.012, 0.055, 0.36), TAPE, "flat", bevel=0, rot=(a, 0, 0))
+    m.box((0.62, 1.055, -1.5), (0.3, 0.03, 0.62), PLANK, "planks", bevel=0.008, rot=(0, 0.12, -0.1))
+    for z in (-1.72, -1.28):
+        m.cyl((0.62, 1.075, z), 0.022, 0.02, HOOP, "metal", 6)
     # Bench, wheel, stick.
     m.box((0, 0.7, -0.02), (1.5, 0.16, 0.56), 0x4a3a2e, "fabric", bevel=0.04)
     m.box((0, 1.0, 0.27), (1.5, 0.54, 0.13), 0x4a3a2e, "fabric", bevel=0.04, rot=(0.1, 0, 0))
@@ -496,10 +607,9 @@ def truck_body():
     m.box((-0.4, 0.93, 1.5), (0.78, 0.36, 0.48), HAY, "hay", bevel=0.05, rot=(0, 0.35, 0))
     for d in (-0.2, 0.2):
         m.box((-0.4 + d * math.cos(0.35), 0.93, 1.5 - d * math.sin(0.35)), (0.02, 0.375, 0.495), PLANK_D, "flat", bevel=0, rot=(0, 0.35, 0))
-    spare = wheel("spare", 0.3, 0.2, RUST, seg=12, slots=0)
+    spare = wheel("spare", 0.3, 0.2, RUST, seg=9, slots=0, plain=True)
     m.merge(spare, pos=(0.45, 0.87, 1.05), rot=(0.06, 0, 0.05))
     m.box((-0.76, 0.9, 2.315), (0.1, 0.12, 0.03), 0x7a2a22, "flat", bevel=0.01)
-    m.tube([(0.5, 0.42, 0.9), (0.54, 0.36, 1.7), (0.55, 0.28, 2.1), (0.55, 0.36, 2.46)], 0.045, worn(RUST, DARK, 0.4, 5), "metal", 7)
     return m
 
 
@@ -511,6 +621,9 @@ def truck_hood():
         return top + [(x * 0.96, yy - 0.022) for x, yy in reversed(top)]
     loft(m, [at_z(sec(w, h, y), z) for z, w, h, y in ((0.0, 0.66, 0.1, 0), (-0.4, 0.66, 0.11, 0), (-0.85, 0.65, 0.105, 0), (-1.1, 0.62, 0.08, -0.01), (-1.2, 0.56, 0.045, -0.025))], worn(TRUCK, RUST, 0.52, 2.1), "metal", smooth_angle=50)
     m.box((0, 0.125, -1.0), (0.05, 0.05, 0.24), METAL, "metal", bevel=0.015, taper=0.6)  # what is left of the mascot
+    m.box((-0.3, 0.105, -0.72), (0.44, 0.02, 0.46), BRASS, "metal", bevel=0.005, rot=(0, 0.4, 0.1))  # a road sign, riveted on
+    for a in (0.5, -0.6):
+        m.box((0.3, 0.112, -0.45), (0.34, 0.012, 0.055), TAPE, "flat", bevel=0, rot=(0, a, -0.1))
     for s in (-1, 1):
         m.box((s * 0.5, 0.0, -0.02), (0.12, 0.03, 0.08), HOOP, "metal", bevel=0.006)
         for i in range(3):
@@ -518,12 +631,77 @@ def truck_hood():
     return m
 
 
-def truck_wheel():
-    """Radius 0.42 round the X axis; TruckView scales it to each odd wheel."""
-    w = wheel("w", 0.42, 0.25, worn(mix(RUST, METAL, 0.25), DARK, 0.45, 6), seg=14, both=True, slots=5, dish=0.06, plain=True)
-    m = Model("truck_wheel")
-    m.merge(w, rot=(0, 0, PI / 2))
+def truck_bumper():
+    """Hangs from its one bolt (the origin, at (-0.62, 0.52, -2.4) of the truck); TruckView swings it."""
+    m = Model("truck_bumper")
+    bend = [(-0.97, -0.1), (-0.86, 0.02), (-0.4, 0.05), (0.25, 0.05), (0.42, 0.0), (0.6, 0.05), (0.86, 0.02), (0.97, -0.1)]
+    loft(m, [[(x + 0.64, y - 0.02, 0.02 - z + d) for y, d in ((-0.08, 0), (-0.05, -0.03), (0.05, -0.03), (0.08, 0), (0.08, 0.02), (-0.08, 0.02))] for x, z in bend], worn(METAL, RUST, 0.45, 3), "metal", smooth_angle=35)
+    m.cyl((0, 0, -0.07), 0.035, 0.03, RUST, "metal", 6, rot=(PI / 2, 0, 0))
+    # A number plate by its last screw.
+    m.box((0.66, -0.06, -0.075), (0.3, 0.14, 0.012), CREAM, "metal", bevel=0, rot=(0, 0, -0.35))
     return m
+
+
+def truck_lamp():
+    """The lamp that fell out of its socket (the origin), on its wire."""
+    m = Model("truck_lamp")
+    m.tube([(0, 0, 0.02), (0.02, -0.03, -0.07), (0.0, -0.16, -0.08), (0.0, -0.26, -0.08)], 0.013, SOOT, "flat", 4)
+    m.lathe((0, -0.33, -0.09), [(0, -0.1), (0.075, -0.06), (0.11, 0.02), (0.095, 0.03), (0, 0.02)], METAL, "metal", 8, rot=(-1.15, 0, 0.4), caps=False)
+    return m
+
+
+def truck_door():
+    """The driver's door, from some other truck: a size too small, on one hinge and a loop of wire. Origin at the hinge line."""
+    m = Model("truck_door")
+    door = worn(ODD_DOOR, RUST, 0.42, 2.6, low=(-0.1, 0.18))
+    prof = [(0.0, 0.0), (0.055, 0.08), (0.07, 0.3), (0.065, 0.48), (0.03, 0.55), (-0.02, 0.55), (-0.02, 0.0)]
+    loft(m, [[(-x, y, z) for x, y in prof] for z in (0.0, 0.94)], door, "metal", smooth_angle=35)
+    m.tube([(-0.065, 0.42, 0.76), (-0.1, 0.43, 0.78), (-0.1, 0.4, 0.9)], 0.016, METAL, "metal", 5)
+    m.box((-0.076, 0.3, 0.4), (0.012, 0.2, 0.42), mix(ODD_DOOR, CREAM, 0.4), "flat", bevel=0, rot=(0.12, 0, 0))  # whatever was written there
+    for a in (0.0, 0.5):
+        m.box((-0.045, 0.52, 0.95), (0.075, 0.03, 0.12), TAPE, "flat", bevel=0, rot=(a, 0, 0))
+    m.box((-0.01, 0.42, 0.0), (0.06, 0.1, 0.05), RUST, "metal", bevel=0)
+    return m
+
+
+def truck_exhaust():
+    """The tail of the exhaust, sagging from its front hanger (the origin, at (0.5, 0.42, 0.9) of the truck)."""
+    m = Model("truck_exhaust")
+    m.tube([(0, 0, 0), (0.03, -0.06, 0.55), (0.04, -0.15, 0.95), (0.05, -0.16, 1.2), (0.05, -0.04, 1.56)], 0.045, worn(RUST, DARK, 0.4, 5), "metal", 7)
+    m.lathe((0.035, -0.08, 0.62), [(0.045, -0.24), (0.095, -0.2), (0.095, 0.2), (0.045, 0.24)], worn(RUST, HOOP, 0.5, 5), "metal", 9, rot=(PI / 2 + 0.13, 0, 0), caps=False)
+    m.tube([(0.05, -0.12, 1.32), (0.05, 0.12, 1.3)], 0.012, HAY, "flat", 4)  # baler twine
+    return m
+
+
+def _pickup_wheel(name, rim, **k):
+    m = Model(name)
+    m.merge(wheel("w", 0.42, 0.25, rim, seg=12, both=True, **k), rot=(0, 0, PI / 2))
+    return m
+
+
+def truck_wheels():
+    """The four that don't match, each radius 0.42 round the X axis (TruckView scales them): a rusty dish,
+    a mustard one with a spoke's worth of wobble, a bare steel one that kept its hubcap, and a cart wheel."""
+    rust = _pickup_wheel("truck_wheel_0", worn(mix(RUST, METAL, 0.25), DARK, 0.45, 6), slots=5, dish=0.06, plain=True, slot_sides=(1,))
+    mustard = _pickup_wheel("truck_wheel_1", worn(BRASS, RUST, 0.3, 5), slots=3, dish=0.03, rimr=0.66, plain=True, slot_sides=(-1,))
+    for i in range(5):
+        a = math.tau * i / 5
+        if i != 2:  # one nut short
+            mustard.box((0.128, math.cos(a) * 0.075, math.sin(a) * 0.075), (0.03, 0.035, 0.035), SOOT, "metal", bevel=0)
+    steel = _pickup_wheel("truck_wheel_2", worn(mix(METAL, CREAM, 0.25), RUST, 0.25, 5), slots=6, dish=0.07, rimr=0.56, plain=True, slot_sides=(1,))
+    # Its hubcap, dented and off centre.
+    steel.lathe((-0.12, 0.025, 0.01), [(0.12, 0), (0.1, 0.03), (0, 0.045)], mix(METAL, CREAM, 0.7), "metal", 10, rot=(0, 0, PI / 2 + 0.12), caps=False)
+    cart = Model("truck_wheel_3")
+    ring_ = [(0.33, -0.05), (0.4, -0.05), (0.42, -0.045), (0.42, 0.045), (0.4, 0.05), (0.33, 0.05), (0.33, -0.05)]
+    cart.lathe((0, 0, 0), ring_, lambda v: HOOP if math.hypot(v[1], v[2]) > 0.41 else PLANK, "planks", 12, rot=(0, 0, PI / 2), caps=False, smooth_angle=30)
+    for i in range(8):
+        if i == 3:
+            continue  # lost
+        a = math.tau * i / 8
+        cart.box((0, math.cos(a) * 0.2, -math.sin(a) * 0.2), (0.055, 0.29, 0.05), PLANK if i % 3 else HAY, "planks", bevel=0, rot=(-a, 0, 0))
+    cart.cyl((0, 0, 0), 0.085, 0.24, PLANK_D, "planks", 9, bevel=0.02, rot=(0, 0, PI / 2))
+    cart.cyl((0, 0, 0), 0.095, 0.05, HOOP, "metal", 9, rot=(0, 0, PI / 2))
+    return [rust, mustard, steel, cart]
 
 
 # ---- round sites: stations -------------------------------------------------------------------
@@ -542,8 +720,8 @@ def station_water_pump():
     for i in range(5):
         a = math.tau * i / 5
         barrel_x(m, (0.525, 0.52 + math.sin(a) * 0.29, -0.02 + math.cos(a) * 0.29), 0.028, 0.03, BRASS, seg=5, bevel=0)
-    m.tube([(0.42, 0.74, 0.2), (0.42, 1.0, 0.3), (0.42, 1.05, 0.42), (0.42, 0.86, 0.5), (0.42, 0.2, 0.5)], 0.075, RUST, "metal", 8)
-    m.cyl((0.42, 0.3, 0.5), 0.11, 0.05, HOOP, "metal", 8)
+    m.tube([(0.42, 0.74, 0.2), (0.42, 1.0, 0.3), (0.4, 1.05, 0.34), (0.38, 0.86, 0.4), (0.38, 0.2, 0.4)], 0.075, RUST, "metal", 8)
+    m.cyl((0.38, 0.3, 0.4), 0.11, 0.05, HOOP, "metal", 8)
     # Flywheel on the left behind a guard rail.
     barrel_x(m, (-0.47, 0.56, 0.0), 0.37, 0.1, HOOP, seg=16, bevel=0)
     barrel_x(m, (-0.52, 0.56, 0.0), 0.29, 0.04, worn(0x3f5a6a, DARK, 0.6, 3), seg=14, bevel=0)
@@ -832,10 +1010,10 @@ def silo(name, r, y0, y1, base, eave, tip, seg, ladder):
         c, s = math.cos(a), math.sin(a)
         m.tube([(c * q * 1.0, y + 0.02, s * q) for q, y in prof[2:5]], 0.045, METAL, "metal", 4)
     # Hatch at the foot, facing the yard (-X).
-    m.box((-r - 0.02, y0 + 1.05, 0), (0.14, 1.3, 0.9), worn(METAL, RUST, 0.5, 2), "metal", bevel=0.03)
-    m.box((-r - 0.1, y0 + 1.05, 0.3), (0.04, 0.2, 0.05), HOOP, "metal", bevel=0.01)
+    m.box((-r + 0.03, y0 + 1.05, 0), (0.14, 1.3, 0.9), worn(METAL, RUST, 0.5, 2), "metal", bevel=0.03)
+    m.box((-r - 0.05, y0 + 1.05, 0.3), (0.04, 0.2, 0.05), HOOP, "metal", bevel=0.01)
     for y in (y0 + 0.65, y0 + 1.45):
-        m.box((-r - 0.095, y, -0.1), (0.03, 0.08, 0.7), HOOP, "metal", bevel=0)
+        m.box((-r - 0.045, y, -0.1), (0.03, 0.08, 0.7), HOOP, "metal", bevel=0)
     if ladder:
         x = r + 0.1
         for s in (-1, 1):
@@ -907,8 +1085,8 @@ def plough():
         # Mouldboard: a twisted blade.
         blade = [((x + 0.3, 0.02, -0.24), (x + 0.26, 0.1, -0.2)), ((x + 0.1, 0.0, 0.0), (x + 0.1, 0.32, -0.02)), ((x - 0.16, 0.04, 0.18), (x - 0.2, 0.4, 0.12)), ((x - 0.34, 0.12, 0.38), (x - 0.4, 0.4, 0.34))]
         loft(m, [[p, q, (q[0] - 0.01, q[1], q[2] + 0.025), (p[0] - 0.01, p[1], p[2] + 0.025)] for p, q in blade], steel, "metal", smooth_angle=50)
-    m.tube([(-0.95, 0.42, 0.0), (-1.0, 0.8, 0.02), (-0.95, 1.08, 0.0)], 0.028, iron, "metal", 5)
-    ring(m, (-0.9, 0.98, 0.0), 0.12, 0.02, HOOP, "metal", rot=(PI / 2, 0, 0), n=10, sides=4)
+    m.tube([(-0.7, 0.42, 0.0), (-0.75, 0.8, 0.02), (-0.7, 1.08, 0.0)], 0.028, iron, "metal", 5)
+    ring(m, (-0.65, 0.98, 0.0), 0.12, 0.02, HOOP, "metal", rot=(PI / 2, 0, 0), n=10, sides=4)
     # Land wheel: spoked iron.
     ring(m, (0.9, 0.24, -0.34), 0.22, 0.028, iron, "metal", rot=(PI / 2, 0, 0), n=12, sides=4)
     for i in range(3):
@@ -973,8 +1151,8 @@ def water_tower():
         m.tube([(x, 0, s * 0.22), (x, Y + 0.1, s * 0.22)], 0.028, DARK, "metal", 4)
     for i in range(17):
         slabs(m, Matrix.Translation((x, 0.35 + i * 0.43, 0)), (0.03, 0.035, 0.44), HOOP, "metal", drop=("z+", "z-"))
-    m.tube([(0, 0, 0.6), (0, Y, 0.6)], 0.075, RUST, "metal", 7)
-    m.cyl((0, 0.14, 0.6), 0.16, 0.28, 0x77746e, "concrete", 8)
+    # It crosses to a post up in the timbers and hugs it down: nothing hangs in the open middle, which is walked through.
+    m.tube([(0, Y, 0.6), (0, Y - 0.6, 0.6), (G - 0.02, Y - 1.5, G - 0.4), (G - 0.02, Y - 1.8, G - 0.17), (G - 0.02, 0.1, G - 0.17)], 0.05, RUST, "metal", 6)
     return m
 
 
@@ -1159,7 +1337,7 @@ def feed_bin():
 # ---- build -----------------------------------------------------------------------------------
 GROUPS = {
     "tractors": (2, [tractor, tractor_old]),
-    "truck": (3, [truck_body, truck_hood, truck_wheel]),
+    "truck": (5, [truck_body, truck_hood, truck_bumper, truck_lamp, truck_door, truck_exhaust, *[lambda i=i: truck_wheels()[i] for i in range(4)]]),
     "stations": (4, [station_water_pump, station_fuel_pump, station_press, station_generator, station_auger, station_fuse_box, station_cellar_pump]),
     "sites": (2, [cage, gate_frame, gate_leaf]),
     "big": (4, [lambda: silo("silo_big", 3.5, 0.4, 13.4, 3.9, 3.8, 15.8, 16, True), lambda: silo("silo_small", 2.2, 0.0, 9.0, 0, 2.4, 10.6, 12, False), auger, water_tower]),
@@ -1170,6 +1348,10 @@ if __name__ == "__main__":
     only = os.environ.get("ONLY")
     built = {g: (cols, [f() for f in fs]) for g, (cols, fs) in GROUPS.items() if not only or g in only.split(",")}
     models = [m for _, ms in built.values() for m in ms]
+    for m in models:
+        before = m.triangles()
+        m.finish(not m.name.startswith(("truck_", "gate_leaf")) and m.name != "tractor" and m.bounds()[0][1] > -0.02)
+        print("FINISH", m.name, before, "->", m.triangles())
     if not only:
         bundle("environment/machinery", models)
     else:

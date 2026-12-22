@@ -96,21 +96,17 @@ check("placed fixtures stay under 90k triangles", fixtureTris < 90_000, `${place
 
 // ---- no flickering: two surfaces that look different must not share a plane where they can be seen
 /** Older models that still do, to be fixed at their source. Take a name off when it is clean; never add one. */
-const FLICKER = new Set(["tractor", "tractor_old", "truck_body", "station_water_pump", "station_fuel_pump", "station_press", "station_generator", "station_auger",
-  "prison_cage", "gate_frame", "gate_leaf", "water_tower", "outhouse", "coop_hut", "broken_cart"]);
 const geometry = new Map<string, THREE.BufferGeometry>();
 const flicker: string[] = [];
 for (const path of new Set([...models.values()].map((m) => m.bundle))) for (const [name, g] of bundleModels(`${ROOT}/${path}`)) {
   geometry.set(name, g);
-  if (FLICKER.has(name)) continue;
   const faces = new Faces().add(g), clashes = visible(faces.clashes(0.0004, 0.0001), faces);
   if (clashes.length) flicker.push(`${name} ${clashes.length} at ${clashes[0]!.at.map((v) => v.toFixed(3)).join()}`);
 }
 check("no model has two surfaces in one plane", flicker.length === 0, flicker.join("; "));
 {
-  // The whole map as drawn (the plainest level: the others only cut the same faces finer), those models left out.
-  const shapes = FARM_MAP.shapes.map((s) => (s.skin && FLICKER.has(s.skin.model) ? { ...s, visible: false } : s));
-  const view = buildMapView({ ...FARM_MAP, shapes }, (name) => geometry.get(name) ?? null, "coarse");
+  // The whole map as drawn (the plainest level: the others only cut the same faces finer).
+  const view = buildMapView(FARM_MAP, (name) => geometry.get(name) ?? null, "coarse");
   const faces = new Faces();
   for (const g of [...view.chunks, view.emissive, ...view.groups.values()]) faces.add(g);
   const clashes = visible(faces.clashes(0.0004, 0.0008), faces), area = clashes.reduce((t, c) => t + c.area, 0);

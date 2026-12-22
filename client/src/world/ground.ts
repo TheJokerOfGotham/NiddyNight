@@ -100,23 +100,43 @@ function wobble(x: number, z: number): number {
   return (noise(x / 2.3, z / 2.3, 3) - 0.5) * 1.1 + (noise(x / 0.9, z / 0.9, 4) - 0.5) * 0.45;
 }
 
-/** Distance to the nearest path's centre line, less its half width. */
-function pathDistance(x: number, z: number, decor: DecorDefinition): { edge: number; centre: number; halfWidth: number } {
-  let edge = Infinity, centre = Infinity, halfWidth = 1;
-  for (const path of decor.dirtPaths) {
-    for (let i = 0; i < path.points.length - 1; i++) {
-      const [ax, az] = path.points[i]!, [bx, bz] = path.points[i + 1]!;
-      const d = distToSegment(x, z, ax, az, bx, bz);
-      if (d - path.halfWidth < edge) { edge = d - path.halfWidth; centre = d; halfWidth = path.halfWidth; }
+/** One straight piece of a path as plain numbers (a, b - a, 1 / length², bounds, half width): asked for a hundred thousand times. */
+const SEGMENT = 10;
+const segments = new WeakMap<DecorDefinition, Float64Array>();
+function segmentsOf(decor: DecorDefinition): Float64Array {
+  let s = segments.get(decor);
+  if (!s) {
+    const out: number[] = [];
+    for (const path of decor.dirtPaths) for (let i = 0; i < path.points.length - 1; i++) {
+      const [ax, az] = path.points[i]!, [bx, bz] = path.points[i + 1]!, dx = bx - ax, dz = bz - az;
+      out.push(ax, az, dx, dz, 1 / (dx * dx + dz * dz || 1), Math.min(ax, bx), Math.max(ax, bx), Math.min(az, bz), Math.max(az, bz), path.halfWidth);
     }
+    segments.set(decor, (s = Float64Array.from(out)));
   }
-  return { edge, centre, halfWidth };
+  return s;
+}
+
+/** Distance to the nearest path's centre line, less its half width. The result is overwritten by the next call. */
+const nearest = { edge: Infinity, centre: Infinity, halfWidth: 1 };
+function pathDistance(x: number, z: number, decor: DecorDefinition): typeof nearest {
+  const s = segmentsOf(decor);
+  let edge = Infinity, centre = Infinity, halfWidth = 1;
+  for (let i = 0; i < s.length; i += SEGMENT) {
+    const w = s[i + 9]!, ox = Math.max(s[i + 5]! - x, x - s[i + 6]!, 0), oz = Math.max(s[i + 7]! - z, z - s[i + 8]!, 0), reach = edge + w;
+    if (reach > 0 ? ox * ox + oz * oz >= reach * reach : false) continue;
+    const ax = s[i]!, az = s[i + 1]!, dx = s[i + 2]!, dz = s[i + 3]!;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) * s[i + 4]!)), px = x - (ax + t * dx), pz = z - (az + t * dz), d = Math.sqrt(px * px + pz * pz);
+    if (d - w < edge) { edge = d - w; centre = d; halfWidth = w; }
+  }
+  nearest.edge = edge; nearest.centre = centre; nearest.halfWidth = halfWidth;
+  return nearest;
 }
 
 /** Distance to a rectangle's border, negative inside. */
 function rectDistance(r: Rect, x: number, z: number): number {
   const dx = Math.max(r.minX - x, x - r.maxX), dz = Math.max(r.minZ - z, z - r.maxZ);
-  return Math.hypot(Math.max(dx, 0), Math.max(dz, 0)) + Math.min(Math.max(dx, dz), 0);
+  const ox = Math.max(dx, 0), oz = Math.max(dz, 0);
+  return Math.sqrt(ox * ox + oz * oz) + Math.min(Math.max(dx, dz), 0);
 }
 
 const PATCH_SPILL = 0.3;
@@ -174,22 +194,20 @@ function groundColor(grass: THREE.Color, x: number, z: number, decor: DecorDefin
   return c;
 }
 
-function distToSegment(px: number, pz: number, ax: number, az: number, bx: number, bz: number): number {
-  const dx = bx - ax, dz = bz - az;
-  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / (dx * dx + dz * dz || 1)));
-  return Math.hypot(px - (ax + t * dx), pz - (az + t * dz));
-}
-
 /** Smooth value noise over the map, 0..1. */
 function noise(x: number, z: number, seed: number): number {
   const x0 = Math.floor(x), z0 = Math.floor(z);
-  const fx = THREE.MathUtils.smoothstep(x - x0, 0, 1), fz = THREE.MathUtils.smoothstep(z - z0, 0, 1);
-  // Called some hundred thousand times at start-up: plain integer mixing, no arrays.
-  const h = (i: number, j: number) => {
-    let n = Math.imul(x0 + i, 0x27d4eb2d) ^ Math.imul(z0 + j, 0x165667b1) ^ Math.imul(seed, 0x9e3779b1);
-    n = Math.imul(n ^ (n >>> 15), 0x2c1b3c6d);
-    n = Math.imul(n ^ (n >>> 12), 0x297a2d39);
-    return ((n ^ (n >>> 15)) >>> 0) / 4294967296;
-  };
-  return THREE.MathUtils.lerp(THREE.MathUtils.lerp(h(0, 0), h(1, 0), fx), THREE.MathUtils.lerp(h(0, 1), h(1, 1), fx), fz);
+  let fx = x - x0, fz = z - z0;
+  fx *= fx * (3 - 2 * fx); fz *= fz * (3 - 2 * fz);
+  const a = lattice(x0, z0, seed), c = lattice(x0, z0 + 1, seed);
+  const p = a + (lattice(x0 + 1, z0, seed) - a) * fx, q = c + (lattice(x0 + 1, z0 + 1, seed) - c) * fx;
+  return p + (q - p) * fz;
+}
+
+/** Called some hundred thousand times at start-up: plain integer mixing, no arrays. */
+function lattice(i: number, j: number, seed: number): number {
+  let n = Math.imul(i, 0x27d4eb2d) ^ Math.imul(j, 0x165667b1) ^ Math.imul(seed, 0x9e3779b1);
+  n = Math.imul(n ^ (n >>> 15), 0x2c1b3c6d);
+  n = Math.imul(n ^ (n >>> 12), 0x297a2d39);
+  return ((n ^ (n >>> 15)) >>> 0) / 4294967296;
 }

@@ -13,10 +13,11 @@ import { SURFACE_TILE, SWAY_IN_LAYER, surfaceIndex, type Surface } from "../rend
 import { surfaceOf } from "../render/surfaces.js";
 import { addGroundTop } from "./ground.js";
 import { hash, shade } from "./shading.js";
-import { bakeChunks, type BakeRange, type MapDetail } from "./bake.js";
+import { bakeChunks, type BakeRange, type MapDetail, type Placed } from "./bake.js";
 import { Occluders } from "./occlusion.js";
 import { architecture, isRoof, redrawn } from "./architecture.js";
 import { chamferedBox } from "./chamfer.js";
+import { Cover, separate } from "./flush.js";
 
 /**
  * Turns the shared map's shapes into merged, flat-shaded, vertex-coloured
@@ -155,35 +156,36 @@ export function buildStaticGeometry(
  * tests/map-validation.ts runs on buildStaticGeometry(), which stays plain.
  */
 export function buildMapView(map: MapDefinition, models: (name: string) => THREE.BufferGeometry | null, detail: MapDetail): { chunks: THREE.BufferGeometry[]; emissive: THREE.BufferGeometry; groups: Map<string, THREE.BufferGeometry> } {
-  const shapes = redrawn(map.shapes), solids = new Occluders(shapes);
+  const modelled = (s: MapShape) => !!s.skin && !!models(s.skin.model);
+  const plain = redrawn(map.shapes), solids = new Occluders(plain, modelled);
+  const extra = architecture(plain, solids);
+  const drawn = [...plain, ...extra.trim], cover = new Cover(drawn.filter((s) => !modelled(s)));
+  const separated = separate(drawn, cover), shapes = separated.slice(0, plain.length), trim = separated.slice(plain.length);
   const b = new Builder();
   const ranges: BakeRange[] = [];
-  const placed = new Set<string>();
+  const placed = new Map<string, Placed>();
   const range = (own: number, mode: BakeRange["mode"], add: () => void) => {
     const start = b.layer.length;
     add();
     if (b.layer.length > start) ranges.push({ start, end: b.layer.length, own, mode });
   };
   const place = (name: string, pos: readonly [number, number, number], yaw: number, scale: number) => {
-    const g = models(name);
-    if (g) range(-1, "none", () => b.model(g, pos, yaw, scale));
-    return !!g;
+    const geometry = models(name);
+    if (geometry) placed.set(`${name}@${pos.join()}@${yaw}`, { geometry, pos, yaw, scale, leafy: name.startsWith("apple_tree") });
   };
-  const extra = architecture(shapes, solids);
   shapes.forEach((shape, index) => {
     if (shape.visible === false || shape.emissive) return;
-    if (shape.skin && models(shape.skin.model)) {
-      const { model, pos, yaw, scale } = shape.skin, key = `${model}@${pos.join()}@${yaw}`;
-      if (!placed.has(key)) place(model, pos, yaw, scale);
-      placed.add(key);
+    if (modelled(shape)) {
+      const { model, pos, yaw, scale } = shape.skin!;
+      place(model, pos, yaw, scale);
       return;
     }
-    range(index, isSlender(shape) ? "light" : "full", () => addShape(b, shape, index, map.decor, solids, detail !== "coarse"));
+    range(index, isSlender(shape) ? "light" : "full", () => addShape(b, shape, index, map.decor, solids, cover.hidden(drawn[index]!), detail !== "coarse"));
   });
-  extra.trim.forEach((shape, i) => range(-1, isSlender(shape) ? "light" : "full", () => addShape(b, shape, 5000 + i, map.decor, solids)));
+  trim.forEach((shape, i) => range(-1, isSlender(shape) ? "light" : "full", () => addShape(b, shape, 5000 + i, map.decor, solids, cover.hidden(drawn[plain.length + i]!))));
   for (const m of extra.models) place(m.model, m.pos, m.yaw, m.scale);
-  const glow = buildStaticGeometry(map, (s) => s.visible !== false && !!s.emissive);
-  return { chunks: bakeChunks(b, ranges, solids, detail), emissive: glow.emissive, groups: glow.groups };
+  const glow = buildStaticGeometry({ ...map, shapes }, (s) => s.visible !== false && !!s.emissive);
+  return { chunks: bakeChunks(b, ranges, [...placed.values()], solids, detail), emissive: glow.emissive, groups: glow.groups };
 }
 
 /** Rails, posts, bars, boards and leaves: nothing for weathering to show on, and there are thousands of them. */
@@ -222,7 +224,7 @@ function transformFor(shape: MapShape): THREE.Matrix4 {
 }
 
 /** `solids` is only given for the client's map view: it turns the grain of posts and bevels free edges. */
-function addShape(b: Builder, shape: MapShape, index: number, decor: DecorDefinition, solids?: Occluders, bevel = true): void {
+function addShape(b: Builder, shape: MapShape, index: number, decor: DecorDefinition, solids?: Occluders, hidden: readonly boolean[] = [], bevel = true): void {
   b.surface = surfaceOf(shape);
   b.turned = false;
   const m = transformFor(shape);
@@ -231,7 +233,7 @@ function addShape(b: Builder, shape: MapShape, index: number, decor: DecorDefini
   const P = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z).applyMatrix4(m);
 
   if (shape.kind === "box") {
-    if (solids && shape.surface !== "ground") chamferedBox(b, shape, index, m, solids, isRoof(shape), bevel);
+    if (solids && shape.surface !== "ground") chamferedBox(b, shape, index, m, solids, hidden, isRoof(shape), bevel);
     else addBox(b, shape, index, m, center, base, decor);
     return;
   }

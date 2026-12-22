@@ -252,7 +252,7 @@ def bench():
         side(m, [(-0.16, 0), (-0.085, 0), (-0.06, 0.07), (0, 0.1), (0.06, 0.07), (0.085, 0), (0.16, 0), (0.12, 0.2), (0.135, 0.415), (-0.135, 0.415), (-0.12, 0.2)], x, 0.06, DARK, "bark")
         bar(m, (x, 0.395, 0), (0.1, 0.045, 0.31), OAK, "bark", axis="z", b=0.01)
         block(m, (s * 0.585, 0.245, 0), (0.022, 0.11, 0.03), PALE, rot=(0, 0, s * 0.08))  # wedge through the tenon
-        bar(m, (s * 0.41, 0.32, 0), (0.2, 0.034, 0.045), DARK, "planks", b=0.007, caps=(False, False), rot=(0, 0, s * 0.72))
+        bar(m, (s * 0.41, 0.32, 0), (0.2, 0.034, 0.037), DARK, "planks", b=0.007, caps=(False, False), rot=(0, 0, s * 0.72))
         for z in (-0.087, 0.087):
             block(m, (x, 0.4705, z), (0.022, 0.004, 0.022), IRON, "metal")
     bar(m, (0, 0.245, 0), (1.24, 0.085, 0.045), OAK, "planks", b=0.01)
@@ -267,7 +267,7 @@ def table():
     for z in (-0.21, 0.21):
         block(m, (0, 0.635, z), (0.72, 0.11, 0.025), OAK, "planks")
     for x in (-0.36, 0.36):
-        block(m, (x, 0.635, 0), (0.025, 0.11, 0.42), OAK, "bark")
+        block(m, (x, 0.6365, 0), (0.025, 0.107, 0.42), OAK, "bark")
     plate(m, (0, 0.633, -0.235), "-z", 0.32, 0.085, 0.012, HONEY, "planks", b=0.008)  # drawer
     turn(m, (0, 0.633, -0.23), (0, 0.633, -0.268), [(0, 0.01), (0.4, 0.01), (0.65, 0.019), (1, 0.011)], BRASS, "metal", caps=(False, True))
     for x in (-0.375, 0.375):
@@ -286,7 +286,7 @@ def cupboard():
     m.box((0, 1.074, 0.02), (0.72, 0.032, 0.42), DARK, "planks", bevel=0.01)
     bar(m, (0, 1.049, 0.018), (0.69, 0.022, 0.39), OAK, "planks", b=0.009, caps=(True, True))
     block(m, (0, 0.075, 0.02), (0.64, 0.03, 0.36), OAK, "planks")
-    block(m, (0, 0.56, 0.2), (0.64, 0.98, 0.022), DARK, "bark")
+    block(m, (0, 0.56, 0.2), (0.634, 0.98, 0.022), DARK, "bark")
     block(m, (0, 0.58, 0.04), (0.64, 0.025, 0.3), HONEY, "planks")
     # Scalloped skirt under the doors.
     front(m, [(-0.33, 0.078), (-0.33, 0.035), (-0.24, 0.04), (-0.13, 0.06), (0, 0.045), (0.13, 0.06), (0.24, 0.04), (0.33, 0.035), (0.33, 0.078)], -0.15, 0.025, DARK, "planks")
@@ -332,7 +332,7 @@ def grandfather_clock():
         bar(m, (x * 0.193, 0.86, -0.153), (0.054, 1.1, 0.034), RUSSET, "bark", axis="y", b=0.009, caps=(False, False))
         turn(m, (x * 0.075, 0.76, -0.06), (x * 0.075, 1.0, -0.06), [(0, 0.03), (0.92, 0.032), (1, 0.02)], BRASS, "metal")
         rod(m, (x * 0.075, 1.0, -0.06), (x * 0.075, 1.4, -0.06), 0.008, IRON, seg=3)
-    block(m, (0, 0.86, 0.13), (0.4, 1.1, 0.03), W, "bark")
+    block(m, (0, 0.86, 0.13), (0.4, 1.094, 0.026), W, "bark")
     plate(m, (0, 0.86, 0.0), "-z", 0.39, 1.1, 0.02, 0x2E211A, "bark", b=0.001)
     plate(m, (0, 0.36, -0.17), "-z", 0.335, 0.08, 0.03, RUSSET, "planks", b=0.008)
     front(m, [(-0.17, 1.41), (0.17, 1.41), (0.17, 1.26)] + arc(5, 0, 180, 0.15, 0.075, 0, 1.27) + [(-0.17, 1.26)], -0.153, 0.032, RUSSET, "planks")
@@ -388,10 +388,12 @@ def crate():
     for x in (-1, 1):
         for z in (-1, 1):
             bar(m, (x * (h - f / 2), 0.35, z * (h - f / 2)), (f, 0.7, f), DARK, "bark", axis="y", b=0.012)
-    for y in (f / 2, 0.7 - f / 2):
+    # Rails a hair behind the posts, so the two never share a plane.
+    g = 0.0025
+    for y in (f / 2 + g, 0.7 - f / 2 - g):
         for s in (-1, 1):
-            bar(m, (0, y, s * (h - f / 2)), (0.724 - 2 * f, f, f), DARK, "planks", b=0.012, caps=(False, False))
-            bar(m, (s * (h - f / 2), y, 0), (f, f, 0.724 - 2 * f), DARK, "bark", axis="z", b=0.012, caps=(False, False))
+            bar(m, (0, y, s * (h - f / 2 - g)), (0.724 - 2 * f, f, f), DARK, "planks", b=0.012, caps=(False, False))
+            bar(m, (s * (h - f / 2 - g), y, 0), (f, f, 0.724 - 2 * f), DARK, "bark", axis="z", b=0.012, caps=(False, False))
     return m
 
 
@@ -518,7 +520,7 @@ def bucket():
     m.lathe((0, 0, 0), [(0.118, 0), (0.127, 0.0), (0.127, 0.022), (0.121, 0.028), (0.142, 0.185), (0.15, 0.195), (0.145, 0.208), (0.155, 0.285), (0.17, 0.288), (0.17, 0.305), (0.152, 0.305), (0.112, 0.03), (0, 0.03)],
             zinc, "metal", segments=12)
     for s in (-1, 1):
-        block(m, (s * 0.157, 0.272, 0), (0.02, 0.066, 0.05), IRON, "metal")
+        block(m, (s * 0.157, 0.27, 0), (0.02, 0.066, 0.05), IRON, "metal")
     wire(m, [(-0.163, 0.285, 0)] + [(x, y, 0) for x, y in arc(6, 170, 10, 0.158, 0.108, 0, 0.293)] + [(0.163, 0.285, 0)], 0.0095, IRON, seg=4)
     turn(m, (-0.055, 0.398, 0), (0.055, 0.398, 0), [(0, 0.013), (0.2, 0.019), (0.8, 0.019), (1, 0.013)], HONEY, "planks")
     return m
@@ -696,6 +698,8 @@ MODELS = [chair(), table(), flower_pot(), table_lamp(), bucket(), stool(), rocki
           cupboard(), cupboard_door(-1), cupboard_door(1), rocking_horse(), grandfather_clock(), clock_pendulum(),
           milking_stool(), milk_crate(), wash_basin(), rubber_boot(), toolbox(), toolbox_lid(), birdhouse(), crate(),
           wooden_box(), ladder(), bench()]
+for model in MODELS:
+    model.drop_hidden()
 bundle("props/props-house", MODELS)
 
 if os.environ.get("PREVIEW"):

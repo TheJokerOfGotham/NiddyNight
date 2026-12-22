@@ -173,6 +173,8 @@ models = [
 ]
 # A crown in the open gets light from all round: baked less dark than furniture is.
 for m in models:
+    if m.name.startswith("apple"):
+        m.drop_hidden(ground=True)
     m.shade(0.42 if m.name.startswith("apple") else 0.6)
     m.shaded = True
 if "--" in sys.argv:

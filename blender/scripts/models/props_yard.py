@@ -344,7 +344,7 @@ def gas_can():
     for x in (-.045, .045):  # twin carrying bars
         bar(m, (x, .495, -.02), (x, .495, .125), .022, .022, 0x7a1e1a, "metal", 0)
     for z in (-.02, .125):
-        bar(m, (0, .435, z), (0, .5, z), .112, .02, 0x7a1e1a, "metal", 0)
+        bar(m, (0, .435, z), (0, .5, z), .108, .02, 0x7a1e1a, "metal", 0)
     d = math.radians(38)
     turn(m, [(.03, 0), (.028, .05), (.041, .052), (.041, .078), (.03, .086)], [r, (HOOP, "metal"), (HOOP, "metal"), (HOOP, "metal", 1.4)], 8, None, (HOOP, "metal", 1.2), pos=(0, .4, -.095), rot=(-d * .5, 0, 0))
     return m
@@ -686,7 +686,7 @@ def scarecrow():
     r = m.rng
     # Foot: lapped cross with four braces; crooked pole
     bar(m, (-.3, .032, 0), (.3, .032, 0), .085, .064, PLANK_DK, "planks", 0)
-    bar(m, (0, .03, -.3), (0, .03, .3), .085, .06, PLANK_DK, "boards", 0)
+    bar(m, (0, .034, -.3), (0, .034, .3), .085, .06, PLANK_DK, "boards", 0)
     for x, z in ((1, 0), (-1, 0), (0, 1), (0, -1)):
         bar(m, (x * .2, .05, z * .2), (x * .03, .25, z * .03), .04, .035, PLANK, "bark", 0)
     tube(m, [(0, .04, 0), (.008, .9, 0), (0, 1.74, 0)], [.05, .044, .04], PLANK_DK, "bark", 6, 1.1)
@@ -765,7 +765,7 @@ ALL = [hay_bale, barrel, watering_can, tire, drum, wheelbarrow, wheelbarrow_whee
 
 if __name__ == "__main__":
     args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    models = [f() for f in ALL]
+    models = [f().drop_hidden() for f in ALL]
     if "--only" in args:
         want = args[args.index("--only") + 1].split(",")
         models = [m for m in models if m.name in want]

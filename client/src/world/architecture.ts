@@ -38,13 +38,30 @@ export function isRoof(s: MapShape): boolean {
 
 /** The map's shapes with the few that are drawn differently from how the map describes them. Same order, same indices. */
 export function redrawn(shapes: readonly MapShape[]): MapShape[] {
-  return shapes.map((s) => {
+  return shapes.map((s, i) => {
     if (s.kind !== "box" || s.visible === false || s.emissive || s.skin || s.rot?.some((v) => v !== 0)) return s;
     // Painted damp streaks: weathering does that now, without an edge. (The dark patch is a missing board: it stays.)
     if (s.collide === false && s.detail === "concrete" && Math.min(...s.size) < 0.013 && s.color !== 0x3a3026) return { ...s, visible: false };
     if (parapet(s)) return { ...s, detail: "boards" };
-    return cornerBoard(s) ?? s;
+    return cornerBoard(s) ?? step(s, shapes[i + 1]) ?? s;
   });
+}
+
+/** Every step of a stair in the map runs on under all the higher ones, side on side: keep the part that shows. */
+function step(s: BoxShape, next: MapShape | undefined): BoxShape | null {
+  if (s.collide !== false || next?.kind !== "box" || next.collide !== false || next.color !== s.color) return null;
+  const lo = (b: BoxShape, k: number) => b.pos[k]! - b.size[k]! / 2, hi = (b: BoxShape, k: number) => b.pos[k]! + b.size[k]! / 2;
+  const same = (a: number, b: number) => Math.abs(a - b) < 1e-6;
+  if (!same(lo(s, 1), lo(next, 1)) || hi(next, 1) - hi(s, 1) < 0.05 || hi(next, 1) - hi(s, 1) > 0.4) return null;
+  for (const k of [0, 2]) {
+    const o = 2 - k;
+    if (!same(lo(s, o), lo(next, o)) || !same(hi(s, o), hi(next, o))) continue;
+    const atLow = same(hi(s, k), hi(next, k)), cut = s.size[k]! - next.size[k]!;
+    if (cut < 0.05 || (!atLow && !same(lo(s, k), lo(next, k)))) continue;
+    const at = atLow ? lo(s, k) + cut / 2 : hi(s, k) - cut / 2;
+    return { ...s, pos: k ? [s.pos[0], s.pos[1], at] : [at, s.pos[1], s.pos[2]], size: k ? [s.size[0], s.size[1], cut] : [cut, s.size[1], s.size[2]] };
+  }
+  return null;
 }
 
 type Axis = "x" | "z";
@@ -189,7 +206,7 @@ function roof(s: BoxShape, solids: Occluders, add: (...s: MapShape[]) => void): 
     piece(-0.02 * (ridge || 1), (-th / 2 - deep / 2) * out, w, L - 0.1, deep, 0.1, wood);
   }
   // Purlins across them, high up only.
-  if (!attic && L > 4) for (const l of [-0.18, 0.22]) piece(l * L * (ridge || 1), (-th / 2 - deep - 0.03) * out, 0, 0.09, 0.06, W - 0.9, wood);
+  if (!attic && L > 4) for (const l of [-0.18, 0.22]) piece(l * L * (ridge || 1), (-th / 2 - deep - 0.03) * out, 0, 0.09, 0.06, W - 1, wood);
 }
 
 // ------------------------------------------------------------------ rails and stairs

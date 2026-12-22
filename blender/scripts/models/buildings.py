@@ -15,7 +15,7 @@ def cupola():
     m = Model("cupola", seed=5)
     m.box((0, 0.19, 0), (1.4, 0.94, 1.4), RED, "boards", bevel=0.015)
     m.box((0, 0.68, 0), (1.66, 0.09, 1.66), PAINT, "planks", bevel=0.015)
-    m.box((0, 1.12, 0), (1.12, 0.84, 1.12), 0x241d18, "flat", bevel=0)
+    m.box((0, 1.12, 0), (1.12, 0.87, 1.12), 0x241d18, "flat", bevel=0)
     for sx in (-1, 1):
         for sz in (-1, 1):
             m.box((sx * 0.6, 1.12, sz * 0.6), (0.17, 0.84, 0.17), PAINT, "planks", bevel=0.015)
@@ -62,7 +62,7 @@ def chimney_pots():
     return m
 
 
-models = [cupola(), hoist(), chimney_pots()]
+models = [m.drop_hidden() for m in (cupola(), hoist(), chimney_pots())]
 bundle("environment/buildings", models)
 if "--" in sys.argv:
     preview(models, sys.argv[sys.argv.index("--") + 1])

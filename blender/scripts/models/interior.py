@@ -4,11 +4,10 @@ Each model fills the kit of the same name in shared/src/map/furniture.ts. Run:
 
     blender -b --factory-startup -P blender/scripts/models/interior.py [-- preview.png]
 """
-import math, os, random, sys
+import math, os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import bmesh
 from mathutils import Vector
-from mathutils.bvhtree import BVHTree
 import niddy
 from niddy import bundle, preview
 
@@ -35,32 +34,6 @@ def mix(a, b, t):
 def cull(m, *tests):
     """Drops faces nobody can see: each test gets (centre, normal)."""
     m.faces = [f for f in m.faces if not any(t(sum(f[0], Vector()) / len(f[0]), f[5]) for t in tests)]
-    return m
-
-
-def drop_hidden(m, ground=True, rays=36):
-    """Drops faces buried in other parts: from points spread over each, no ray gets out."""
-    rng = random.Random(3)
-    dirs = [Vector([rng.gauss(0, 1) for _ in range(3)]).normalized() for _ in range(rays)]
-    verts, polys = [], []
-    for f in m.faces:
-        polys.append(tuple(range(len(verts), len(verts) + len(f[0]))))
-        verts += f[0]
-    if ground:
-        polys.append(tuple(range(len(verts), len(verts) + 4)))
-        verts += [Vector((x, -0.002, z)) for x, z in ((-50, -50), (-50, 50), (50, 50), (50, -50))]
-    tree = BVHTree.FromPolygons(verts, polys)
-
-    def seen(f):
-        mid = sum(f[0], Vector()) / len(f[0])
-        for v in [mid] + [v.lerp(mid, t) for t in (0.08, 0.4, 0.7) for v in f[0]]:
-            for d in dirs:
-                d = d if d.dot(f[5]) > 0 else -d
-                if tree.ray_cast(v + f[5] * 0.0005, d, 20)[0] is None:
-                    return True
-        return False
-
-    m.faces = [f for f in m.faces if seen(f)]
     return m
 
 
@@ -264,7 +237,7 @@ def bookshelf():
     m.box((0, 0.05, 0.01), (1.1, 0.1, 0.36), PLANK_DARK, "flat", bevel=0.006)
     m.box((0, 1.965, -0.01), (1.27, 0.06, 0.44), w, "flat", bevel=0.014)
     m.box((0, 1.91, -0.01), (1.22, 0.06, 0.41), PLANK_DARK, "flat", bevel=0.012)
-    m.box((0, 1.0, 0.18), (1.1, 1.9, 0.03), 0x3c2a1c, "flat", bevel=0)
+    m.box((0, 1.0, 0.18), (1.094, 1.9, 0.024), 0x3c2a1c, "flat", bevel=0)
     ys = [0.11, 0.5, 0.87, 1.22, 1.56]
     tones = [BRICK, PLUM, GREEN, BLUE, 0x8f7f5c, 0x6b3f2c, 0x9a8a6c, 0x4a4238]
     for k, y in enumerate(ys):
@@ -566,7 +539,7 @@ def dresser():
     # Linen runner.
     m.box((0, 0.902, 0), (0.5, 0.006, 0.526), LINEN, "fabric", bevel=0)
     for side in (-1, 1):
-        m.extrude([(-0.25, 0), (0.25, 0), (0.25, -0.05), (0.125, -0.09), (0, -0.05), (-0.125, -0.09), (-0.25, -0.05)], 0.008, LINEN, "fabric", pos=(0, 0.905, side * 0.265))
+        m.extrude([(-0.25, 0), (0.25, 0), (0.25, -0.05), (0.125, -0.09), (0, -0.05), (-0.125, -0.09), (-0.25, -0.05)], 0.008, LINEN, "fabric", pos=(0, 0.9035, side * 0.265))
     return cull(m, on_floor)
 
 
@@ -686,7 +659,7 @@ def pallet_flat():
         m.box((-0.6 + w * (i + 0.5), 0.145, r.uniform(-0.008, 0.008)), (w - 0.022, 0.03, 0.99), mix(OAK, PLANK_DARK, r.uniform(0.1, 0.6)), "bark", bevel=0.005, jitter=0.1, rot=(0, r.uniform(-0.01, 0.01), 0))
     for z in (-0.44, 0, 0.44):
         m.box((0, 0.075, z), (1.2, 0.11, 0.1), PLANK_DARK, "flat", bevel=0)
-        m.box((0, 0.01, z), (1.2, 0.02, 0.12), PLANK, "flat", bevel=0)
+        m.box((0, 0.013, z), (1.196, 0.026, 0.12), PLANK, "flat", bevel=0)
     return cull(m, on_floor)
 
 
@@ -868,7 +841,7 @@ MODELS = [bed(), sofa(), armchair(), fireplace(), fridge(), stove(), counter(), 
           door_house(), door_barn(), device_bell(), device_crate(), milking_stool(), milking_bucket()]
 
 for model in MODELS:
-    drop_hidden(model, ground=not model.name.startswith(("door", "device")))
+    model.drop_hidden(ground=not model.name.startswith(("door", "device")))
 bundle("environment/interior", MODELS)
 
 if "--" in sys.argv:

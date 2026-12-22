@@ -1,5 +1,7 @@
 import * as THREE from "three";
 import type { DeviceDef, NetDevice } from "@niddynight/shared";
+import { modelGeometry } from "../assets/modelLibrary.js";
+import { applyDetail } from "../render/detailTextures.js";
 
 /** What a device does on the client when it goes off (sounds and puffs come from Effects). */
 export interface DeviceHooks {
@@ -46,8 +48,11 @@ export class DeviceView {
 
   constructor(private readonly defs: readonly DeviceDef[]) {
     this.seen = defs.map(() => 0);
-    const bellGeo = new THREE.CylinderGeometry(0.09, 0.26, 0.36, 10).translate(0, -0.24, 0);
-    const bellMat = new THREE.MeshLambertMaterial({ color: 0x5a4424, flatShading: true });
+    const farm = new THREE.MeshLambertMaterial({ vertexColors: true });
+    applyDetail(farm);
+    const bell = modelGeometry("device_bell"), crate = modelGeometry("device_crate"); // CRATE metres wide
+    const bellGeo = bell ?? new THREE.CylinderGeometry(0.09, 0.26, 0.36, 10).translate(0, -0.24, 0);
+    const bellMat = bell ? farm : new THREE.MeshLambertMaterial({ color: 0x5a4424, flatShading: true });
     let stacks = 0;
     defs.forEach((d, i) => {
       if (d.kind === "bell") {
@@ -69,7 +74,11 @@ export class DeviceView {
         this.water.set(i, w);
       }
     });
-    this.crates = new THREE.InstancedMesh(new THREE.BoxGeometry(CRATE, CRATE, CRATE).translate(0, CRATE / 2, 0), new THREE.MeshLambertMaterial({ color: 0x8b6a45, flatShading: true }), Math.max(1, stacks * STACK.length));
+    this.crates = new THREE.InstancedMesh(
+      crate ?? new THREE.BoxGeometry(CRATE, CRATE, CRATE).translate(0, CRATE / 2, 0),
+      crate ? farm : new THREE.MeshLambertMaterial({ color: 0x8b6a45, flatShading: true }),
+      Math.max(1, stacks * STACK.length),
+    );
     this.crates.name = "crate-stack";
     this.crates.frustumCulled = false;
     this.crates.count = stacks * STACK.length;

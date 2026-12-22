@@ -444,7 +444,7 @@ def log_stump():
     for a, y, s in ((-1.95, .33, .062), (-1.62, .25, .078), (-1.98, .19, .05)):
         c = Vector((math.cos(a) * .285, y, math.sin(a) * .285))
         out, sd = Vector((math.cos(a), 0, math.sin(a))), Vector((-math.sin(a), 0, math.cos(a)))
-        k = .042 / .078
+        k = .031 / .078
         rim = [c + sd * (math.cos(t) * s) + out * (math.sin(t) * s * k * 1.0) for t in (0, .8, 1.57, 2.34, 3.14)]
         up = Vector((0, .022, 0))
         loft(m, [[c - up * 1.0], rim, [p + up * .5 for p in rim], [c + up * 1.3]], [(0x8a6a48, "flat"), (0xc4ad86, "flat"), (0xa8814f, "flat")], around=False, smooth=False, out=c - out * .02)

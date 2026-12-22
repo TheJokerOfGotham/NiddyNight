@@ -283,6 +283,10 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
       p.lineup = raw;
       if (raw) p.ready = false; // back to choosing: not ready (a running countdown stops)
     });
+    this.onMessage(ClientMessage.Rename, (client: Client, raw: unknown) => {
+      const p = this.players.get(client.sessionId);
+      if (p && (this.match.phase === "lobby" || this.match.phase === "countdown")) p.name = sanitizePlayerName(raw, p.name);
+    });
     this.onMessage(ClientMessage.PickRole, (client: Client, raw: unknown) => {
       if (!isRolePick(raw)) return;
       const r = this.match.pickRole(this.playerMap() as unknown as Map<string, MatchPlayer>, client.sessionId, raw);

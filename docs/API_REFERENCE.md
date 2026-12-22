@@ -21,6 +21,7 @@ There are no accounts or authentication. Knowing the code is what grants entry.
 | `ready` | boolean | lobby, countdown | needs a role pick |
 | `pick_role` | `"survivor"` \| `"hunter"` | lobby rules in `MatchSystem.pickRole` | `isRolePick`; hunter slot is exclusive |
 | `lineup` | boolean | lobby, countdown | leaving the lineup needs a role pick |
+| `rename` | string (your new name) | lobby, countdown; ignored otherwise | `sanitizePlayerName`; an empty name changes nothing |
 | `voice_mic` | `MicState` | always | `isMicState` |
 | `voice_signal` | `VoiceSignalOut` | only between peers allowed right now | `parseVoiceSignal`; sender id stamped by the server |
 | `voice_mode` | boolean (Global Voice) | cooldown per player | boolean check |

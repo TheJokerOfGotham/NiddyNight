@@ -5,27 +5,27 @@ import { el } from "./dom.js";
 import type { MenuNav } from "./MenuNav.js";
 
 /**
- * A yes / no question over everything (e.g. "Leave the room?"). The safe
+ * A yes / no question over everything (e.g. "Leave this room?"). The safe
  * answer is highlighted first, and B / Esc / a click outside pick it, so a
  * stray press never does the destructive thing.
  */
 export class Confirm {
   private readonly root = el("confirm");
   private readonly title = el("confirm-title");
-  private readonly text = el("confirm-text");
   private readonly ok = el<HTMLButtonElement>("confirm-ok");
   private readonly cancel = el<HTMLButtonElement>("confirm-cancel");
   private onOk: (() => void) | null = null;
 
   constructor(private readonly nav: MenuNav) {
     this.ok.addEventListener("click", () => this.close(true));
-    this.cancel.addEventListener("click", () => this.close(false));
+    for (const b of [this.cancel, el("confirm-back")]) b.addEventListener("click", () => this.close(false));
     this.root.addEventListener("click", (e) => { if (e.target === this.root) this.close(false); });
     nav.register({
       id: "confirm", root: this.root, z: 50,
       isOpen: () => !this.root.hidden,
       back: () => this.close(false),
       initial: () => this.cancel,
+      enterSelects: () => true,
       wrap: false,
     });
   }
@@ -34,12 +34,10 @@ export class Confirm {
     return !this.root.hidden;
   }
 
-  ask(opts: { title: string; text: string; ok: string; cancel: string; danger?: boolean }, onOk: () => void): void {
+  ask(opts: { title: string; ok: string; cancel: string }, onOk: () => void): void {
     this.title.textContent = opts.title;
-    this.text.textContent = opts.text;
     this.ok.textContent = opts.ok;
     this.cancel.textContent = opts.cancel;
-    this.ok.classList.toggle("danger", opts.danger !== false);
     this.onOk = onOk;
     this.root.hidden = false;
     if (document.pointerLockElement) document.exitPointerLock();
@@ -101,12 +99,6 @@ export class OnScreenKeyboard {
         if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && /[\w .-]/.test(e.key)) { this.type(e.key); return true; }
         return false;
       },
-      prompts: () => [
-        { pad: PAD_BUTTON.A, key: "Enter", label: "Type" },
-        { pad: PAD_BUTTON.X, key: "Backspace", label: "Delete" },
-        ...(this.mode === "name" ? [{ pad: PAD_BUTTON.Y, key: null, label: "Space" }] : []),
-        { pad: PAD_BUTTON.Start, key: "Esc", label: "Done" },
-      ],
     });
   }
 

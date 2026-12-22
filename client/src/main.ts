@@ -14,14 +14,15 @@ import { readAudioPrefs, writeAudioPrefs } from "./fx/Effects.js";
 import { inputDevice } from "./input/device.js";
 import { GamepadInput } from "./player/GamepadInput.js";
 import { Confirm, OnScreenKeyboard } from "./ui/Dialogs.js";
-import { initFullscreenButtons } from "./ui/fullscreen.js";
+import { initFullscreen } from "./ui/fullscreen.js";
+import { syncHints } from "./ui/hints.js";
 import { MenuNav } from "./ui/MenuNav.js";
 import { SettingsView } from "./ui/SettingsView.js";
 import { applyUiPrefs } from "./ui/uiSettings.js";
 
 /**
  * App shell: lobby <-> game session state machine and the render loop.
- * The 3D scene renders behind the lobby too (slow orbiting camera).
+ * The 3D scene renders behind the lobby too (the farmhouse at night).
  */
 async function main(): Promise<void> {
   applyUiPrefs(); // interface size, skill-check size, reduced motion
@@ -54,8 +55,12 @@ async function main(): Promise<void> {
     hud.setVolumeUI(a.master, a.muted, a.ambient, a.effects);
   };
   const hud = new Hud({
-    onResume: () => session?.requestLock(),
+    onResume: () => session?.resume(),
     onLeave: () => void net.leave(),
+    onRename: (name) => {
+      lobby.setName(name);
+      net.send(ClientMessage.Rename, name);
+    },
     onVolume: (v) => (session ? session.setVolume(v) : void writeAudioPrefs({ master: v })),
     onMute: () => {
       if (session) { session.toggleMute(); return; }
@@ -71,20 +76,12 @@ async function main(): Promise<void> {
 
   // One controller and one menu navigator for the whole page (title screen and rooms).
   const pad = new GamepadInput();
-  const nav = new MenuNav(el("nav-prompts"));
+  const nav = new MenuNav();
   const confirm = new Confirm(nav);
   const osk = new OnScreenKeyboard(nav);
   const settings = new SettingsView(pad, nav);
-  hud.attachNav(nav, confirm);
-  initFullscreenButtons();
-
-  // How to Play: optional, from the title screen, the lobby panel and the pause menu.
-  // In a room it opens on your role (or lobby pick); the game keeps running underneath.
-  const tutorial = new Tutorial();
-  tutorial.deviceOf = () => inputDevice.current;
-  nav.blocked = () => !el("tutorial").hidden; // How to Play has its own keys
-  el("htp-title").addEventListener("click", () => tutorial.open());
-  for (const id of ["htp-lobby", "htp-pause", "htp-lineup"]) el(id).addEventListener("click", () => tutorial.open(session?.tutorialRole ?? null));
+  hud.attachNav(nav, confirm, new Tutorial(nav, () => inputDevice.current), osk);
+  initFullscreen();
 
   const enterRoom = (room: GameRoom) => {
     session?.dispose();
@@ -302,7 +299,7 @@ async function main(): Promise<void> {
     // The controller: read once per frame, for menus everywhere and for play.
     pad.poll(dt);
     inputDevice.updatePad(pad.connected, pad.lastUsed, pad.id);
-    if (!session && pad.connected) nav.handlePad(pad); // title screen, its Settings, How to Play
+    if (!session && pad.connected) nav.handlePad(pad); // title screen, its Settings, How to play
     if (session) {
       session.frame(now, dt);
     } else if (freeCam) {
@@ -310,12 +307,15 @@ async function main(): Promise<void> {
       renderer.camera.rotation.order = "YXZ";
       renderer.camera.rotation.set(freeCam.pitch, freeCam.yaw, 0);
     } else {
-      // Lobby backdrop: slow orbit around the farm.
-      const a = now * 0.00004;
-      renderer.camera.position.set(-6 + Math.sin(a) * 34, 16, -10 + Math.cos(a) * 34);
-      renderer.camera.lookAt(-6, 0, -10);
+      // Title backdrop: the farmhouse porch from low in the yard, lit windows on the right and the
+      // menu's side dark. The camera sways a little; it stands still under reduced motion.
+      const still = document.documentElement.classList.contains("reduce-motion");
+      const sway = still ? 0 : Math.sin(now * 0.00012);
+      renderer.camera.position.set(-6 + sway * 0.7, 0.8, -6 + sway * 0.3);
+      renderer.camera.lookAt(-10, 4.2, 8);
     }
     nav.sync();
+    syncHints();
     settings.update(dt);
     env.update(dt);
     // The lobby backdrop has weather too (no server tick yet: a local clock).

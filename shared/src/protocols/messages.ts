@@ -15,6 +15,8 @@ export const ClientMessage = {
    * clears ready), false = entered the farm warm-up (needs a role pick).
    */
   Lineup: "lineup",
+  /** Lobby / countdown only: payload string (your new name; cleaned like the one you joined with, an empty one changes nothing). */
+  Rename: "rename",
   /** Voice: payload MicState (the player's own microphone, shown to everyone). */
   VoiceMic: "voice_mic",
   /** Voice: payload VoiceSignalOut (WebRTC offer / answer / ICE / bye for one peer; relayed only if allowed). */

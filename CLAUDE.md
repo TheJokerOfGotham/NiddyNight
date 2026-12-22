@@ -37,13 +37,14 @@ Detail and reasons: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#invariants).
 
 ## UI/UX: mandatory
 
-The current UI, "Moonlit lantern", is the permanent visual and implementation standard for this project.
+The current minimal UI (plain words over the scene) is the permanent visual and implementation standard for this project.
 
 **Read [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md) before adding or changing anything a player sees**: menus, HUD, dialogs, hints, settings, styles. It has the tokens, components, layouts, input rules and known exceptions.
 
 ### Principles
 
-- Indigo night glass, one amber accent, Cinzel for titles and Inter for everything else. Blue means Survivor, coral means Hunter.
+- White text, hand-cut titles and menus (Londrina Solid) with plain small text (Barlow Semi Condensed), set from the left edge, straight on the scene: no panels, borders or tabs. One amber accent. Blue means Survivor, coral means Hunter.
+- Say as little as possible: a key and a verb, an icon or a bar, shown only when it applies. No explaining sentences; How to play is the one place that explains, opened from the title screen or the pause menu, never by itself.
 - Every menu works with mouse, keyboard only, and controller only.
 - Key and button hints follow the player's bindings and current input device.
 - UI scales for full screen: size in `rem`.
@@ -52,13 +53,13 @@ The current UI, "Moonlit lantern", is the permanent visual and implementation st
 ### Reuse before creating
 
 1. Look for an existing component, class or `Hud` method that does the job: `client/index.html`, `client/src/ui/`, `client/src/ui/styles.css`.
-2. Use the CSS variables in `:root` for colors, fonts and radii.
+2. Use the CSS variables in `:root` for colors, the font and margins.
 3. Use the existing message surfaces (`flashNotice`, `feed`, `setPrompt`, `Confirm`) instead of new toasts, alerts or native browser dialogs.
 4. Create a new component only when nothing fits, built from the same tokens and patterns.
 
 ### Do not
 
-- Reintroduce any part of the pre-revamp UI.
+- Reintroduce any part of an earlier UI (glass panels, cards, tabs, Cinzel titles, prompt bars, descriptions).
 - Restyle, rearrange or "modernise" existing UI as part of an unrelated task.
 - Add a UI framework, CSS framework, font or icon library without being asked to.
 - Hard-code a rebindable key in text or in an event handler; go through `client/src/input/bindings.ts`.

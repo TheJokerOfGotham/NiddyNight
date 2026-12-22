@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { PLAYER_COLORS, clamp } from "@niddynight/shared";
 import { CharacterRig } from "../player/CharacterRig.js";
 import { el } from "./dom.js";
-import { micBadge } from "./Hud.js";
+import { icon } from "./icons.js";
 
 /** One player as shown in the lineup. */
 export interface LineupRow {
@@ -45,8 +45,8 @@ const BG = 0x070a14;
 
 /**
  * Pre-match character lineup: every player in the room as their full-body
- * character, side by side on a foggy night stage, with name tags (name,
- * connection, role, where they are). Its own small scene and camera, rendered
+ * character, side by side on a foggy night stage to the right of the role list, with
+ * their names above them (a check when ready, a crossed microphone when muted). Its own small scene and camera, rendered
  * instead of the farm while the local player is choosing a role. Reuses the
  * game's CharacterRig (survivor in the player's colour, or the hunter).
  */
@@ -55,7 +55,7 @@ export class LineupView {
   readonly camera = new THREE.PerspectiveCamera(34, 1, 0.1, 90);
   private readonly slots = new Map<string, Slot>();
   private readonly tags = el("ln-tags");
-  private readonly panel = document.querySelector(".ln-panel") as HTMLElement;
+  private readonly panel = document.querySelector(".ln-side") as HTMLElement;
   private readonly blob: THREE.Texture;
   private readonly mist: THREE.Points;
   private readonly flies: THREE.Points;
@@ -248,58 +248,30 @@ export class LineupView {
   }
 
   private updateTag(s: Slot, row: LineupRow): void {
-    const role = row.pick === "hunter" ? "Hunter" : row.pick === "survivor" ? "Survivor" : "Choosing…";
-    // Where they are: nothing while still here in the lineup; on the farm, ready or not; or reconnecting.
-    const where = !row.connected ? "Away" : row.lineup ? "" : row.ready ? "Ready ✓" : "On farm";
-    s.tag.classList.toggle("speaking", row.speaking && row.mic === "live");
-    const key = `${row.name}|${role}|${where}|${row.connected}|${row.id === this.me}|${row.color}|${row.mic}|${row.speaking}`;
+    const key = `${row.name}|${row.pick}|${row.ready}|${row.connected}|${row.mic}`;
     if (key === s.tagKey) return;
     s.tagKey = key;
-    const dot = document.createElement("span");
-    dot.className = `ln-dot ${row.connected ? "on" : "away"}`;
-    dot.title = row.connected ? "Connected" : "Connection lost, reconnecting";
     const name = document.createElement("span");
     name.className = "ln-name";
     name.textContent = row.name; // textContent: untrusted names
-    name.style.color = `#${(PLAYER_COLORS[row.color % PLAYER_COLORS.length] ?? 0xffffff).toString(16).padStart(6, "0")}`;
-    const top = document.createElement("div");
-    top.className = "ln-tag-top";
-    top.append(dot, name, micBadge(row.mic, row.speaking));
-    if (row.id === this.me) {
-      const you = document.createElement("span");
-      you.className = "ln-you";
-      you.textContent = "you";
-      top.append(you);
-    }
-    const chips = document.createElement("div");
-    chips.className = "ln-chips";
-    const r = document.createElement("span");
-    r.className = `ln-role ${row.pick || "none"}`;
-    r.textContent = role;
-    const w = document.createElement("span");
-    w.className = `ln-where${row.ready ? " ready" : ""}${row.connected ? "" : " away"}`;
-    w.textContent = where;
-    chips.append(r);
-    if (where) chips.append(w);
-    s.tag.replaceChildren(top, chips);
+    s.tag.replaceChildren(name);
+    if (row.mic === "muted" || row.mic === "blocked") s.tag.append(icon("muted"));
+    if (row.ready) s.tag.append(icon("check", "ok"));
+    s.tag.classList.toggle("hunter", row.pick === "hunter");
     s.tag.classList.toggle("away", !row.connected);
   }
 
-  /**
-   * Frame everyone between the header and the role panel: feet just above the
-   * panel's top edge (wherever the layout puts it), name tags below the header.
-   */
+  /** Frame everyone in the space right of the role list, feet near the bottom. */
   private fitCamera(n: number): void {
     const w = window.innerWidth, h = window.innerHeight;
     this.camera.aspect = w / h;
-    const panelTop = this.panel.getBoundingClientRect().top;
-    const feetFrac = clamp((panelTop > 0 ? panelTop / h : 0.6) - 0.03, 0.45, 0.8);
-    const topFrac = Math.min(0.14, 70 / h + 0.02);
+    const left = clamp(this.panel.getBoundingClientRect().right / w, 0, 0.5);
+    const feetFrac = 0.86, topFrac = 0.2;
     const tanV = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
-    // Characters + tags (about 2.7 m) fill the band between the header and the panel.
-    const dH = 2.7 / Math.max(0.25, feetFrac - topFrac) / (2 * tanV);
-    const halfW = ((Math.max(n, 1) - 1) * SPACING) / 2 + 1.1;
-    const dW = halfW / (tanV * this.camera.aspect * 0.9);
+    // Characters and their names are about 2.5 m tall.
+    const dH = 2.5 / (feetFrac - topFrac) / (2 * tanV);
+    const halfW = ((Math.max(n, 1) - 1) * SPACING) / 2 + 0.8;
+    const dW = halfW / (tanV * this.camera.aspect * (1 - left));
     const d = Math.max(dH, dW);
     const visibleH = 2 * d * tanV;
     const sway = Math.sin(this.time * 0.13) * 0.4;
@@ -307,7 +279,8 @@ export class LineupView {
     const aimY = (feetFrac - 0.5) * visibleH + 0.1;
     this.camera.position.set(sway, aimY + 1.2 + Math.sin(this.time * 0.21) * 0.05, d);
     this.camera.lookAt(sway * 0.3, aimY, 0);
-    this.camera.updateProjectionMatrix();
+    // The middle of the group sits in the middle of that space, not of the screen.
+    this.camera.setViewOffset(w, h, (-left * w) / 2, 0, w, h);
   }
 
   render(r: THREE.WebGLRenderer): void {

@@ -92,6 +92,7 @@ await hunter.page.click("#create-btn");
 await hunter.page.waitForSelector("#hud:not([hidden])");
 const code = (await hunter.page.textContent("#room-code"))!.trim();
 const surv = await openPlayer(browser, "Survivor");
+await surv.page.click("#join-open");
 await surv.page.fill("#code-input", code);
 await surv.page.click("#join-btn");
 await surv.page.waitForSelector("#hud:not([hidden])");
@@ -114,10 +115,12 @@ check("six players: the round is live (2 browsers + 4 bots)", live);
 // Bots out of the way of the camera until they're needed.
 const parked: Vec3[] = [[-30, 0, -40], [-26, 0, -42], [36, 0, -30], [34, 0, 16]];
 await Promise.all(bots.map((b, i) => botTo(b, parked[i]!)));
-const ab = await text(hunter.page, "#abilities");
-check("hunter HUD: Q Scan and F Slam slots, both ready", /Scan/.test(ab) && /Slam/.test(ab) && (await hunter.page.locator("#ab1.ready").count()) === 1, ab.replace(/\s+/g, " "));
-const sab = await text(surv.page, "#abilities");
-check("survivor HUD: Q Decoy and F Burst slots, waiting for a disguise", /Decoy ×2/.test(sab) && /Burst/.test(sab) && /disguise first/.test(sab), sab.replace(/\s+/g, " "));
+/** The ability slots on screen: id, key, count, ready or not. */
+const slots = (p: Page) => p.evaluate(() => Array.from(document.querySelectorAll<HTMLElement>("#abilities:not([hidden]) .ab")).map((e) => `${e.dataset.ability}:${e.querySelector(".ab-key")!.textContent}${e.querySelector(".ab-n")?.textContent ?? ""}:${e.classList.contains("ready") ? "ready" : "wait"}`).join(" "));
+const ab = await slots(hunter.page);
+check("hunter HUD: Q Scan and F Slam slots, both ready", ab === "scan:Q:ready slam:F:ready", ab);
+const sab = await slots(surv.page);
+check("survivor HUD: no slots until there is a disguise to use them with", sab === "", sab);
 
 // ---------------- disguise, decoy (Q), burst (F)
 const drum = FARM_MAP.props.find((p) => p.type === "drum" && p.pos[0] === -6.5)!;
@@ -139,7 +142,7 @@ check("Q drops a decoy: the survivor's screen draws it as a copy of the drum", d
 check("the hunter, across the farm and out of sight, is sent neither drum", farAway === 0);
 const decoyId = Object.keys(sDecoy.entities)[0]!;
 const dpos = sDecoy.entities[decoyId];
-check("survivor HUD: one decoy left", /Decoy ×1/.test(await text(surv.page, "#abilities")));
+check("survivor HUD: one decoy left", /decoy:Q1:/.test(await slots(surv.page)));
 // Hunter's view: the decoy and the disguised survivor side by side.
 await teleport(hunter.page, -2.5, 0, -1.2);
 await sleep(900);
@@ -161,7 +164,7 @@ await sleep(350);
 await surv.page.keyboard.up("KeyW");
 await sleep(300);
 const x1 = await snap(surv.page);
-check("F bursts the disguised survivor forward (dust puff), then the slot cools down", x1.local.x - x0.x > 1.6 && x1.skill.cd > 0 && /s$/m.test(await text(surv.page, "#ab2 .ab-cd")), `${(x1.local.x - x0.x).toFixed(2)} m`);
+check("F bursts the disguised survivor forward (dust puff), then the slot cools down", x1.local.x - x0.x > 1.6 && x1.skill.cd > 0 && /burst:F:wait/.test(await slots(surv.page)), `${(x1.local.x - x0.x).toFixed(2)} m`);
 await surv.page.screenshot({ path: `${OUT}/02-survivor-burst.png` });
 
 // ---------------- hunter: scan (Q) and slam (F)
@@ -176,9 +179,9 @@ const radar = await waitFor(async () => !(await hunter.page.isHidden("#scan")), 
 const scanText = await text(hunter.page, "#scan-text");
 await sleep(150);
 await hunter.page.screenshot({ path: `${OUT}/03-hunter-scan-radar.png` });
-check("Q: the hunter's radar shows how many disguised survivors are near, and roughly where (not who)", radar && /1 disguised nearby/.test(scanText) && (await hunter.page.locator("#scan .q.lit").count()) >= 1, scanText);
+check("Q: the hunter's radar shows how many disguised survivors are near, and roughly where (not who)", radar && /^1 hiding$/.test(scanText) && (await hunter.page.locator("#scan .q.lit").count()) >= 1, scanText);
 const pulseSeen = await waitFor(async () => (await snap(surv.page)).fx.scan, 1500);
-check("the survivor sees the pulse and is warned they were picked up", pulseSeen && /picked you up/.test(await text(surv.page, "#feed")));
+check("the survivor sees the pulse and is warned they were picked up", pulseSeen && /scan found you/.test(await text(surv.page, "#feed")));
 await surv.page.screenshot({ path: `${OUT}/04-survivor-sees-scan-pulse.png` });
 await sleep((AB.scan.resultSeconds + 0.3) * 1000);
 check("the radar disappears after a few seconds (no lasting marker)", await hunter.page.isHidden("#scan"));
@@ -192,7 +195,7 @@ await sleep(150);
 await hunter.page.screenshot({ path: `${OUT}/06-hunter-slam-impact.png` });
 check("F: everyone sees the slam's danger ring during the wind-up", ring);
 check("animation: the survivor's screen plays the hunter's scan and slam animations", scanAnim && (await slamAnim));
-check("the shockwave hits the survivor in range (a little damage, knocked back)", hurt && /90 \/ 100/.test(await text(surv.page, "#health-text")));
+check("the shockwave hits the survivor in range (a little damage, knocked back)", hurt && (await surv.page.getAttribute("#health", "aria-valuenow")) === "90");
 
 // ---------------- doors
 const fi = ix.doors.findIndex((d) => d.id === "house_front");
@@ -205,7 +208,7 @@ await surv.page.keyboard.press("KeyE");
 const closed = await waitFor(async () => (await snap(hunter.page)).doors[fi].open === false && (await snap(surv.page)).doors[fi].openness === 0, 2500);
 await sleep(200);
 await surv.page.screenshot({ path: `${OUT}/07-front-door-closed.png` });
-check("E at a door: the prompt says what it does; the leaf swings shut on both screens", /Close the front door/.test(prompt) && closed, prompt);
+check("E at a door: the prompt is its key and a verb; the leaf swings shut on both screens", /^E\s*Close$/.test(prompt) && closed, prompt);
 await sleep(600);
 await surv.page.keyboard.press("KeyE");
 check("E again opens it", await waitFor(async () => (await snap(hunter.page)).doors[fi].openness === 1, 2500));
@@ -286,7 +289,7 @@ await sleep(600);
 await lookAt(surv.page, { x: held.site.lock.stand[0], y: 1.2, z: held.site.lock.stand[2] });
 await sleep(4000);
 await hunter.page.screenshot({ path: `${OUT}/11-hunter-waiting-at-prison.png` });
-const alert = await text(surv.page, "#alert");
+const alert = `${await text(surv.page, "#notice")} ${await text(surv.page, "#feed")}`.trim();
 await surv.page.screenshot({ path: `${OUT}/12-survivor-at-prison.png` });
 const campUi = await hunter.page.evaluate(() => !!document.getElementById("camp"));
 check("no anti-camping: no meter for the hunter waiting at a prison, no alert for survivors", !campUi && !/guard/i.test(alert), alert || "no alert");
@@ -301,7 +304,7 @@ await surv.page.evaluate(() => {
 });
 await surv.page.screenshot({ path: `${OUT}/13-pause-menu-audio.png` });
 await surv.page.evaluate(() => { document.getElementById("pause")!.hidden = true; });
-await surv.page.keyboard.press("KeyM");
+await surv.page.keyboard.press("KeyN");
 const vol = (await snap(surv.page)).volume;
 const stored = await surv.page.evaluate(() => { try { return JSON.parse(localStorage.getItem("niddynight.audio") ?? "null"); } catch { return null; } });
 check("audio: master, ambience and effects volumes and mute apply and are stored", Math.abs(vol.volume - 0.35) < 1e-6 && Math.abs(vol.ambient - 0.6) < 1e-6 && Math.abs(vol.effects - 0.8) < 1e-6 && vol.muted && stored?.master === 0.35 && stored?.ambient === 0.6 && stored?.effects === 0.8 && stored?.muted === true, JSON.stringify(stored));

@@ -4,7 +4,7 @@ import { buildBarn } from "./barn.js";
 import { buildCornfield } from "./cornfield.js";
 import { buildFarmhouse } from "./farmhouse.js";
 import { COWS } from "../../cows.js";
-import { BARN, BOUNDS, CELLAR, CELLAR_SHAFTS, CORNFIELD, DAIRY, HOUSE, MACHINE_SHED, NORTH_CORN, ORCHARD, PASTURE, SILO_AREA, SPAWN_CENTER, STABLE } from "./layout.js";
+import { BARN, BOUNDS, CELLAR, CELLAR_SHAFTS, CELLAR_SPACES, CORNFIELD, DAIRY, HOUSE, MACHINE_SHED, NORTH_CORN, ORCHARD, PASTURE, SILO_AREA, SPAWN_CENTER, STABLE } from "./layout.js";
 import { PICKERS_HUT, PRESS_SHED, buildOrchard } from "./orchard.js";
 import { COOP, buildPasture } from "./pasture.js";
 import { buildDairy } from "./dairy.js";
@@ -186,6 +186,7 @@ function buildFarmMap(): MapDefinition {
       { name: "Root cellar", rect: rect(CELLAR.room1.minX, CELLAR.shaftC.maxX, CELLAR.shaftB.minZ, CELLAR.shaftC.maxZ) },
       { name: "Yard", rect: rect(-7, 5, -15, 13) },
     ],
+    underground: { floorY: CELLAR.floorY, spaces: CELLAR_SPACES, stairs: CELLAR_SHAFTS },
     killY: -12,
     propSlots: FARM_PROP_SLOTS,
     placementKeepOut: PLACEMENT_KEEP_OUT,

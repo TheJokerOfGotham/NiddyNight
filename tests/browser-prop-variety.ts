@@ -64,6 +64,7 @@ async function openPlayer(name: string): Promise<Player> {
 }
 async function enter(p: Player, code?: string): Promise<void> {
   if (code) {
+    await p.page.click("#join-open");
     await p.page.fill("#code-input", code);
     await p.page.click("#join-btn");
   } else await p.page.click("#create-btn");

@@ -3,7 +3,7 @@ import { inputDevice } from "../input/device.js";
 
 /**
  * Input glyphs: hint text carries small tokens for keys and buttons, drawn as
- * keycaps, controller buttons or a mouse. Tokens: ⟦k:E⟧ (a key, by its label),
+ * solid keys, controller buttons or a mouse with its left button filled. Tokens: ⟦k:E⟧ (a key, by its label),
  * ⟦p:2⟧ (a standard pad button index, named for the player's controller when
  * drawn) and ⟦m:Left click⟧ (the mouse). Text around tokens is always set as
  * text (never markup), so names from the network stay inert.
@@ -33,35 +33,22 @@ function padLabel(button: number, style: PadStyle): string {
   return button >= PAD_BUTTON.Up && button <= PAD_BUTTON.Right ? `D-pad ${n}` : n;
 }
 
+const MOUSE = '<svg viewBox="0 0 22 30" aria-hidden="true"><rect x="1.5" y="1.5" width="19" height="27" rx="9.5" fill="rgba(11,13,20,.45)" stroke="#f3f4f7" stroke-width="2"/><path d="M10 2.5C5.5 2.8 2.6 6 2.6 11v2H10z" fill="#f3f4f7"/></svg>';
+
 /** One glyph element. */
 export function glyph(kind: "k" | "p" | "m", value: string, style: PadStyle = inputDevice.padStyle): HTMLElement {
   const g = document.createElement("span");
-  if (kind === "k") {
-    g.className = `glyph key${value.length > 2 ? " wide" : ""}`;
-    g.textContent = value;
-    return g;
-  }
   if (kind === "m") {
     g.className = "glyph mouse";
+    g.setAttribute("role", "img");
     g.setAttribute("aria-label", value);
-    const icon = document.createElement("span");
-    icon.className = "mouse-icon";
-    icon.setAttribute("aria-hidden", "true");
-    const label = document.createElement("span");
-    label.className = "mouse-label";
-    label.textContent = value;
-    g.append(icon, label);
+    g.innerHTML = MOUSE; // fixed markup
     return g;
   }
   const b = Number(value);
-  const name = padName(b, style);
-  if (b <= PAD_BUTTON.Y) g.className = `glyph pad face ${style} f${b}`;
-  else if (b === PAD_BUTTON.LB || b === PAD_BUTTON.RB) g.className = "glyph pad bumper";
-  else if (b === PAD_BUTTON.LT || b === PAD_BUTTON.RT) g.className = "glyph pad trigger";
-  else if (b >= PAD_BUTTON.Up && b <= PAD_BUTTON.Right) g.className = `glyph pad dpad d${b - PAD_BUTTON.Up}`;
-  else g.className = "glyph pad menu";
-  g.textContent = b >= PAD_BUTTON.Up && b <= PAD_BUTTON.Right ? `D-pad ${name}` : name;
-  if (b >= PAD_BUTTON.Up && b <= PAD_BUTTON.Right) g.setAttribute("aria-label", `D-pad ${name}`);
+  g.textContent = kind === "k" ? value : padName(b, style);
+  g.className = `glyph${g.textContent.length > 1 ? " wide" : ""}${kind === "p" && b <= PAD_BUTTON.Y ? " face" : ""}`;
+  if (kind === "p" && b >= PAD_BUTTON.Up && b <= PAD_BUTTON.Right) g.setAttribute("aria-label", padLabel(b, style));
   return g;
 }
 
@@ -76,9 +63,4 @@ export function renderRich(el: HTMLElement, text: string): void {
   }
   if (last < text.length) parts.push(document.createTextNode(text.slice(last)));
   el.replaceChildren(...parts);
-}
-
-/** Tokens in an HTML string (built only from fixed strings and escaped names) replaced by glyph markup (outerHTML escapes the label). */
-export function richHtml(html: string): string {
-  return html.replace(TOKEN, (_m, kind: "k" | "p" | "m", v: string) => glyph(kind, v).outerHTML);
 }

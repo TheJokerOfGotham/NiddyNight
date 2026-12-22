@@ -132,6 +132,7 @@ const results = await Promise.all(propBots.map(async (b, i) => { await b.walk([[
 console.log(`\nIn a room with 5 players transformed into props (${results.filter((r) => r.ok).length}/5 transformed), all moving:`);
 await page2.goto(`${CLIENT_URL}/?debug=1&lineup=skip${QUALITY}`);
 await page2.fill("#name-input", "Perf");
+await page2.click("#join-open");
 await page2.fill("#code-input", host.roomId);
 await page2.click("#join-btn");
 await page2.waitForSelector("#hud:not([hidden])");

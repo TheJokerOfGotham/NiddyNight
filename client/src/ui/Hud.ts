@@ -1,29 +1,22 @@
-import { MAX_PLAYERS, PLAYER_COLORS, type NetRoomState } from "@niddynight/shared";
-import { PAD_BUTTON, bindings } from "../input/bindings.js";
+import { MAX_PLAYERS } from "@niddynight/shared";
 import { inputDevice } from "../input/device.js";
-import type { Confirm } from "./Dialogs.js";
+import type { Confirm, OnScreenKeyboard } from "./Dialogs.js";
 import { el } from "./dom.js";
 import { HitHealth } from "./HitHealth.js";
-import { actionTok, keyTok, padTok, renderRich, richHtml } from "./glyphs.js";
+import { actionTok, renderRich } from "./glyphs.js";
+import { hintKey } from "./hints.js";
+import { icon } from "./icons.js";
 import type { MenuNav } from "./MenuNav.js";
+import type { Tutorial } from "./Tutorial.js";
 
-/** One row of the in-room lobby roster. */
+/** One player before the round. */
 export interface LobbyRow {
   id: string;
   name: string;
-  color: number;
   ready: boolean;
-  hunts: number;
   connected: boolean;
   /** "" (not picked), "survivor" or "hunter". */
   pick: string;
-  /** "off" / "live" / "muted" / "blocked". */
-  mic: string;
-  speaking: boolean;
-  /** We silenced this player locally. */
-  mutedByMe: boolean;
-  /** Still in the character lineup (not on the farm yet). */
-  lineup: boolean;
 }
 
 export interface LobbyPanel {
@@ -31,42 +24,63 @@ export interface LobbyPanel {
   me: string;
   players: LobbyRow[];
   countdown: number | null;
-  minPlayers: number;
-  /** Why the match isn't starting yet (or that it is), and whether that's good news. */
+  /** What still stops the match from starting, when the ready marks don't show it ("" if nothing). */
   status: string;
-  statusOk: boolean;
-  /** The local player is in the character lineup: the farm's lobby panel is hidden. */
+  /** The local player is in the character lineup: the farm's part is hidden. */
   inLineup: boolean;
-  /** Testing branch: the room switches' state, one line. */
-  switches: string;
 }
 
-export interface VoiceHud {
-  mode: "lobby" | "team" | "global";
-  global: boolean;
+/** One line of the menu's player list. */
+export interface PlayerRow {
+  id: string;
+  name: string;
+  hunter: boolean;
+  connected: boolean;
+  /** "off" / "live" / "muted" / "blocked". */
   mic: string;
-  peers: Array<{ id: string; name: string; mic: string; speaking: boolean; connected: boolean; mutedByMe: boolean }>;
+  speaking: boolean;
+  /** We silenced this player locally. */
+  mutedByMe: boolean;
 }
 
-/** Machines repaired / needed and the gates' state, for the objective pips next to the timer. */
+/** Your own microphone: heard by your team, by everyone, or by nobody (null: no voice chat). */
+export type MicState = "live" | "global" | "muted" | null;
+
+/** A key at the bottom right: what it does as an icon, and how far its cooldown is (0..1; null: ready). */
+export interface AbilitySlot {
+  id: string;
+  icon: string;
+  key: string;
+  label: string;
+  cooldown: number | null;
+  /** How many are left (undefined: not counted). */
+  left?: number;
+}
+
+/** A place to go, on screen (CSS pixels). */
+export interface GuideMark {
+  x: number;
+  y: number;
+  distance: number;
+  label: string;
+}
+
+/** Machines repaired / needed, for the bars under the clock. */
 export interface ObjectivePips {
   done: number;
   required: number;
 }
 
-const MIC_TEXT: Record<string, string> = { live: "MIC", muted: "MUTED", blocked: "NO MIC", off: "—" };
-const MIC_TITLE: Record<string, string> = { live: "Microphone on", muted: "Microphone muted", blocked: "No microphone (permission refused or no device)", off: "Voice chat not running" };
-const TABS = ["controls", "pad", "audio", "graphics", "interface"] as const;
+const MIC_LABEL = { live: "Microphone on", global: "Everyone hears you", muted: "Microphone muted" };
+const MIC_ICON = { live: "mic", global: "global", muted: "muted" };
+/** A ping worth mentioning (ms). */
+const BAD_PING = 250;
 
-/** A mic badge for a player (textContent only: never markup from the network). */
-export function micBadge(mic: string, speaking: boolean): HTMLSpanElement {
-  const m = document.createElement("span");
-  const state = MIC_TEXT[mic] ? mic : "off";
-  m.className = `mic ${state}${speaking && state === "live" ? " speaking" : ""}`;
-  m.textContent = MIC_TEXT[state]!;
-  m.title = MIC_TITLE[state]!;
-  return m;
-}
+/** The menu's lists, and where Back leads. */
+const PARENT: Record<string, string> = {
+  room: "pause", settings: "pause", controls: "settings", keyboard: "controls", mouse: "controls", pad: "controls",
+  audio: "settings", credits: "audio", graphics: "settings", interface: "settings",
+};
 
 /** none = white dot, target = amber ring (can transform), occupied = slashed red ring (another player is that prop). */
 export type CrosshairState = "none" | "target" | "occupied";
@@ -74,6 +88,8 @@ export type CrosshairState = "none" | "target" | "occupied";
 export interface HudHandlers {
   onResume(): void;
   onLeave(): void;
+  /** A new name typed in the lineup. */
+  onRename(name: string): void;
   onVolume?(v: number): void;
   onMute?(): void;
   onQuality?(level: "low" | "medium" | "high"): void;
@@ -83,9 +99,11 @@ export interface HudHandlers {
 }
 
 /**
- * In-game overlays: room info, player list, the menu (pause and settings),
- * banners, the HUD, results, debug stats. Text from the network is always
- * set as text; hint strings may carry key / button glyph tokens (glyphs.ts).
+ * In-game overlays: the HUD, the menu (pause and settings), the lineup's
+ * controls, results, debug stats. The HUD says things with a mark, a bar or one
+ * word, never a sentence. Text from the network is always set as text; hint
+ * strings may carry key / button glyph tokens (glyphs.ts). Setters called every
+ * frame touch the DOM only when something shown changes.
  */
 export class Hud {
   /** Hunter: health bars over the survivors they just hit. */
@@ -94,179 +112,149 @@ export class Hud {
   private readonly pause = el("pause");
   private readonly banner = el("banner");
   private readonly roomCode = el("room-code");
-  private readonly playerCount = el("player-count");
-  private readonly playerList = el("player-list");
-  private readonly ping = el("ping");
   private readonly debugOverlay = el("debug-overlay");
   private readonly crosshair = el("crosshair");
   private readonly headJumpCue = el("headjump-cue");
   private readonly prompt = el("prompt");
   private readonly notice = el("notice");
-  private readonly roleBadge = el("role-badge");
-  private readonly matchBanner = el("match-banner");
   private readonly health = el("health");
   private readonly healthFill = el("health-fill");
   private readonly healthText = el("health-text");
   private readonly healthDown = el("health-down");
   private readonly stamina = el("stamina");
   private readonly staminaFill = el("stamina-fill");
-  private lastStamina = -2;
   private readonly milkHealth = el("milk-health");
-  private readonly milkHealthFill = el("milk-health-fill");
-  private readonly milkHealthText = el("milk-health-text");
-  private lastMilkHealth = -1;
   private readonly propHealth = el("prop-health");
-  private readonly propHealthFill = el("prop-health-fill");
-  private readonly propHealthText = el("prop-health-text");
-  private lastPropHealth = -1;
   private readonly cooldown = el("cooldown");
   private readonly vignette = el("vignette");
   private readonly bite = el("bite");
+  private readonly dread = el("dread");
+  private readonly dreadPulse = el("dread-pulse");
   private readonly roundInfo = el("round-info");
   private readonly roundTimer = el("round-timer");
-  private readonly roundStatus = el("round-status");
-  private readonly roundPips = el("round-pips");
-  private readonly guide = el("guide");
-  private readonly guideArrow = el("guide-arrow");
-  private readonly guideText = el("guide-text");
   private readonly feedBox = el("feed");
   private readonly action = el("action");
   private readonly actionFill = el("action-fill");
-  private readonly actionText = el("action-text");
   private readonly blind = el("blind");
-  private readonly blindText = el("blind-text");
   private readonly results = el("results");
-  private readonly alert = el("alert");
   private readonly abilities = el("abilities");
   private readonly scan = el("scan");
-  private readonly scanText = el("scan-text");
   private readonly skill = el("skillcheck");
   private readonly skillWin = el("sc-win");
   private readonly skillNeedle = el("sc-needle");
-  private readonly skillText = el("sc-text");
-  private readonly volume = el("volume") as HTMLInputElement;
-  private readonly muteBtn = el("mute-btn");
-  private lastAlert = "";
-  private lastAbilities = "";
-  private lastSkill = "";
   private readonly stun = el("stun");
-  private readonly stunText = el("stun-text");
-  private lastStun = "";
-  private scanTimer = 0;
-  private lastRoundKey = "";
-  private lastPipsKey = "";
-  private lastGuideKey = "";
-  private lastActionKey = "";
-  private lastBlind: string | null | undefined = undefined;
-  private lastResultsKey = "";
-  private lastMatchKey = "";
-  private lastHealth = "";
+  private readonly volume = el<HTMLInputElement>("volume");
+  /** What each setter last drew, by name. */
+  private readonly drawn = new Map<string, string>();
+  private lastStamina = -2;
   private lastCooldown = -1;
-  private noticeTimer = 0;
-  private crosshairState: CrosshairState = "none";
-  private lastRosterKey = "";
-  private lastPrompt = "";
-
-  private lastLobbyKey = "";
-  private lastVoiceKey = "";
   private lastDread = -1;
-  private readonly dread = el("dread");
-  private readonly dreadPulse = el("dread-pulse");
   private lastPulse = -1;
+  private crosshairState: CrosshairState = "none";
+  private scanTimer = 0;
+  private noticeTimer = 0;
+
   private readyHandler: (() => void) | null = null;
   private pickHandler: ((role: "survivor" | "hunter") => void) | null = null;
   private micHandler: (() => void) | null = null;
   private peerMuteHandler: ((id: string) => void) | null = null;
-  private globalHandler: (() => void) | null = null;
+  private lineupHandlers: { enter(): void; back(): void; menu(): void } | null = null;
+  private switchHandlers: { short(): void; limit(): void; teamMap(): void } | null = null;
   /** The menu's controller hooks (set by the game session): B / Start in the menu, and A on Resume. */
   private pauseNav: { back(): void } | null = null;
   /** The menu is open from the title screen (Settings only, no room). */
   private titleMode = false;
-  private tab: (typeof TABS)[number] = "controls";
+  /** The menu's open list. */
+  private page = "pause";
   private confirm: Confirm | null = null;
+  private tutorial: Tutorial | null = null;
+  private nav: MenuNav | null = null;
+  private osk: OnScreenKeyboard | null = null;
+  private readonly nameInput = el<HTMLInputElement>("ln-name");
+  /** Your name as the room knows it. */
+  private myName = "";
 
   constructor(private readonly handlers: HudHandlers) {
-    for (const tab of Array.from(document.querySelectorAll<HTMLButtonElement>("#pause .tab"))) {
-      tab.addEventListener("click", () => this.showTab(tab.dataset.tab!));
-    }
+    for (const b of this.pause.querySelectorAll<HTMLElement>("[data-go]")) b.addEventListener("click", () => this.go(b.dataset.go!));
+    el("settings-back").addEventListener("click", () => (this.page === "pause" ? handlers.onResume() : this.back()));
+    el("resume-btn").addEventListener("click", handlers.onResume);
+    el("leave-btn").addEventListener("click", () => this.askLeave());
     el("lp-ready").addEventListener("click", () => this.readyHandler?.());
     el("lp-pick-survivor").addEventListener("click", () => this.pickHandler?.("survivor"));
     el("lp-pick-hunter").addEventListener("click", () => this.pickHandler?.("hunter"));
-    // Never leave a lobby / lineup button focused: Enter is Ready / "go to the farm", and a focused button would click itself too.
-    for (const id of ["lobby-panel", "lineup", "pause"]) el(id).addEventListener("click", (e) => { if (e.target instanceof Element) e.target.closest("button")?.blur(); });
-    el("ln-enter").addEventListener("click", () => this.lineupHandlers?.enter());
-    el("lineup-btn").addEventListener("click", () => this.lineupHandlers?.back());
-    el("ln-leave").addEventListener("click", () => this.askLeave());
-    el("ln-copy").addEventListener("click", () => this.copyInvite("ln-code", "ln-copy"));
-    el("lp-mic").addEventListener("click", () => this.micHandler?.());
-    el("ln-mic").addEventListener("click", () => this.micHandler?.());
-    el("voice-mic").addEventListener("click", () => this.micHandler?.());
-    el("voice-global").addEventListener("click", () => this.globalHandler?.());
-    el("short-timers-btn").addEventListener("click", () => this.switchHandlers?.short());
-    el("time-limit-btn").addEventListener("click", () => this.switchHandlers?.limit());
-    el("team-map-btn").addEventListener("click", () => this.switchHandlers?.teamMap());
-    // Per-player mute buttons (roster and voice widget): one delegated listener each.
-    for (const list of ["lp-roster", "voice-peers"]) {
-      el(list).addEventListener("click", (e) => {
-        const id = (e.target as HTMLElement).closest<HTMLElement>("[data-mute]")?.dataset.mute;
-        if (id) this.peerMuteHandler?.(id);
-      });
-    }
-    const vv = el("vol-voice") as HTMLInputElement;
-    vv.addEventListener("input", () => handlers.onVoiceVolume?.(Number(vv.value) / 100));
-    el("lp-copy").addEventListener("click", () => this.copyInvite("lp-code", "lp-copy"));
-    const amb = el("vol-ambient") as HTMLInputElement, fx = el("vol-effects") as HTMLInputElement;
-    amb.addEventListener("input", () => handlers.onAmbient?.(Number(amb.value) / 100));
-    fx.addEventListener("input", () => handlers.onEffects?.(Number(fx.value) / 100));
-    // Percentages next to the plain sliders.
-    for (const r of [amb, fx, vv]) {
-      const out = r.parentElement?.querySelector<HTMLElement>(".set-val");
-      const show = () => { if (out) out.textContent = `${r.value}%`; };
-      r.addEventListener("input", show);
-      show();
-    }
-    const quality = el("quality") as HTMLSelectElement;
-    quality.addEventListener("change", () => handlers.onQuality?.(quality.value as "low" | "medium" | "high"));
-    el("resume-btn").addEventListener("click", handlers.onResume);
-    el("settings-back").addEventListener("click", () => this.closeSettings());
-    this.volume.addEventListener("input", () => handlers.onVolume?.(Number(this.volume.value) / 100));
-    this.muteBtn.addEventListener("click", () => handlers.onMute?.());
-    el("leave-btn").addEventListener("click", () => this.askLeave());
-    el("copy-code-btn").addEventListener("click", () => {
-      void navigator.clipboard?.writeText(this.roomCode.textContent ?? "").then(() => this.flashButton(el("copy-code-btn"), "Copied!", "Copy")).catch(() => {});
+    // Never leave a button focused in a room: Enter is Ready / "go to the farm", and a focused button would click itself too.
+    for (const id of ["hud", "lineup", "pause"]) el(id).addEventListener("click", (e) => { if (e.target instanceof Element) e.target.closest<HTMLElement>("button, input:not([maxlength])")?.blur(); });
+    this.nameInput.addEventListener("blur", () => this.commitName());
+    this.nameInput.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") this.nameInput.value = this.myName;
+      if (e.key === "Escape" || e.key === "Enter") this.nameInput.blur();
     });
-    // Rebinding a key changes every hint at once.
-    bindings.onChange(() => { this.lastHintKey = ""; });
+    el("ln-enter").addEventListener("click", () => this.lineupHandlers?.enter());
+    el("ln-menu").addEventListener("click", () => this.lineupHandlers?.menu());
+    el("lineup-btn").addEventListener("click", () => this.lineupHandlers?.back());
+    for (const id of ["ln-copy", "copy-code-btn"]) el(id).addEventListener("click", () => this.copyInvite(el(id)));
+    el("ln-mic").addEventListener("click", () => this.micHandler?.());
+    // Switches whose state belongs to someone else (the server, the voice chat) show it only once it has changed there.
+    const ask = (id: string, fn: () => void) => el(id).addEventListener("click", (e) => { e.preventDefault(); fn(); });
+    ask("voice-mic", () => this.micHandler?.());
+    ask("short-timers-btn", () => this.switchHandlers?.short());
+    ask("time-limit-btn", () => this.switchHandlers?.limit());
+    ask("team-map-btn", () => this.switchHandlers?.teamMap());
+    el("player-list").addEventListener("click", (e) => {
+      const id = (e.target as Element).closest<HTMLElement>("[data-mute]")?.dataset.mute;
+      if (id) this.peerMuteHandler?.(id);
+    });
+    const slider = (id: string, fn: (v: number) => void) => {
+      const r = el<HTMLInputElement>(id);
+      r.addEventListener("input", () => fn(Number(r.value) / 100));
+    };
+    slider("volume", (v) => handlers.onVolume?.(v));
+    slider("vol-ambient", (v) => handlers.onAmbient?.(v));
+    slider("vol-effects", (v) => handlers.onEffects?.(v));
+    slider("vol-voice", (v) => handlers.onVoiceVolume?.(v));
+    el("mute-btn").addEventListener("click", () => handlers.onMute?.());
+    el("quality").addEventListener("click", (e) => {
+      const level = (e.target as Element).closest<HTMLElement>("[data-value]")?.dataset.value as "low" | "medium" | "high" | undefined;
+      if (!level) return;
+      this.setQualityUI(level);
+      handlers.onQuality?.(level);
+    });
   }
 
-  /** The menu and the confirm dialog take part in menu navigation (controller / keyboard). */
-  attachNav(nav: MenuNav, confirm: Confirm): void {
+  /** True when `name` was last drawn with another key (and remembers this one). */
+  private changed(name: string, key: string): boolean {
+    if (this.drawn.get(name) === key) return false;
+    this.drawn.set(name, key);
+    return true;
+  }
+
+  // ------------------------------------------------------------------ the menu
+
+  /** The menu takes part in menu navigation (controller / keyboard). */
+  attachNav(nav: MenuNav, confirm: Confirm, tutorial: Tutorial, osk: OnScreenKeyboard): void {
+    this.osk = osk;
+    this.nav = nav;
+    this.tutorial = tutorial;
     this.confirm = confirm;
     nav.register({
       id: "pause", root: this.pause, z: 20,
       isOpen: () => !this.pause.hidden,
-      back: () => (this.titleMode ? this.closeSettings() : this.pauseNav?.back()),
-      // In a room the game handles Esc itself (it frees / captures the mouse); from the title screen Esc closes.
-      escBack: false,
-      tab: (dir) => this.cycleTab(dir),
-      initial: () => (this.titleMode ? el("settings-back") : el("resume-btn")),
+      back: () => this.back(),
+      start: () => (this.titleMode ? this.back() : this.pauseNav?.back()),
+      // On the first list in a room the game handles Esc itself (it goes back to play, or to the lineup).
+      escBack: () => this.page !== "pause",
+      enterSelects: () => true, // an open menu owns Enter: it is Ready only in play
       activate: (target, via) => {
-        // A on Resume: carry on with the controller (no pointer lock needed).
-        if (via === "pad" && target.id === "resume-btn" && this.pauseNav) { this.pauseNav.back(); return true; }
+        // A on Resume or Back: carry on with the controller (no pointer lock needed).
+        if (via === "pad" && (target.id === "resume-btn" || (target.id === "settings-back" && this.page === "pause")) && this.pauseNav) { this.pauseNav.back(); return true; }
         return false;
       },
-      prompts: () => [
-        { pad: null, key: "↑ ↓", label: "Move" },
-        { pad: PAD_BUTTON.A, key: "Enter", label: "Select" },
-        { pad: PAD_BUTTON.LB, key: null, label: "" },
-        { pad: PAD_BUTTON.RB, key: "PgUp PgDn", label: "Tabs" },
-        { pad: PAD_BUTTON.B, key: this.titleMode ? "Esc" : null, label: this.titleMode ? "Back" : "Resume" },
-      ],
     });
-    // From the title screen, Esc closes the settings like B.
-    window.addEventListener("keydown", (e) => {
-      if (e.code === "Escape" && this.titleMode && !this.pause.hidden && !confirm.isOpen && !e.defaultPrevented) { e.preventDefault(); this.closeSettings(); }
-    });
+  }
+
+  /** The menu is on the screen (it takes the keys; the player stands still). */
+  get menuOpen(): boolean {
+    return !this.pause.hidden;
   }
 
   /** The session's menu hooks (null on leaving). */
@@ -274,43 +262,75 @@ export class Hud {
     this.pauseNav = h;
   }
 
-  /** Settings from the title screen (the same menu, without the room part). */
+  /** Open one of the menu's lists. */
+  private go(page: string): void {
+    const from = this.page;
+    this.page = page;
+    for (const p of this.pause.querySelectorAll<HTMLElement>(".page")) {
+      p.hidden = p.dataset.page !== page;
+      p.scrollTop = 0;
+    }
+    this.pause.classList.toggle("first", page === "pause");
+    for (const b of this.pause.querySelectorAll<HTMLElement>("[data-for]")) b.hidden = b.dataset.for !== page;
+    // Going back lands on the entry we came from.
+    if (!this.pause.hidden) this.nav?.refocus(PARENT[from] === page ? this.pause.querySelector<HTMLElement>(`[data-page="${page}"] [data-go="${from}"]`) : null);
+  }
+
+  /** One list up; from the first one, out of the menu. */
+  private back(): void {
+    if (this.titleMode && this.page === "settings") this.closeSettings();
+    else if (this.page === "pause") this.pauseNav?.back();
+    else this.go(PARENT[this.page]!);
+  }
+
+  /** Settings from the title screen (the same lists, without the room's). */
   openSettings(): void {
     this.titleMode = true;
     this.pause.classList.add("title-mode");
-    this.showTab(this.tabForDevice());
     this.pause.hidden = false;
+    this.go("settings");
   }
 
-  closeSettings(): void {
+  private closeSettings(): void {
     if (!this.titleMode) return;
     this.titleMode = false;
     this.pause.classList.remove("title-mode");
     this.pause.hidden = true;
-    el("settings-title").focus({ preventScroll: true });
+    this.nav?.refocus(el("settings-title"));
+  }
+
+  showPause(visible: boolean): void {
+    if (this.titleMode) return; // the title screen's settings are closed by their own Back
+    if (!visible) {
+      this.confirm?.close(false);
+      this.tutorial?.close();
+    }
+    if (visible && this.pause.hidden) this.go("pause");
+    this.pause.hidden = !visible;
   }
 
   private askLeave(): void {
     const leave = this.handlers.onLeave;
     if (!this.confirm) { leave(); return; }
-    this.confirm.ask({ title: "Leave the room?", text: "You'll lose your place in this room. Everyone else can keep playing.", ok: "Leave", cancel: "Stay" }, leave);
+    this.confirm.ask({ title: "Leave this room?", ok: "Leave", cancel: "Stay" }, leave);
   }
 
-  private copyInvite(codeId: string, buttonId: string): void {
-    const link = `${window.location.origin}${window.location.pathname}?room=${el(codeId).textContent ?? ""}`;
-    void navigator.clipboard?.writeText(link).then(() => this.flashButton(el(buttonId), "Copied!", "Copy invite link")).catch(() => {});
-  }
-
-  private flashButton(b: HTMLElement, text: string, back: string): void {
-    b.textContent = text;
-    window.setTimeout(() => { b.textContent = back; }, 1500);
+  /** The invite link to the clipboard; the icon turns into a check for a moment. */
+  private copyInvite(button: HTMLElement): void {
+    const link = `${window.location.origin}${window.location.pathname}?room=${this.roomCode.textContent ?? ""}`;
+    const show = (name: string) => {
+      button.classList.toggle("copied", name === "check");
+      button.querySelector("use")!.setAttribute("href", `#i-${name}`);
+    };
+    void navigator.clipboard?.writeText(link).then(() => {
+      show("check");
+      window.setTimeout(() => show("copy"), 1500);
+    }).catch(() => {});
   }
 
   show(code: string): void {
-    if (this.titleMode) this.closeSettings();
-    this.roomCode.textContent = code;
-    el("pause-code").textContent = code;
-    this.lastRosterKey = "";
+    this.closeSettings();
+    this.roomCode.textContent = el("ln-code").textContent = el("lp-code").textContent = code;
     this.root.hidden = false;
     this.showPause(true);
   }
@@ -319,75 +339,123 @@ export class Hud {
     this.root.hidden = true;
     this.pause.hidden = true;
     this.confirm?.close(false);
+    this.tutorial?.close();
     this.setBanner("");
     this.debugOverlay.hidden = true;
     this.setCrosshair("none");
     this.setPrompt("");
     this.notice.hidden = true;
-    this.roleBadge.hidden = true;
-    this.matchBanner.hidden = true;
-    this.lastMatchKey = "";
     this.setHealth(null, 1);
     this.setCooldown(null);
     this.hitHealth.clear();
     this.setRoundInfo(null, false, "");
-    this.setGuide(null);
+    this.setGuide("objective", null);
+    this.setGuide("prison", null);
     this.setAction(null, 0);
     this.setBlind(null);
     this.setResults(null);
-    this.setAlert(null);
     this.setAbilities(null);
     this.setSpectate(null, "");
     this.setSkillCheck(null, null);
     this.setStun(null, false);
+    this.setFuel(null, 1);
     this.setLobbyPanel(null);
     this.setRoomSwitches(null);
-    this.setVoiceHud(null);
+    this.setMic(null);
     this.setDread(0);
     this.showReconnect(false);
     this.scan.hidden = true;
     this.feedBox.replaceChildren();
   }
 
-  /** The Ready button in the in-room lobby panel. */
+  /** The room's rules (clicked: ask the server to flip them). */
+  onRoomSwitches(h: { short(): void; limit(): void; teamMap(): void }): void {
+    this.switchHandlers = h;
+  }
+
+  /** The menu's Room list, between rounds only (null hides it). */
+  setRoomSwitches(s: { short: boolean; limit: boolean; teamMap: boolean } | null): void {
+    if (!this.changed("switches", s ? `${s.short}|${s.limit}|${s.teamMap}` : "")) return;
+    el("room-btn").hidden = !s;
+    if (!s) {
+      if (this.page === "room") this.go("pause");
+      return;
+    }
+    el<HTMLInputElement>("short-timers-btn").checked = s.short;
+    el<HTMLInputElement>("time-limit-btn").checked = s.limit;
+    el<HTMLInputElement>("team-map-btn").checked = s.teamMap;
+  }
+
+  setQualityUI(level: string): void {
+    for (const b of el("quality").querySelectorAll<HTMLElement>("[data-value]")) b.setAttribute("aria-checked", String(b.dataset.value === level));
+  }
+
+  /** Volume sliders and the sound switch. */
+  setVolumeUI(volume: number, muted: boolean, ambient?: number, effects?: number): void {
+    this.volume.value = String(Math.round(volume * 100));
+    if (ambient !== undefined) el<HTMLInputElement>("vol-ambient").value = String(Math.round(ambient * 100));
+    if (effects !== undefined) el<HTMLInputElement>("vol-effects").value = String(Math.round(effects * 100));
+    const b = el("mute-btn");
+    b.setAttribute("aria-pressed", String(muted));
+    b.setAttribute("aria-label", muted ? "Turn sound on" : "Turn sound off");
+    b.replaceChildren(icon(muted ? "silent" : "sound"));
+  }
+
+  /** The menu's player list: names, whose microphone is on, and a mute for each. */
+  setPlayers(rows: PlayerRow[], me: string): void {
+    if (!this.changed("players", JSON.stringify(rows))) return;
+    el("player-count").textContent = String(rows.length);
+    el("player-count").title = `${rows.length} of ${MAX_PLAYERS}`;
+    el("player-list").replaceChildren(...rows.map((r) => {
+      const li = document.createElement("li");
+      if (!r.connected) li.classList.add("away");
+      const name = document.createElement("span");
+      name.className = `pl-name${r.hunter ? " hunter" : ""}`;
+      name.textContent = r.name; // textContent: names are untrusted input
+      li.append(name);
+      if (r.id !== me) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = `icon-btn mic ${r.mic}${r.speaking ? " speaking" : ""}${r.mutedByMe ? " by-me" : ""}`;
+        b.dataset.mute = r.id;
+        b.setAttribute("aria-label", `${r.mutedByMe ? "Unmute" : "Mute"} ${r.name}`);
+        b.append(icon(r.mutedByMe || r.mic !== "live" ? "muted" : "mic"));
+        li.append(b);
+      }
+      return li;
+    }));
+  }
+
+  // ------------------------------------------------------------------ before the round
+
+  /** The Ready button on the farm. */
   onReady(handler: () => void): void {
     this.readyHandler = handler;
   }
 
-  /** The interact key as a glyph token, for the skill-check line. */
-  private interactKey = keyTok("E");
-  private lastHintKey = "";
-
-  /** Switch every key / button hint between keyboard / mouse and controller (and follow rebinding). */
-  setInputHints(pad: boolean): void {
-    const style = inputDevice.padStyle;
-    const key = `${pad}|${bindings.version}|${style}`;
-    if (key === this.lastHintKey) return;
-    this.lastHintKey = key;
-    const dev = pad ? "pad" : "kbm";
-    this.interactKey = actionTok(dev, "interact", "interact");
-    renderRich(el("ab1").querySelector<HTMLElement>(".ab-key")!, actionTok(dev, "ability1", "ability1"));
-    renderRich(el("ab2").querySelector<HTMLElement>(".ab-key")!, actionTok(dev, "ability2", "ability2"));
-    const vk = document.querySelector<HTMLElement>(".vh-keys");
-    if (vk) renderRich(vk, `${actionTok(dev, "mic", "mic")} mic · ${actionTok(dev, "global", "global")} global`);
-    renderRich(el("lp-ready").querySelector<HTMLElement>(".btn-glyph")!, actionTok(dev, "ready", "ready"));
-    renderRich(el("ln-enter").querySelector<HTMLElement>(".btn-glyph")!, pad ? padTok(PAD_BUTTON.A) : actionTok(dev, "ready", null));
-    renderRich(document.querySelector<HTMLElement>('[data-key="pick-survivor"]')!, pad ? padTok(PAD_BUTTON.Left) : keyTok("1"));
-    renderRich(document.querySelector<HTMLElement>('[data-key="pick-hunter"]')!, pad ? padTok(PAD_BUTTON.Right) : keyTok("2"));
-    const ready = actionTok(dev, "ready", "ready"), mic = actionTok(dev, "mic", "mic");
-    renderRich(el("ln-hint"), `Everyone in the room hears everyone here (${mic} mutes your mic). Warm up on the farm and press ${ready} when you're ready.`);
-    renderRich(el("lp-hint"), `Press ${ready} when ready. Warm up meanwhile: walk around, try becoming props. To change role: ${pad ? padTok(PAD_BUTTON.Start) : keyTok("Esc")} → Back to lineup. Voice chat is on for everyone here (${mic} mutes your mic).`);
-    for (const h of document.querySelectorAll<HTMLElement>(".tab-hint")) {
-      renderRich(h, pad ? padTok(h.dataset.dir === "-1" ? PAD_BUTTON.LB : PAD_BUTTON.RB) : "");
-    }
-    this.lastSkill = ""; // the skill-check line names the interact key
-  }
-
-  /** Lineup: "Enter the farm"; pause menu: "Back to lineup". */
-  onLineup(h: { enter(): void; back(): void }): void {
+  /** Lineup: "Warm up" and the menu; Room list: "Change role". */
+  onLineup(h: { enter(): void; back(): void; menu(): void }): void {
     this.lineupHandlers = h;
   }
-  private lineupHandlers: { enter(): void; back(): void } | null = null;
+
+  /** Roles, your microphone, and silencing a player for yourself. */
+  onVoiceAndRoles(h: { pick(role: "survivor" | "hunter"): void; mic(): void; peerMute(id: string): void }): void {
+    this.pickHandler = h.pick;
+    this.micHandler = h.mic;
+    this.peerMuteHandler = h.peerMute;
+  }
+
+  /** Controller, lineup: type a new name on the on-screen keyboard. */
+  editName(): void {
+    this.osk?.open(this.nameInput, "name", "Your name", () => this.commitName());
+  }
+
+  /** The name typed in the lineup, for everyone; an empty one stays what it was. */
+  private commitName(): void {
+    const name = this.nameInput.value.trim();
+    this.nameInput.value = name || this.myName;
+    if (name && name !== this.myName) this.handlers.onRename(name);
+  }
 
   /** Show the character lineup (and hide the in-game HUD under it). */
   setLineupMode(on: boolean): void {
@@ -397,30 +465,7 @@ export class Hud {
     document.body.classList.toggle("in-lineup", on);
   }
 
-  /** Testing branch: the menu's room switches (clicked: ask the server to flip them). */
-  onRoomSwitches(h: { short(): void; limit(): void; teamMap(): void }): void {
-    this.switchHandlers = h;
-  }
-  private switchHandlers: { short(): void; limit(): void; teamMap(): void } | null = null;
-  private lastSwitchKey = "";
-
-  /** Testing branch: the menu's room switches, between rounds only (null hides them). */
-  setRoomSwitches(s: { short: boolean; limit: boolean; teamMap: boolean } | null): void {
-    const key = s ? `${s.short}|${s.limit}|${s.teamMap}` : "";
-    if (key === this.lastSwitchKey) return;
-    this.lastSwitchKey = key;
-    const shortBtn = el("short-timers-btn"), limitBtn = el("time-limit-btn"), mapBtn = el("team-map-btn");
-    shortBtn.hidden = limitBtn.hidden = mapBtn.hidden = !s;
-    if (!s) return;
-    shortBtn.querySelector(".mi-label")!.textContent = `Short timers: ${s.short ? "on" : "off"}`;
-    limitBtn.querySelector(".mi-label")!.textContent = `Round time limit: ${s.limit ? "on" : "off"}`;
-    mapBtn.querySelector(".mi-label")!.textContent = `Teammates on map: ${s.teamMap ? "on" : "off"}`;
-    shortBtn.setAttribute("aria-pressed", String(s.short));
-    limitBtn.setAttribute("aria-pressed", String(s.limit));
-    mapBtn.setAttribute("aria-pressed", String(s.teamMap));
-  }
-
-  /** The pause menu's "Back to lineup" button (lobby / countdown on the farm only). */
+  /** "Change role" in the Room list (on the farm between rounds only). */
   setLineupButton(visible: boolean): void {
     const b = el("lineup-btn");
     if (b.hidden === !visible) return;
@@ -432,13 +477,74 @@ export class Hud {
     el("fade").classList.toggle("on", on);
   }
 
-  /** Role cards, mic buttons, per-player mute and the Global Voice toggle. */
-  onVoiceAndRoles(h: { pick(role: "survivor" | "hunter"): void; mic(): void; peerMute(id: string): void; global(): void }): void {
-    this.pickHandler = h.pick;
-    this.micHandler = h.mic;
-    this.peerMuteHandler = h.peerMute;
-    this.globalHandler = h.global;
+  /** Warm-up and countdown: who is ready, the roles taken, the seconds to the start. Null hides it. */
+  setLobbyPanel(p: LobbyPanel | null): void {
+    if (!this.changed("lobby", p ? JSON.stringify(p) : "")) return;
+    const onFarm = !!p && !p.inLineup;
+    el("lobby-panel").hidden = el("lp-ready").hidden = !onFarm;
+    this.root.classList.toggle("in-lobby", !!p);
+    el("lp-countdown").hidden = !p || p.countdown === null;
+    if (!p) return;
+    el("lp-countdown").textContent = p.countdown === null ? "" : String(p.countdown);
+    const mine = p.players.find((q) => q.id === p.me);
+    if (mine && mine.name !== this.myName) {
+      this.myName = mine.name;
+      if (document.activeElement !== this.nameInput && !this.osk?.isOpen) this.nameInput.value = mine.name;
+    }
+    const holder = p.players.find((q) => q.pick === "hunter");
+    const survivor = el("lp-pick-survivor"), hunter = el("lp-pick-hunter");
+    survivor.setAttribute("aria-pressed", String(mine?.pick === "survivor"));
+    hunter.setAttribute("aria-pressed", String(mine?.pick === "hunter"));
+    el("lp-survivor-meta").textContent = String(p.players.filter((q) => q.pick === "survivor").length || "");
+    el("lp-hunter-meta").textContent = holder?.name ?? "";
+    el("lp-status").textContent = el("ln-status").textContent = p.status;
+    el<HTMLButtonElement>("ln-enter").disabled = !mine?.pick;
+    el("lp-roster").replaceChildren(...p.players.map((q) => {
+      const li = document.createElement("li");
+      li.classList.toggle("away", !q.connected);
+      li.classList.toggle("is-ready", q.ready);
+      li.append(q.name); // a text node: untrusted names
+      if (q.ready) li.append(icon("check"));
+      return li;
+    }));
+    const btn = el<HTMLButtonElement>("lp-ready"), ready = mine?.ready ?? false;
+    btn.disabled = !ready && !mine?.pick;
+    btn.setAttribute("aria-pressed", String(ready));
+    btn.querySelector(".icon")?.remove();
+    if (ready) btn.append(icon("check"));
   }
+
+  /** Your microphone, everywhere it is shown: the HUD, the lineup, the Audio settings. */
+  setMic(mic: MicState): void {
+    if (!this.changed("mic", mic ?? "")) return;
+    for (const e of [el("mic-state"), el("ln-mic")]) {
+      e.hidden = !mic;
+      if (!mic) continue;
+      e.classList.remove("live", "global", "muted");
+      e.classList.add(mic);
+      e.setAttribute("aria-label", MIC_LABEL[mic]);
+      e.replaceChildren(icon(MIC_ICON[mic]));
+    }
+    const box = el<HTMLInputElement>("voice-mic");
+    box.disabled = !mic;
+    box.checked = mic === "live" || mic === "global";
+  }
+
+  // ------------------------------------------------------------------ connection
+
+  /** Connection lost (the SDK is reconnecting) / back. */
+  showReconnect(on: boolean): void {
+    el("reconnect").hidden = !on;
+  }
+
+  /** The ping, only while it is bad. */
+  setPing(ms: number): void {
+    const p = el("ping");
+    p.hidden = ms < BAD_PING;
+    p.textContent = `${Math.round(ms)} ms`;
+  }
+
+  // ------------------------------------------------------------------ in play
 
   /** We're downed (or carried): a heavy, pulsing red vignette. */
   setDowned(on: boolean): void {
@@ -461,326 +567,99 @@ export class Hud {
     this.dreadPulse.style.opacity = String(o);
   }
 
-  /** In-match voice widget; null hides it. */
-  setVoiceHud(v: VoiceHud | null): void {
-    const key = v ? JSON.stringify(v) : "";
-    if (key === this.lastVoiceKey) return;
-    this.lastVoiceKey = key;
-    const box = el("voice-hud");
-    box.hidden = !v;
-    if (!v) return;
-    const mode = el("voice-mode");
-    mode.className = `vh-mode ${v.mode}`;
-    mode.textContent = v.mode === "team" ? "Team voice" : v.mode === "global" ? "Global voice" : "Lobby voice";
-    mode.title = v.mode === "team" ? "You hear your own team only" : "Everyone hears everyone";
-    const g = el("voice-global");
-    g.textContent = `Global: ${v.global ? "on" : "off"}`;
-    g.classList.toggle("is-ready", v.global);
-    this.setMicButton(el("voice-mic"), v.mic);
-    el("voice-peers").replaceChildren(...v.peers.map((p) => {
-      const li = document.createElement("li");
-      if (!p.speaking) li.classList.add("silent");
-      const name = document.createElement("span");
-      name.className = "vp-name";
-      name.textContent = p.name + (p.connected ? "" : " (connecting…)");
-      const mute = document.createElement("button");
-      mute.className = `small peer-mute${p.mutedByMe ? " on" : ""}`;
-      mute.dataset.mute = p.id;
-      mute.textContent = p.mutedByMe ? "Unmute" : "Mute";
-      mute.title = p.mutedByMe ? `Hear ${p.name} again` : `Silence ${p.name} for you only`;
-      li.append(micBadge(p.mic, p.speaking), name, mute);
-      return li;
-    }));
-  }
-
-  private setMicButton(b: HTMLElement, mic: string): void {
-    b.textContent = mic === "live" ? "Mic on" : mic === "muted" ? "Mic muted" : mic === "blocked" ? "No mic" : "Mic off";
-    b.classList.toggle("muted", mic === "muted");
-    b.classList.toggle("blocked", mic === "blocked");
-  }
-
-  /** The menu opens on the controls of the device in use (Controls or Controller), unless another tab is open. */
-  setControlsDevice(device: "kbm" | "pad"): void {
-    if (this.tab === "controls" || this.tab === "pad") this.showTab(device === "pad" ? "pad" : "controls");
-  }
-
-  private tabForDevice(): "controls" | "pad" {
-    return inputDevice.usingPad ? "pad" : "controls";
-  }
-
-  showTab(name: string): void {
-    if (!(TABS as readonly string[]).includes(name)) return;
-    this.tab = name as (typeof TABS)[number];
-    for (const t of Array.from(document.querySelectorAll<HTMLButtonElement>("#pause .tab"))) {
-      const on = t.dataset.tab === name;
-      t.classList.toggle("active", on);
-      t.setAttribute("aria-selected", String(on));
-    }
-    for (const p of Array.from(document.querySelectorAll<HTMLElement>("#pause .tab-page"))) p.hidden = p.dataset.page !== name;
-  }
-
-  /** LB / RB (PgUp / PgDn): the previous / next settings tab. */
-  cycleTab(dir: -1 | 1): void {
-    const i = TABS.indexOf(this.tab);
-    this.showTab(TABS[(i + dir + TABS.length) % TABS.length]!);
-  }
-
   /**
-   * In-room lobby panel (warm-up and countdown): the code to share, the role
-   * cards (who holds the hunter slot), everyone with their role, mic and ready
-   * state, why the match isn't starting yet, a big countdown. Null hides it.
+   * What the keys do right now, bottom right; null hides them. The boxes are rebuilt
+   * when the set changes; the cooldown ring moves on its own.
    */
-  setLobbyPanel(p: LobbyPanel | null): void {
-    const key = p ? JSON.stringify(p) : "";
-    if (key === this.lastLobbyKey) return;
-    this.lastLobbyKey = key;
-    const panel = el("lobby-panel");
-    panel.hidden = !p || p.inLineup;
-    this.root.classList.toggle("in-lobby", !!p);
-    if (!p) return;
-    el("lp-code").textContent = p.code;
-    el("ln-code").textContent = p.code;
-    const mine = p.players.find((q) => q.id === p.me);
-    const holder = p.players.find((q) => q.pick === "hunter");
-    const sCard = el("lp-pick-survivor"), hCard = el("lp-pick-hunter");
-    sCard.setAttribute("aria-pressed", String(mine?.pick === "survivor"));
-    hCard.setAttribute("aria-pressed", String(mine?.pick === "hunter"));
-    const takenByOther = !!holder && holder.id !== p.me;
-    hCard.classList.toggle("taken", takenByOther);
-    hCard.title = takenByOther ? `${holder!.name} is the Hunter` : "Be the Hunter (one per match)";
-    el("lp-hunter-meta").textContent = holder ? (holder.id === p.me ? "You are the Hunter" : `Taken by ${holder.name}`) : "Free";
-    const survivors = p.players.filter((q) => q.pick === "survivor").length;
-    el("lp-survivor-meta").textContent = `${survivors} picked`;
-    const status = el("lp-status");
-    status.textContent = p.status;
-    status.className = `lp-status ${p.statusOk ? "ok" : "warn"}`;
-    el("lp-switches").textContent = p.switches;
-    el("ln-switches").textContent = p.switches;
-    const lnStatus = el("ln-status");
-    lnStatus.textContent = `${p.players.length} in the room · ${p.status}`;
-    lnStatus.className = `lp-status ${p.statusOk ? "ok" : "warn"}`;
-    const enter = el("ln-enter") as HTMLButtonElement;
-    enter.disabled = !mine?.pick;
-    enter.querySelector(".btn-label")!.textContent = mine?.pick ? `Enter the farm as ${mine.pick === "hunter" ? "the Hunter" : "a Survivor"}` : "Pick a role first";
-    this.setMicButton(el("lp-mic"), mine?.mic ?? "off");
-    this.setMicButton(el("ln-mic"), mine?.mic ?? "off");
-    el("lp-roster").replaceChildren(...p.players.map((q) => {
-      const li = document.createElement("li");
-      if (!q.connected) li.classList.add("away");
-      if (q.ready) li.classList.add("is-ready");
-      const dot = document.createElement("span");
-      dot.className = "dot";
-      dot.style.background = `#${(PLAYER_COLORS[q.color] ?? 0xffffff).toString(16).padStart(6, "0")}`;
-      const name = document.createElement("span");
-      name.className = "lp-name";
-      name.textContent = q.name + (q.id === p.me ? " (you)" : ""); // textContent: untrusted names
-      const hunts = document.createElement("span");
-      hunts.className = "lp-hunts";
-      hunts.textContent = q.hunts > 0 ? `hunted ×${q.hunts}` : "";
-      const role = document.createElement("span");
-      role.className = `lp-role ${q.lineup ? "none" : q.pick || "none"}`;
-      role.textContent = q.lineup ? "Lineup" : q.pick === "hunter" ? "Hunter" : q.pick === "survivor" ? "Survivor" : "Choosing";
-      const ready = document.createElement("span");
-      ready.className = q.ready ? "lp-ready" : "lp-wait";
-      ready.textContent = q.ready ? "✓ ready" : "…";
-      li.append(dot, name, hunts, role, micBadge(q.mic, q.speaking));
-      if (q.id !== p.me) {
-        const mute = document.createElement("button");
-        mute.className = `small peer-mute${q.mutedByMe ? " on" : ""}`;
-        mute.dataset.mute = q.id;
-        mute.textContent = q.mutedByMe ? "Unmute" : "Mute";
-        mute.title = q.mutedByMe ? `Hear ${q.name} again` : `Silence ${q.name} for you only`;
-        li.append(mute);
-      }
-      li.append(ready);
-      return li;
-    }));
-    const cd = el("lp-countdown");
-    cd.hidden = p.countdown === null;
-    cd.textContent = p.countdown === null ? "" : String(p.countdown);
-    const meReady = mine?.ready ?? false;
-    const btn = el("lp-ready") as HTMLButtonElement;
-    btn.querySelector(".btn-label")!.textContent = meReady ? "Ready ✓ (click to cancel)" : !mine?.pick ? "Pick a role to get ready" : p.players.length < p.minPlayers ? `Ready (need ${p.minPlayers} players)` : "Ready";
-    btn.disabled = !meReady && !mine?.pick;
-    btn.classList.toggle("is-ready", meReady);
-  }
-
-  /** Connection lost (the SDK is reconnecting) / back. */
-  showReconnect(on: boolean, text?: string): void {
-    el("reconnect").hidden = !on;
-    if (text) el("reconnect-text").textContent = text;
-    for (const [dot, label] of [["net-dot", ""], ["pause-dot", "pause-conn"]] as const) {
-      el(dot).className = `dot-status ${on ? "bad" : "ok"}`;
-      if (label) el(label).textContent = on ? "Reconnecting…" : "Connected";
+  setAbilities(slots: AbilitySlot[] | null): void {
+    const list = slots ?? [];
+    if (this.changed("abilities", `${hintKey()}|${list.map((s) => `${s.id}:${s.key}:${s.left ?? ""}`).join("|")}`)) {
+      this.abilities.hidden = list.length === 0;
+      this.abilities.innerHTML = list.map(() => '<div class="ab"><div class="ab-icon"><svg class="ab-cd" viewBox="0 0 56 56" aria-hidden="true"><circle cx="28" cy="28" r="26" pathLength="100" transform="rotate(-90 28 28)" /></svg></div><span class="ab-key"></span></div>').join("");
+      list.forEach((s, i) => {
+        const box = this.abilities.children[i] as HTMLElement, round = box.querySelector(".ab-icon")!;
+        box.dataset.ability = s.id;
+        box.title = s.label;
+        round.append(icon(s.icon));
+        if (s.left !== undefined) {
+          const n = document.createElement("span");
+          n.className = "ab-n";
+          n.textContent = String(s.left);
+          round.append(n);
+        }
+        renderRich(box.querySelector<HTMLElement>(".ab-key")!, s.key);
+        this.drawn.delete(`cd${i}`);
+      });
     }
-  }
-
-  /** Connection quality from the ping (green / amber / red). */
-  setNetQuality(ms: number): void {
-    el("net-dot").className = `dot-status ${ms < 120 ? "ok" : ms < 250 ? "warn" : "bad"}`;
-  }
-
-  /** Per-player outcomes on the results screen. */
-  setResultPlayers(rows: Array<{ name: string; outcome: string }> | null): void {
-    const ul = el("results-players");
-    ul.replaceChildren(...(rows ?? []).map((r) => {
-      const li = document.createElement("li");
-      const n = document.createElement("span");
-      n.className = "rp-name";
-      n.textContent = r.name;
-      const o = document.createElement("span");
-      o.className = `out-${r.outcome}`;
-      o.textContent = r.outcome;
-      li.append(n, o);
-      return li;
-    }));
-  }
-
-  setQualityUI(level: string): void {
-    (el("quality") as HTMLSelectElement).value = level;
-  }
-
-  /** Volume sliders and the mute button. */
-  setVolumeUI(volume: number, muted: boolean, ambient?: number, effects?: number): void {
-    this.volume.value = String(Math.round(volume * 100));
-    const set = (id: string, v: number | undefined) => {
-      if (v === undefined) return;
-      const r = el(id) as HTMLInputElement;
-      r.value = String(Math.round(v * 100));
-      const out = r.parentElement?.querySelector<HTMLElement>(".set-val");
-      if (out) out.textContent = `${r.value}%`;
-    };
-    set("vol-ambient", ambient);
-    set("vol-effects", effects);
-    this.muteBtn.textContent = muted ? "Unmute" : "Mute";
-    this.muteBtn.classList.toggle("on", muted);
-  }
-
-  /** A persistent warning line under the timer (survivors: the hunter is guarding something). */
-  setAlert(text: string | null): void {
-    if ((text ?? "") === this.lastAlert) return;
-    this.lastAlert = text ?? "";
-    this.alert.hidden = !text;
-    this.alert.textContent = text ?? "";
-  }
-
-  /** Ability slots: name, ready or seconds left, and whether usable at all right now. */
-  setAbilities(slots: Array<{ name: string; ready: boolean; text: string; usable: boolean }> | null): void {
-    const key = slots ? slots.map((s) => `${s.name}:${s.ready}:${s.text}:${s.usable}`).join("|") : "";
-    if (key === this.lastAbilities) return;
-    this.lastAbilities = key;
-    this.abilities.hidden = !slots;
-    if (!slots) return;
-    slots.forEach((s, i) => {
-      const box = el(`ab${i + 1}`);
-      box.className = `ab${s.ready && s.usable ? " ready" : ""}${s.usable ? "" : " off"}`;
-      box.querySelector(".ab-name")!.textContent = s.name;
-      box.querySelector(".ab-cd")!.textContent = s.text;
+    list.forEach((s, i) => {
+      const p = s.cooldown === null ? "" : (Math.min(1, Math.max(0, s.cooldown)) * 100).toFixed(0);
+      if (!this.changed(`cd${i}`, `${p}|${s.left === 0}`)) return;
+      const box = this.abilities.children[i] as HTMLElement;
+      box.classList.toggle("off", s.left === 0);
+      box.classList.toggle("cooling", p !== "");
+      box.classList.toggle("ready", p === "" && s.left !== 0);
+      const ring = box.querySelector<SVGElement>(".ab-cd")!;
+      ring.style.display = p === "" ? "none" : "";
+      ring.firstElementChild!.setAttribute("stroke-dasharray", `${p || 0} 100`);
     });
   }
 
   /** The hunter's scan result: lit quarters (front, right, back, left) and a count, for a few seconds. */
   showScan(count: number, quadrants: number, seconds: number): void {
     for (let i = 0; i < 4; i++) this.scan.querySelector(`.q${i}`)!.classList.toggle("lit", (quadrants & (1 << i)) !== 0);
-    this.scanText.textContent = count === 0 ? "Nothing nearby" : `${count} disguised nearby`;
+    el("scan-text").textContent = count === 0 ? "Nobody" : `${count} hiding`;
     this.scan.hidden = false;
     window.clearTimeout(this.scanTimer);
     this.scanTimer = window.setTimeout(() => { this.scan.hidden = true; }, seconds * 1000);
   }
 
-  /** Head-jump stun: the hunter's own countdown (`self`), or a notice for everyone else. */
+  /** Head-jump stun: the hunter's own countdown (`self`), or the hunter's for everyone else. */
   setStun(secondsLeft: number | null, self: boolean): void {
-    const key = secondsLeft === null ? "" : `${self}|${secondsLeft.toFixed(1)}`;
-    if (key === this.lastStun) return;
-    this.lastStun = key;
-    this.stun.hidden = secondsLeft === null;
-    if (secondsLeft === null) return;
+    const text = secondsLeft === null ? "" : self ? `Stunned ${secondsLeft.toFixed(1)}` : `Hunter stunned ${Math.ceil(secondsLeft)}`;
+    if (!this.changed("stun", text)) return;
+    this.stun.hidden = !text;
     this.stun.classList.toggle("other", !self);
-    this.stunText.textContent = self ? `STUNNED — ${secondsLeft.toFixed(1)} s` : `The hunter is stunned — ${Math.ceil(secondsLeft)} s`;
+    el("stun-text").textContent = text;
   }
 
   /**
-   * The skill-check arc: `pos` is the needle (0..1 along the arc), `start`/`size`
-   * the highlighted window; `waiting` while the needle hasn't started. `result`
-   * flashes the outcome briefly after a check (null hides everything).
+   * The skill check: a ring around the key. `pos` is the needle (0..1 around the ring
+   * from the top), `start` / `size` the zone; `waiting` until the needle starts (the key
+   * is dim: let go of it). `result` flashes the outcome briefly (null hides everything).
    */
   setSkillCheck(c: { pos: number; start: number; size: number; waiting: boolean } | null, result: "ok" | "miss" | null): void {
-    const key = c ? `${c.pos.toFixed(3)}|${c.start}|${c.size}|${c.waiting}` : `r${result}`;
-    if (key === this.lastSkill) return;
-    const textKey = c ? `w${c.waiting}` : `r${result}`;
-    const textChanged = !this.lastSkill || this.lastSkill.startsWith("r") !== key.startsWith("r") || this.lastSkillText !== textKey;
-    this.lastSkill = key;
+    if (!this.changed("skill", c ? `${c.pos.toFixed(3)}|${c.start}|${c.size}|${c.waiting}|${hintKey()}` : `r${result}`)) return;
     this.skill.hidden = !c && !result;
     this.skill.classList.toggle("ok", result === "ok");
     this.skill.classList.toggle("miss", result === "miss");
-    if (c) {
-      this.skillWin.setAttribute("stroke-dasharray", `${c.size} 2`);
-      this.skillWin.setAttribute("stroke-dashoffset", String(-c.start));
-      this.skillNeedle.setAttribute("transform", `rotate(${(c.pos * 180 - 90).toFixed(1)} 60 60)`);
-    }
-    if (textChanged) {
-      this.lastSkillText = textKey;
-      if (c) renderRich(this.skillText, c.waiting ? `Skill check — let go of ${this.interactKey}…` : `Press ${this.interactKey} in the zone!`);
-      else this.skillText.textContent = result === "ok" ? "Good!" : result === "miss" ? "Missed!" : "";
-    }
+    this.skill.classList.toggle("waiting", !!c?.waiting);
+    if (!c) return;
+    this.skillWin.setAttribute("stroke-dasharray", `${c.size} 1`);
+    this.skillWin.setAttribute("stroke-dashoffset", String(-c.start));
+    this.skillNeedle.setAttribute("transform", `rotate(${(c.pos * 360).toFixed(1)} 64 64)`);
+    if (this.changed("skillkey", hintKey())) renderRich(el("sc-key"), actionTok(inputDevice.current, "interact", "interact"));
   }
-  private lastSkillText = "";
 
-  /** Picks a survivor to watch from the spectate bar (set by the session). */
+  /** Picks a survivor to watch from the spectate line (set by the session). */
   onSpectatePick: ((id: string) => void) | null = null;
-  private readonly spectateBar = el("spectate-bar");
-  private readonly spectateList = el("spectate-list");
-  private lastSpectateKey = "";
 
-  /**
-   * Spectate bar (bottom right): the survivors still in play, the watched one
-   * highlighted, numbered for the 1–9 keys. `null` hides it. Rebuilt only when
-   * something shown changes.
-   */
-  setSpectate(list: ReadonlyArray<{ id: string; name: string; color: number; status: string }> | null, watched: string): void {
-    const key = list ? `${watched}|${list.map((q) => `${q.id}:${q.name}:${q.color}:${q.status}`).join(",")}` : "";
-    if (key === this.lastSpectateKey) return;
-    this.lastSpectateKey = key;
-    this.spectateBar.hidden = !list;
-    this.spectateList.replaceChildren();
-    if (!list) return;
-    list.forEach((q, i) => {
+  /** Spectating: the survivors still in play (bottom left), the watched one lit. `null` hides it. */
+  setSpectate(list: ReadonlyArray<{ id: string; name: string; down: boolean }> | null, watched: string): void {
+    if (!this.changed("spectate", list ? `${watched}|${JSON.stringify(list)}` : "")) return;
+    el("spectate-bar").hidden = !list;
+    el("spectate-list").replaceChildren(...(list ?? []).map((q) => {
       const li = document.createElement("li");
       const b = document.createElement("button");
       b.type = "button";
       b.dataset.id = q.id;
-      b.className = `${q.id === watched ? "selected" : ""} ${q.status === "down" ? "down" : ""}`.trim();
+      b.className = `${q.id === watched ? "selected" : ""} ${q.down ? "down" : ""}`.trim();
       b.setAttribute("aria-pressed", String(q.id === watched));
-      b.title = `Watch ${q.name}${i < 9 ? ` (${i + 1})` : ""}`;
-      if (i < 9) {
-        const k = document.createElement("span");
-        k.className = "sb-key";
-        k.textContent = String(i + 1);
-        b.append(k);
-      }
-      const dot = document.createElement("span");
-      dot.className = "sb-dot";
-      dot.style.background = `#${(PLAYER_COLORS[q.color] ?? 0xffffff).toString(16).padStart(6, "0")}`;
-      const name = document.createElement("span");
-      name.textContent = q.name;
-      b.append(dot, name);
-      if (q.status) {
-        const st = document.createElement("span");
-        st.className = "sb-status";
-        st.textContent = q.status;
-        b.append(st);
-      }
+      b.textContent = q.name;
       // Don't let the click reach the pause menu (which would re-capture the mouse).
       b.addEventListener("click", (e) => { e.stopPropagation(); this.onSpectatePick?.(q.id); });
       li.append(b);
-      this.spectateList.append(li);
-    });
-  }
-
-  showPause(visible: boolean): void {
-    if (this.titleMode) return; // the title screen's settings are closed by their own Back
-    if (!visible) this.confirm?.close(false);
-    this.pause.hidden = !visible;
+      return li;
+    }));
   }
 
   setBanner(text: string): void {
@@ -794,57 +673,54 @@ export class Hud {
     this.crosshair.className = state === "none" ? "" : state;
   }
 
-  /** Role badge and the match banner (lobby status, countdown, result, spectating). Cheap when unchanged. */
-  setMatch(role: string, banner: string): void {
-    const key = `${role}|${banner}|${this.lastHintKey}`;
-    if (key === this.lastMatchKey) return;
-    this.lastMatchKey = key;
-    const label: Record<string, string> = { hunter: "HUNTER", survivor: "SURVIVOR", spectator: "SPECTATING", none: "WARM-UP" };
-    this.roleBadge.textContent = label[role] ?? role.toUpperCase();
-    this.roleBadge.className = role;
-    this.roleBadge.hidden = false;
-    this.matchBanner.innerHTML = richHtml(banner); // built only from fixed strings, escaped names and glyph tokens
-    this.matchBanner.hidden = banner === "";
-  }
-
-  /** Round timer (null hides the strip), a short status (objectives, survivors) and the machine pips. */
-  setRoundInfo(timer: string | null, low: boolean, status: string, pips?: ObjectivePips): void {
-    const key = `${timer}|${low}|${status}`;
-    if (key !== this.lastRoundKey) {
-      this.lastRoundKey = key;
+  /**
+   * Under the clock (null hides it all): a bar per machine needed, one word of status
+   * ("Hide", "Gate open"), and for the hunter a figure per survivor, dim once they are out.
+   */
+  setRoundInfo(timer: string | null, low: boolean, status: string, pips?: ObjectivePips, survivors?: { left: number; total: number }): void {
+    if (this.changed("round", `${timer}|${low}|${status}`)) {
       this.roundInfo.hidden = timer === null;
       this.roundTimer.textContent = timer ?? "";
       this.roundTimer.classList.toggle("low", low);
-      this.roundStatus.textContent = status;
+      el("round-status").textContent = status;
+      el("round-status").hidden = !status;
     }
-    const pk = pips && timer !== null ? `${pips.done}/${pips.required}` : "";
-    if (pk === this.lastPipsKey) return;
-    this.lastPipsKey = pk;
-    this.roundPips.hidden = !pk;
-    if (!pips || !pk) { this.roundPips.replaceChildren(); return; }
-    this.roundPips.replaceChildren(...Array.from({ length: pips.required }, (_, i) => {
-      const s = document.createElement("span");
-      s.className = `pip${i < pips.done ? " done" : ""}`;
-      return s;
-    }));
+    if (timer === null) return;
+    if (pips && this.changed("pips", `${pips.done}/${pips.required}`)) {
+      const box = el("round-pips");
+      box.setAttribute("aria-label", `${pips.done} of ${pips.required} machines repaired`);
+      box.replaceChildren(...Array.from({ length: pips.required }, (_, i) => {
+        const s = document.createElement("span");
+        s.classList.toggle("done", i < pips.done);
+        return s;
+      }));
+    }
+    if (this.changed("left", survivors ? `${survivors.left}/${survivors.total}` : "")) {
+      const box = el("round-left");
+      box.hidden = !survivors;
+      if (!survivors) return;
+      box.setAttribute("aria-label", `${survivors.left} of ${survivors.total} survivors in play`);
+      box.replaceChildren(...Array.from({ length: survivors.total }, (_, i) => icon("person", i < survivors.left ? "" : "gone")));
+    }
   }
 
-  /** Survivor guidance: what to do next and which way (angle relative to where you look, radians). */
-  setGuide(text: string | null, angle = 0): void {
-    const key = `${text}|${Math.round(angle * 20)}`;
-    if (key === this.lastGuideKey) return;
-    this.lastGuideKey = key;
-    this.guide.hidden = text === null;
-    this.guideText.textContent = text ?? "";
-    this.guideArrow.style.transform = `rotate(${(-angle * 180) / Math.PI}deg)`;
+  /** Where to go: amber on the next machine, switch or gate, coral on a prison. Null hides it. */
+  setGuide(which: "objective" | "prison", g: GuideMark | null): void {
+    const m = el(which === "prison" ? "guide-prison" : "guide");
+    if (!this.changed(which, g ? `${g.x.toFixed(0)}|${g.y.toFixed(0)}|${g.distance.toFixed(0)}|${g.label}` : "")) return;
+    m.hidden = !g;
+    if (!g) return;
+    m.style.transform = `translate(${g.x.toFixed(0)}px, ${g.y.toFixed(0)}px)`;
+    m.setAttribute("aria-label", g.label);
+    m.lastElementChild!.textContent = `${g.distance.toFixed(0)} m`;
   }
 
-  /** A line in the round feed (fades out). Key tokens are drawn as glyphs. */
+  /** What just happened, in a few words (fades out). */
   feed(text: string): void {
     const d = document.createElement("div");
     renderRich(d, text);
     this.feedBox.prepend(d);
-    while (this.feedBox.childElementCount > 5) this.feedBox.lastElementChild!.remove();
+    while (this.feedBox.childElementCount > 4) this.feedBox.lastElementChild!.remove();
     window.setTimeout(() => d.remove(), 6000);
   }
 
@@ -854,90 +730,89 @@ export class Hud {
     this.headJumpCue.hidden = !on;
   }
 
-  /** Channel progress bar under the crosshair (null hides it). */
-  setAction(label: string | null, progress: number): void {
-    const key = `${label}|${Math.round(progress * 100)}`;
-    if (key === this.lastActionKey) return;
-    this.lastActionKey = key;
-    this.action.hidden = label === null;
-    this.actionFill.style.width = `${Math.round(progress * 100)}%`;
-    this.actionText.textContent = label ? `${label} ${Math.round(progress * 100)}%` : "";
+  /** Something is being held (or done): a ring filling around its key ("" for none). A null label hides it. */
+  setAction(label: string | null, progress: number, key = ""): void {
+    if (this.changed("action", `${label}|${key}|${hintKey()}`)) {
+      this.action.hidden = label === null;
+      this.action.setAttribute("aria-label", label ?? "");
+      renderRich(el("action-key"), key);
+    }
+    if (label !== null && this.changed("progress", (progress * 100).toFixed(0))) this.actionFill.style.strokeDasharray = `${(progress * 100).toFixed(0)} 100`;
   }
 
-  /** The hunter's blindfold during the survivors' head start (null removes it). */
-  setBlind(text: string | null): void {
-    if (text === this.lastBlind) return;
-    this.lastBlind = text;
-    this.blind.hidden = text === null;
-    this.blindText.textContent = text ?? "";
+  /** The hunter's blindfold during the head start: only the seconds left (null removes it). */
+  setBlind(seconds: number | null): void {
+    if (!this.changed("blind", String(seconds))) return;
+    this.blind.hidden = seconds === null;
+    el("blind-text").textContent = seconds === null ? "" : String(seconds);
   }
 
-  /** Results screen (null hides it). Values are plain text: the "Result" row is the reason line, the rest are stat cards. */
-  setResults(r: { title: string; winner: string; rows: Array<[string, string]>; foot: string } | null): void {
-    const key = r ? JSON.stringify(r) : "";
-    if (key === this.lastResultsKey) return;
-    this.lastResultsKey = key;
+  /** Results (null hides them): who won, what became of everyone, when it goes on. */
+  setResults(r: { title: string; reason: string; players: Array<{ name: string; outcome: string }>; foot: string } | null): void {
+    if (!this.changed("results", r ? JSON.stringify(r) : "")) return;
     this.results.hidden = r === null;
     if (!r) return;
-    const title = el("results-title");
-    title.textContent = r.title;
-    title.className = r.winner;
-    el("results-reason").textContent = r.rows.find(([k]) => k === "Result")?.[1] ?? "";
-    el("results-table").replaceChildren(...r.rows.filter(([k]) => k !== "Result").map(([k, v]) => {
-      const card = document.createElement("div");
-      card.className = "stat";
-      const a = document.createElement("span"), b = document.createElement("span");
-      a.className = "stat-label";
-      b.className = "stat-value";
-      a.textContent = k;
-      b.textContent = v;
-      card.append(a, b);
-      return card;
-    }));
+    el("results-title").textContent = r.title;
+    el("results-reason").textContent = r.reason;
     el("results-foot").textContent = r.foot;
+    el("results-players").replaceChildren(...r.players.map((p) => {
+      const li = document.createElement("li"), name = document.createElement("span"), outcome = document.createElement("span");
+      name.textContent = p.name; // textContent: untrusted names
+      outcome.textContent = p.outcome;
+      outcome.className = `out-${p.outcome.toLowerCase()}`;
+      li.append(name, outcome);
+      return li;
+    }));
   }
 
   /**
    * Survivor's own health (null hides the bar). `down`: downed, with how far the wait
-   * to get back up has gone (0..1) and the seconds left; the bar fills with red as it runs out.
+   * to get back up has gone (0..1) and the seconds left; the bar fills with coral meanwhile.
    */
   setHealth(health: number | null, max: number, down: { frac: number; secs: number } | null = null): void {
-    const key = health === null ? "" : `${health}|${down ? `${down.frac.toFixed(3)}|${down.secs}` : ""}`;
-    if (key === this.lastHealth) return;
-    this.lastHealth = key;
+    if (!this.changed("health", health === null ? "" : `${health}|${down ? `${down.frac.toFixed(3)}|${down.secs}` : ""}`)) return;
     this.health.hidden = health === null;
+    this.healthText.textContent = down && health !== null ? String(down.secs) : "";
     if (health === null) {
       this.vignette.classList.remove("injured");
       return;
     }
     const f = Math.max(0, health) / max;
     this.healthFill.style.width = `${(f * 100).toFixed(0)}%`;
+    this.health.setAttribute("aria-valuemax", String(max));
+    this.health.setAttribute("aria-valuenow", String(Math.max(0, health)));
     this.health.classList.toggle("down", !!down);
     this.healthDown.style.width = down ? `${(Math.min(1, Math.max(0, down.frac)) * 100).toFixed(1)}%` : "0";
-    this.healthText.textContent = down ? `Down · up in ${down.secs} s` : `${Math.max(0, health)} / ${max}`;
-    this.health.classList.toggle("injured", f < 1 && f > 0.34);
     this.health.classList.toggle("critical", f <= 0.34);
     this.vignette.classList.toggle("injured", f < 1 && health > 0);
   }
 
-  /** Extra health from milk, on top of the normal bar (0 hides it). */
+  /** Extra health from milk, carrying on the normal bar (0 hides it). */
   setMilkHealth(value: number, max: number): void {
-    if (value === this.lastMilkHealth) return;
-    this.lastMilkHealth = value;
-    this.milkHealth.hidden = value <= 0;
-    this.milkHealthFill.style.width = `${((Math.max(0, value) / max) * 100).toFixed(0)}%`;
-    this.milkHealthText.textContent = `Milk +${value}`;
+    this.meter(this.milkHealth, value > 0 ? value : null, max);
   }
 
-  /** Health of the survivor's disguise (null hides the bar: human form, or not a survivor). */
+  /** Health of the survivor's disguise, a thin blue bar (null hides it: human form, or not a survivor). */
   setPropHealth(value: number | null, max: number): void {
-    const key = value === null ? -1 : value * 1000 + max;
-    if (key === this.lastPropHealth) return;
-    this.lastPropHealth = key;
-    this.propHealth.hidden = value === null;
+    this.meter(this.propHealth, value, max);
+  }
+
+  private meter(bar: HTMLElement, value: number | null, max: number): void {
+    if (!this.changed(bar.id, value === null ? "" : `${value}/${max}`)) return;
+    bar.hidden = value === null;
     if (value === null) return;
-    this.propHealthFill.style.width = `${((Math.max(0, value) / max) * 100).toFixed(0)}%`;
-    this.propHealthText.textContent = `Disguise ${Math.max(0, value)} / ${max}`;
+    bar.setAttribute("aria-valuemax", String(max));
+    bar.setAttribute("aria-valuenow", String(Math.max(0, value)));
+    (bar.firstElementChild as HTMLElement).style.width = `${((Math.max(0, value) / max) * 100).toFixed(0)}%`;
+  }
+
+  /** Driving: seconds of fuel left (null hides it). */
+  setFuel(seconds: number | null, max: number): void {
+    if (!this.changed("fuel", seconds === null ? "" : String(seconds))) return;
+    el("fuel").hidden = seconds === null;
+    if (seconds === null) return;
+    el("fuel-fill").style.width = `${((seconds / max) * 100).toFixed(0)}%`;
+    el("fuel-text").textContent = String(seconds);
   }
 
   /** Survivor sprint stamina, 0..1 (null hides it; also hidden when full and not winded). */
@@ -980,12 +855,11 @@ export class Hud {
   }
   private biteTimer = 0;
 
-  /** Persistent one-line hint at the bottom of the screen ("" hides it); key tokens become glyphs. */
-  setPrompt(text: string): void {
-    const key = `${text}|${this.lastHintKey}`;
-    if (key === this.lastPrompt) return;
-    this.lastPrompt = key;
+  /** The one prompt, beside the crosshair: a key and a verb, only when it can be used ("" hides it). `off`: why it can't. */
+  setPrompt(text: string, off = false): void {
+    if (!this.changed("prompt", `${text}|${off}|${hintKey()}`)) return;
     renderRich(this.prompt, text);
+    this.prompt.classList.toggle("off", off);
     this.prompt.hidden = text === "";
   }
 
@@ -1001,78 +875,11 @@ export class Hud {
     this.noticeTimer = window.setTimeout(() => (this.notice.hidden = true), 1800);
   }
 
-  setPing(ms: number): void {
-    this.ping.textContent = `${Math.round(ms)} ms`;
-  }
-
   toggleDebug(): void {
     this.debugOverlay.hidden = !this.debugOverlay.hidden;
   }
 
   setDebugText(text: string): void {
     if (!this.debugOverlay.hidden) this.debugOverlay.textContent = text;
-  }
-
-  /** Rebuilds the roster only when something visible changed (called every patch). */
-  /** `hunterView`: the hunter doesn't see who is down (a decoy "going down" must look the same). */
-  updateRoster(state: NetRoomState, selfId: string, hunterView = false): void {
-    const rows: Array<{ id: string; name: string; color: number; connected: boolean; role: string; ready: boolean; alive: boolean; status: string; rescued: boolean }> = [];
-    state.players.forEach((p, id) => {
-      // Teammates (and ourselves) come with exact details; otherwise only the public, coarse status.
-      const team = state.teams?.get(id);
-      const status = team?.status ?? (p.publicStatus === "in_play" ? "active" : p.publicStatus);
-      rows.push({ id, name: p.name, color: p.colorIndex, connected: p.connected, role: p.role, ready: p.ready, alive: p.alive, status, rescued: (team?.protectedUntil ?? 0) > state.tick });
-    });
-    rows.sort((a, b) => a.color - b.color);
-    const lobby = state.phase === "lobby" || state.phase === "countdown";
-    const key = `${lobby}|${hunterView}|` + rows.map((r) => `${r.id}:${r.name}:${r.color}:${r.connected}:${r.role}:${r.ready}:${r.alive}:${r.status}:${r.rescued}`).join("|");
-    if (key === this.lastRosterKey) return;
-    this.lastRosterKey = key;
-
-    this.playerCount.textContent = String(rows.length);
-    el("pause-players").textContent = String(rows.length);
-    this.playerList.replaceChildren(
-      ...rows.map((r) => {
-        const li = document.createElement("li");
-        if (!r.connected) li.classList.add("away");
-        const dot = document.createElement("span");
-        dot.className = "dot";
-        dot.style.background = `#${(PLAYER_COLORS[r.color] ?? 0xffffff).toString(16).padStart(6, "0")}`;
-        const name = document.createElement("span");
-        name.className = "pl-name";
-        name.textContent = r.name; // textContent: names are untrusted input
-        li.append(dot, name);
-        if (r.id === selfId) {
-          const you = document.createElement("span");
-          you.className = "you";
-          you.textContent = "(you)";
-          li.append(you);
-        }
-        const tag = (text: string, cls = "you") => {
-          const t = document.createElement("span");
-          t.className = cls;
-          t.textContent = text;
-          li.append(t);
-        };
-        if (lobby) tag(r.ready ? "✓ ready" : "not ready", r.ready ? "ready" : "you");
-        else if (r.role === "hunter") tag("hunter", "hunter-tag");
-        else if (r.role === "spectator") tag("spectating");
-        else if (r.status === "downed") tag(hunterView ? "in play" : "down", hunterView ? "you" : "hunter-tag");
-        else if (r.status === "carried") tag("carried", "hunter-tag");
-        else if (r.status === "captured") tag("captured", "hunter-tag");
-        else if (r.status === "escaped") tag("escaped", "ready");
-        else if (r.status === "eliminated") tag("eliminated");
-        else if (r.rescued) tag("rescued", "ready");
-        else if (r.role === "survivor") tag(hunterView ? "in play" : "active");
-        if (!r.connected) {
-          const away = document.createElement("span");
-          away.className = "you";
-          away.textContent = "reconnecting…";
-          li.append(away);
-        }
-        return li;
-      }),
-    );
-    el("player-count").title = `${rows.length} of ${MAX_PLAYERS}`;
   }
 }

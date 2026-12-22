@@ -4,8 +4,7 @@ import { el } from "./dom.js";
 /** A bar stays this long after the last hit on that target, then fades. */
 const SHOW_MS = 3000;
 const FADE_MS = 300;
-/** How long the damage number and the marker on the crosshair stay. */
-const DAMAGE_MS = 900;
+/** How long the marker on the crosshair stays. */
 const MARKER_MS = 160;
 /** The target's body may arrive a patch after the message (a disguise that just broke). */
 const ARRIVE_MS = 600;
@@ -17,7 +16,6 @@ interface Bar {
   root: HTMLDivElement;
   fill: HTMLElement;
   trail: HTMLElement;
-  damage: HTMLElement;
   at: number;
   found: boolean;
   transform: string;
@@ -42,9 +40,9 @@ export class HitHealth {
       const root = document.createElement("div");
       root.className = "hit-bar";
       root.hidden = true;
-      root.innerHTML = '<div class="hb-track"><div class="hb-trail"></div><div class="hb-fill"></div></div><span class="hb-damage"></span>';
+      root.innerHTML = '<div class="hb-track"><div class="hb-trail"></div><div class="hb-fill"></div></div>';
       const part = (c: string) => root.querySelector<HTMLElement>(c)!;
-      b = { root, fill: part(".hb-fill"), trail: part(".hb-trail"), damage: part(".hb-damage"), at: now, found: false, transform: "" };
+      b = { root, fill: part(".hb-fill"), trail: part(".hb-trail"), at: now, found: false, transform: "" };
       // Starts at what they had before the blow, so the loss is seen to drain.
       b.fill.style.width = b.trail.style.width = pct(msg.health + msg.damage);
       this.bars.set(msg.target, b);
@@ -53,11 +51,6 @@ export class HitHealth {
     }
     b.at = now;
     b.fill.style.width = b.trail.style.width = pct(msg.health);
-    b.damage.textContent = `−${msg.damage}`;
-    // The same steps as the survivor's own bar (Hud.setHealth).
-    const f = msg.health / max;
-    b.root.classList.toggle("injured", f < 1 && f > 0.34);
-    b.root.classList.toggle("critical", f <= 0.34);
 
     this.marker.classList.add("on");
     window.clearTimeout(this.markerTimer);
@@ -78,7 +71,6 @@ export class HitHealth {
       const at = p === "hidden" ? null : p;
       if (b.root.hidden !== !at) b.root.hidden = !at;
       b.root.classList.toggle("fading", age > SHOW_MS);
-      b.damage.classList.toggle("off", age > DAMAGE_MS);
       if (!at) continue;
       const t = `translate(${at.x.toFixed(1)}px, ${at.y.toFixed(1)}px)`;
       if (t !== b.transform) b.root.style.transform = b.transform = t;

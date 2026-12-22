@@ -226,7 +226,7 @@ HUD zones. Put new HUD information in the zone that already owns that kind of in
 | Top right | Microphone (`#mic-state`, `#ln-mic` in the lineup: heard by the team, crossed out when muted or blocked, amber when everyone hears); under it the ping while it is bad (`#ping`) and the event feed |
 | Centre | Crosshair (white dot; amber ring = can copy; slashed coral ring = taken) and what belongs to aiming or the current action: prompt, rings, cooldown, scan, notice, stun |
 | Bottom left | Minimap: a round view of the ground around you that turns so the way you face is up, painted in greys so only the marks have colour; marks beyond it wait, smaller, on the rim; its key (no hint on the HUD) opens the whole farm (`#bigmap`) over the scene, and the key, Esc or B closes it (Back, bottom right); under the ground both show the cellar instead, and marks on the other level are fainter (`.other`), without a label; Settings › Interface › Map offers the older still, north-up map in its own colours (`.mm-old`, kept at the user's request); Ready before the round; the names when spectating |
-| Bottom middle | The player's bars (`.hud-vitals`): health, milk, disguise, stamina, fuel |
+| Bottom middle | The player's bars (`.hud-vitals`): health, milk, disguise, stamina, fuel. Those under the health bar are as long as health and milk together (`--span`) |
 | Bottom right | What the keys do now (`#abilities`) |
 
 ## 12. Interaction and input

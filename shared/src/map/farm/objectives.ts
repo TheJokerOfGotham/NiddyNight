@@ -1,4 +1,4 @@
-import { block, box, cylinder } from "../builders.js";
+import { block, box, cylinder, skinned } from "../builders.js";
 import { C } from "../furniture.js";
 import { rect } from "../geometry.js";
 import type { EscapeSite, MapShape, ObjectiveSite, PrisonSite, RoundSites, Vec3 } from "../types.js";
@@ -19,6 +19,11 @@ import { FARM_SITE_POSITIONS } from "./sitePositions.js";
 const F = HOUSE.floorY, CF = CELLAR.floorY;
 
 type Dir = "+x" | "-x" | "+z" | "-z";
+/** Marks shapes that already stand in the map as drawn by a model whose origin is at `pos`, turned by `yaw`. */
+export const skinnedAt = (model: string, pos: Vec3, yaw: number, shapes: MapShape[]): MapShape[] =>
+  skinned(model, shapes).map((s) => (s.skin ? { ...s, skin: { ...s.skin, pos, yaw } } : s));
+/** The yaw that turns a model's front (-Z) towards `d`. */
+const facing = (d: Dir): number => (d === "-z" ? 0 : d === "+z" ? Math.PI : d === "+x" ? -Math.PI / 2 : Math.PI / 2);
 const unit = (d: Dir): [number, number] => (d === "+x" ? [1, 0] : d === "-x" ? [-1, 0] : d === "+z" ? [0, 1] : [0, -1]);
 
 /**
@@ -45,7 +50,7 @@ export function machine(id: string, name: string, task: string, x: number, y: nu
     point: [x + dx * (d / 2 + 0.03), y + 0.72, z + dz * (d / 2 + 0.03)],
     lamp: [x + dx * (d / 2 - 0.1), y + 1.18, z + dz * (d / 2 - 0.1)],
   };
-  return { site, shapes };
+  return { site, shapes: skinnedAt(`station_${id}`, [x, y, z], facing(face), shapes) };
 }
 
 /**
@@ -83,7 +88,7 @@ export function prison(id: string, name: string, cx: number, cz: number, lockSid
     release: [cx + dx * 2.9, 0, cz + dz * 2.9],
     lamp: [cx + dx * 1.62, 1.45, cz + dz * 1.62],
   };
-  return { site, shapes: out };
+  return { site, shapes: skinnedAt("prison_cage", [cx, 0, cz], facing(lockSide), out) };
 }
 
 /**
@@ -128,7 +133,9 @@ export function escapeGate(id: string, name: string, x: number, z: number, axis:
     lamp: axis === "z" ? [x, 2.35, z - half] : [x - half, 2.35, z],
     lever,
   };
-  return { site, shapes };
+  // The model has its switch post on one side only: a gate built the other way round keeps its shapes.
+  const modelled = (axis === "x") === (outward === -1);
+  return { site, shapes: modelled ? skinnedAt("gate_frame", [x, 0, z], axis === "x" ? Math.PI : Math.PI / 2, shapes) : shapes };
 }
 
 // --- The farm's sites ---------------------------------------------------------
@@ -144,13 +151,13 @@ const LEGACY_MACHINES: ObjectiveSite[] = [
 function legacyMachineShapes(): MapShape[] {
   const out: MapShape[] = [];
   // Kitchen fuse box on the east wall.
-  out.push(box(-8.2, F + 1.3, 9.2, 0.14, 0.6, 0.45, C.metal), box(-8.29, F + 1.18, 9.2, 0.04, 0.18, 0.06, C.dark, { collide: false }));
+  out.push(...skinnedAt("station_fuse_box", [-8.2, F, 9.2], facing("-x"), [box(-8.2, F + 1.3, 9.2, 0.14, 0.6, 0.45, C.metal), box(-8.29, F + 1.18, 9.2, 0.04, 0.18, 0.06, C.dark, { collide: false })]));
   // Barn generator: engine block, exhaust, fuel tank.
-  out.push(box(24.6, 0.4, -11.2, 1.0, 0.8, 0.7, 0x3d5a3a), cylinder(24.85, 1.05, -11.0, 0.05, 0.5, C.dark, { segments: 6 }), box(24.6, 0.86, -11.35, 0.6, 0.12, 0.3, C.rust));
+  out.push(...skinnedAt("station_generator", [24.6, 0, -11.2], facing("-x"), [box(24.6, 0.4, -11.2, 1.0, 0.8, 0.7, 0x3d5a3a), cylinder(24.85, 1.05, -11.0, 0.05, 0.5, C.dark, { segments: 6 }), box(24.6, 0.86, -11.35, 0.6, 0.12, 0.3, C.rust)]));
   // Silo yard auger control panel on a post.
-  out.push(box(24.4, 0.65, -34.2, 0.5, 1.3, 0.3, C.metal), box(24.4, 1.0, -34.06, 0.36, 0.3, 0.02, C.dark, { collide: false }));
+  out.push(...skinnedAt("station_auger", [24.4, 0, -34.2], facing("+z"), [box(24.4, 0.65, -34.2, 0.5, 1.3, 0.3, C.metal), box(24.4, 1.0, -34.06, 0.36, 0.3, 0.02, C.dark, { collide: false })]));
   // Cellar pump: pipe up the wall and a valve wheel.
-  out.push(block(-27.12, CF, -5.48, -27.0, CF + 2.3, -5.36, C.rust), cylinder(-27.17, CF + 1.2, -5.0, 0.22, 0.06, C.rust, { segments: 10, rot: [0, 0, Math.PI / 2] }));
+  out.push(...skinnedAt("station_cellar_pump", [-27, CF, -5], facing("-x"), [block(-27.12, CF, -5.48, -27.0, CF + 2.3, -5.36, C.rust), cylinder(-27.17, CF + 1.2, -5.0, 0.22, 0.06, C.rust, { segments: 10, rot: [0, 0, Math.PI / 2] })]));
   return out;
 }
 

@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { PLAYER_COLORS, TRUCK, brokenTruck, type TractorPose } from "@niddynight/shared";
+import { modelGeometry } from "../assets/modelLibrary.js";
 import { CharacterRig } from "../player/CharacterRig.js";
 import { buildShapesGeometry } from "./staticGeometry.js";
 
@@ -10,6 +11,9 @@ const DIE_HOOD = 2.35;
 const DIE_SECONDS = 5;
 /** The dead engine smokes heavily for this long, then just smoulders. */
 const HEAVY_SMOKE_SECONDS = 12;
+
+/** Radius of the modelled wheel (truck_wheel), scaled to each of the four odd ones. */
+const WHEEL_MODEL_R = 0.42;
 
 const PUFFS = 48;
 const UP = new THREE.Vector3(0, 1, 0);
@@ -96,7 +100,7 @@ export class TruckView {
   private readonly body = new THREE.Group();
   private readonly hood = new THREE.Group();
   private readonly wheels: Array<{ steer: THREE.Group; lean: THREE.Group; spin: THREE.Mesh; r: number; lean0: number }> = [];
-  private readonly lamp: THREE.Mesh<THREE.BoxGeometry, THREE.MeshBasicMaterial>;
+  private readonly lamp: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   private readonly rigs = new Map<number, CharacterRig>();
   private rig: CharacterRig | null = null;
   private readonly geometries: THREE.BufferGeometry[] = [];
@@ -114,19 +118,20 @@ export class TruckView {
 
   constructor(scene: THREE.Scene, material: THREE.Material) {
     const parts = brokenTruck();
-    const mesh = (shapes: Parameters<typeof buildShapesGeometry>[0], name: string) => {
-      const geometry = buildShapesGeometry(shapes);
-      this.geometries.push(geometry);
+    // Each piece is its model (shared geometry: not ours to dispose), or the shapes in code.
+    const mesh = (model: string, shapes: Parameters<typeof buildShapesGeometry>[0], name: string) => {
+      let geometry = modelGeometry(model);
+      if (!geometry) this.geometries.push((geometry = buildShapesGeometry(shapes)));
       const m = new THREE.Mesh(geometry, material);
       m.receiveShadow = true;
       m.name = name;
       return m;
     };
-    this.body.add(mesh(parts.body, "truck"));
+    this.body.add(mesh("truck_body", parts.body, "truck"));
     this.hood.position.set(...parts.hoodHinge);
-    this.hood.add(mesh(parts.hood, "truck-hood"));
+    this.hood.add(mesh("truck_hood", parts.hood, "truck-hood"));
     this.body.add(this.hood);
-    this.lamp = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.17, 0.03), new THREE.MeshBasicMaterial({ color: 0x6b5a3a }));
+    this.lamp = new THREE.Mesh(modelGeometry("truck_body") ? new THREE.CylinderGeometry(0.105, 0.105, 0.03, 12).rotateX(Math.PI / 2) : new THREE.BoxGeometry(0.2, 0.17, 0.03), new THREE.MeshBasicMaterial({ color: 0x6b5a3a }));
     this.lamp.position.set(...parts.lamp);
     this.body.add(this.lamp);
     this.root.add(this.body);
@@ -134,7 +139,8 @@ export class TruckView {
       const steer = new THREE.Group(), lean = new THREE.Group();
       steer.position.set(...w.at);
       lean.rotation.z = w.lean;
-      const spin = mesh(w.shapes, "truck-wheel");
+      const spin = mesh("truck_wheel", w.shapes, "truck-wheel");
+      if (modelGeometry("truck_wheel")) spin.scale.setScalar(w.r / WHEEL_MODEL_R);
       lean.add(spin);
       steer.add(lean);
       this.root.add(steer);

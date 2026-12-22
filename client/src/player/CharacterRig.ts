@@ -1,18 +1,20 @@
 import * as THREE from "three";
 import { COW } from "@niddynight/shared";
 import { BUCKET, TEAT, bucketPose, pull, type MilkPose } from "./milkPose.js";
-import { bakeSkinned } from "./bakeSkinned.js";
+import { bakeSkinned, type Binder } from "./bakeSkinned.js";
+import { eyes, limb, part, type PartOptions } from "./figure.js";
 
 /**
- * Procedural low-poly characters with code-driven animation (Milestone 7).
- * No skeleton or animation files: a small hierarchy of boxes with pivots at
- * the hips, shoulders, elbows and knees, posed every frame from the
- * character's movement and state. Parts are baked into one skinned mesh per character (one draw call).
+ * Low-poly characters with code-driven animation (Milestone 7).
+ * No skeleton or animation files: a small hierarchy of pivots at the hips, shoulders, elbows,
+ * knees and ankles, posed every frame from the character's movement and state. Each part is a
+ * model from blender/scripts/models/people.py (or, if that didn't load, a few plain boxes), and
+ * all are baked into one skinned mesh per character (one draw call).
  *
- *  - Survivor: a work jacket in the player's colour (collar, zip, pockets, belt), a
- *    knit cap, aviator-style goggles over the eyes, a small backpack, gloves, dark
+ *  - Survivor: a work jacket in the player's colour (collar, zip, pockets), a
+ *    knit cap, round goggles over the eyes, a small backpack, gloves, dark
  *    trousers and soled boots.
- *  - Hunter: a little taller, a long dark coat with a raised collar, buttons and belt,
+ *  - Hunter: a little taller, a long flared coat with a shoulder cape, raised collar, buttons and belt,
  *    a wide-brimmed hat with a band, a cloth wrapped over a gaunt pale face with two dim
  *    ember eyes, leather gloves and a heavy iron-banded club.
  *
@@ -23,7 +25,10 @@ import { bakeSkinned } from "./bakeSkinned.js";
  *    forward) with a positive angle;
  *  - an upright part (chest, head) leans FORWARD with a negative angle.
  *
- * States: idle (breathing), walk, sprint (bigger stride, forward lean, wobble), air,
+ * Walking and running are planted: each foot in turn stands still on the ground while the body
+ * passes over it (`stepLeg`), and the knees follow from where the hips and feet are.
+ *
+ * States: idle (breathing, looking about), walk, sprint (bigger stride, forward lean, wobble), air,
  * swing (club), slam (two-handed overhead strike), thrown (off a horse), scan (arm raised, head turns), flinch
  * (hit reaction), milking (on a low stool, then drinking from the bucket), slumped (sitting caged), seated (bench), downed (collapse). The feet
  * are at the rig's origin.
@@ -55,20 +60,54 @@ const WRAP = lambert(0x1e1918);
 const WOOD = lambert(0x4a3524);
 const IRON = lambert(0x55575c);
 /** Unlit parts (kept out of the baked mesh so they glow faintly in the dark). */
-const EMBER = new THREE.MeshBasicMaterial({ color: 0xff5a2a });
-const LENS = new THREE.MeshBasicMaterial({ color: 0x4f9fb0 });
+const EMBER = 0xff5a2a, LENS = 0x4f9fb0;
 
 const mesh = (g: THREE.BufferGeometry, m: THREE.Material) => new THREE.Mesh(g, m);
 const pivot = (x: number, y: number, z: number, ...kids: THREE.Object3D[]) => {
   const g = new THREE.Group();
   g.position.set(x, y, z);
-  g.add(...kids);
+  if (kids.length) g.add(...kids);
   return g;
 };
 const smooth = (t: number) => t * t * (3 - 2 * t);
 const mix = (a: number, b: number, k: number) => a + (b - a) * k;
+const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
+
+/** Half a leg (hip to knee, knee to ankle), and how high the hips are over their ankles (m). */
+const HALF_LEG = 0.4, HIP_UP = 0.8;
+/** Thigh and knee angles that put an ankle `ahead` of its hip and `down` below it. */
+function legTo(ahead: number, down: number): { leg: number; knee: number } {
+  const d = Math.min(2 * HALF_LEG - 0.001, Math.hypot(ahead, down));
+  const bend = 2 * Math.acos(d / (2 * HALF_LEG));
+  return { leg: Math.atan2(ahead, down) + bend / 2, knee: -bend };
+}
+/** Ground covered by one full cycle, two steps (m). */
+const cycleAt = (speed: number) => Math.min(3.4, 0.8 + (0.9 * speed) / (1 + 0.2 * speed));
+/** How far in front of the hips a foot lands, and how far behind it lets go (m). */
+const LAND = 0.3, LEAVE = 0.44;
+/**
+ * Where a foot is at `phase` (0: it lands): on the ground it goes back exactly as fast as the body
+ * goes forward, then swings through. `reach`: shorter steps when slow (0..1). `pitch`: toes up (+) or down (-) against the ground.
+ */
+function stepLeg(phase: number, cycle: number, run: number, reach: number): { ahead: number; up: number; pitch: number } {
+  const land = LAND * reach, leave = LEAVE * reach, u = (phase / (Math.PI * 2)) % 1, stance = (land + leave) / cycle;
+  if (u < stance) {
+    const k = u / stance, off = Math.max(0, (k - 0.55) / 0.45);
+    return { ahead: land - (land + leave) * k, up: 0.1 * reach * off * off, pitch: 0.25 * Math.max(0, 1 - k * 6) - 0.75 * off * off };
+  }
+  const k = (u - stance) / (1 - stance), high = Math.sin(Math.PI * Math.min(1, k * 1.12) ** 0.8);
+  // The heel comes up behind first, and the foot reaches past where it will land.
+  return {
+    ahead: -leave + (land + leave) * smooth(Math.min(1, k * 1.08)) + 0.06 * Math.sin(Math.PI * k) * (k - 0.35),
+    up: 0.1 * reach * (1 - k) ** 3 + (0.14 * reach + 0.24 * run) * Math.max(0, high),
+    pitch: -0.75 * (1 - k) ** 2 + 0.25 * k * k,
+  };
+}
 
 /** Shoulders and arms as built below (m). */
+/** Left shoulder forward and inward, left elbow; the same for the right. */
+type ArmPose = [number, number, number, number, number, number];
+const HIPS_Y = 0.86;
 const SHOULDER = { side: 0.26, up: 0.5 };
 const UPPER = 0.3, FORE = 0.33;
 /**
@@ -95,69 +134,85 @@ export class CharacterRig {
   private readonly legR: THREE.Group;
   private readonly kneeL: THREE.Group;
   private readonly kneeR: THREE.Group;
+  private readonly footL: THREE.Group;
+  private readonly footR: THREE.Group;
   private readonly club: THREE.Group | null = null;
+  /** The hem of the hunter's coat: hangs from the belt, blown and swung about. */
+  private readonly hem: THREE.Group | null = null;
+  private hemX = 0;
+  private hemV = 0;
   private phase = 0;
   private stride = 0;
+  /** Walking at all, 0..1: the feet take whole steps at any speed (`stride` is how lively the rest is). */
+  private stepping = 0;
   private lean = 0;
   private action: { kind: RigAction; t: number; dur: number } | null = null;
   private time = 0;
   readonly jacket: THREE.MeshLambertMaterial;
   private readonly jacketDark: THREE.MeshLambertMaterial;
   /** The one material of the baked mesh (vertex colours). */
-  private readonly material = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+  private readonly material = new THREE.MeshLambertMaterial({ vertexColors: true });
 
   /** `bareHands`: for our own eyes, milking a cow: gloves off, and no chest in the way of looking down at them. */
   constructor(readonly kind: "survivor" | "hunter", color: number, bareHands = false) {
     const hunter = kind === "hunter";
     this.jacket = lambert(hunter ? 0x241a17 : color);
     this.jacketDark = lambert(new THREE.Color(hunter ? 0x241a17 : color).multiplyScalar(0.62).getHex());
-    const scale = hunter ? 1.06 : 1;
+    this.time = (color % 97) / 5; // no two breathe in step
+    const scale = this.scale = hunter ? 1.06 : 1;
     const sleeve = hunter ? COAT : this.jacket;
+    const tints: PartOptions["tints"] = { fabric: this.jacket.color };
+    const own = hunter ? "hunter" : "survivor";
 
     // Legs (hip pivots at 0.86 m): thigh, knee pad, shin, boot with a sole and a toe cap.
     const leg = (side: number) => {
-      const foot = pivot(0, -0.4, 0,
+      const mirror = side < 0;
+      const hip = pivot(side * 0.1, 0, 0), knee = pivot(0, -0.4, 0), foot = pivot(0, -0.4, 0);
+      hip.add(knee, ...part(hunter ? "hunter.thigh" : "person.thigh", () => [
+        mesh(box(0.15, 0.4, 0.15, 0, -0.2), TROUSERS),
+        ...(hunter ? [] : [mesh(box(0.1, 0.09, 0.02, 0, -0.38, -0.08), KNEE)])], { mirror, bind: limb(hip, null, { bone: knee, at: -0.4, r: 0.06 }) }));
+      knee.add(foot, ...part("person.shin", () => [mesh(box(0.13, 0.4, 0.13, 0, -0.2), TROUSERS)],
+        { mirror, bind: limb(knee, { bone: hip, r: 0.06 }, { bone: foot, at: -0.4, r: 0.04 }) }));
+      foot.add(...part("person.foot", () => [
         mesh(box(0.14, 0.09, 0.25, 0, -0.035, -0.045), BOOTS),
         mesh(box(0.15, 0.025, 0.26, 0, -0.0825, -0.045), SOLE),
-        mesh(box(0.13, 0.05, 0.05, 0, -0.045, -0.16), BOOTS));
-      const knee = pivot(0, -0.4, 0, mesh(box(0.13, 0.4, 0.13, 0, -0.2), TROUSERS), foot);
-      const parts: THREE.Object3D[] = [mesh(box(0.15, 0.4, 0.15, 0, -0.2), TROUSERS), knee];
-      if (!hunter) parts.push(mesh(box(0.1, 0.09, 0.02, 0, -0.38, -0.08), KNEE));
-      const hip = pivot(side * 0.1, 0, 0, ...parts);
-      return { hip, knee };
+        mesh(box(0.13, 0.05, 0.05, 0, -0.045, -0.16), BOOTS)], { mirror, bind: limb(foot, { bone: knee, r: 0.04 }) }));
+      return { hip, knee, foot };
     };
     const l = leg(-1), r = leg(1);
-    this.legL = l.hip; this.legR = r.hip; this.kneeL = l.knee; this.kneeR = r.knee;
+    this.legL = l.hip; this.legR = r.hip; this.kneeL = l.knee; this.kneeR = r.knee; this.footL = l.foot; this.footR = r.foot;
 
     // Arms (shoulder pivots at the top of the torso): sleeve, cuff, glove.
     const arm = (side: number) => {
+      const mirror = side < 0;
       const hand = new THREE.Group();
-      if (bareHands) {
+      hand.add(...part(bareHands ? "survivor.barehand" : hunter && side > 0 ? "hunter.fist" : `${own}.hand`, () => {
+        if (!bareHands) return [mesh(box(0.095, 0.11, 0.1, 0, -0.055), hunter ? LEATHER : GLOVE)];
         // Palm, curled fingers and a thumb on the inside.
-        hand.add(mesh(box(0.085, 0.065, 0.085, 0, -0.035), SKIN), mesh(box(0.03, 0.06, 0.035, -side * 0.05, -0.045, -0.03), SKIN));
-        for (let i = 0; i < 4; i++) hand.add(mesh(box(0.08, 0.018, 0.095, 0, -0.07 - i * 0.0005, -0.004).translate(0, -i * 0.0185, 0), i % 2 ? KNUCKLE : SKIN));
-      } else hand.add(mesh(box(0.095, 0.11, 0.1, 0, -0.055), hunter ? LEATHER : GLOVE));
-      const elbow = pivot(0, -0.3, 0,
+        const shapes = [mesh(box(0.085, 0.065, 0.085, 0, -0.035), SKIN), mesh(box(0.03, 0.06, 0.035, -side * 0.05, -0.045, -0.03), SKIN)];
+        for (let i = 0; i < 4; i++) shapes.push(mesh(box(0.08, 0.018, 0.095, 0, -0.07 - i * 0.0005, -0.004).translate(0, -i * 0.0185, 0), i % 2 ? KNUCKLE : SKIN));
+        return shapes;
+      }, { mirror }));
+      const shoulder = pivot(side * (hunter ? 0.3 : 0.26), 0.5, 0), elbow = pivot(0, -0.3, 0, pivot(0, -0.28, 0, hand));
+      elbow.add(...part(`${own}.forearm`, () => [
         mesh(box(0.1, 0.28, 0.1, 0, -0.14), sleeve),
-        mesh(box(0.11, 0.045, 0.11, 0, -0.255), hunter ? COAT_DARK : this.jacketDark),
-        pivot(0, -0.28, 0, hand));
-      const shoulder = pivot(side * (hunter ? 0.3 : 0.26), 0.5, 0,
+        mesh(box(0.11, 0.045, 0.11, 0, -0.255), hunter ? COAT_DARK : this.jacketDark)], { mirror, tints, bind: limb(elbow, { bone: shoulder, r: 0.05 }) }));
+      shoulder.add(elbow, ...part(`${own}.arm`, () => [
         mesh(box(0.115, 0.3, 0.115, 0, -0.15), sleeve),
-        mesh(box(0.13, 0.08, 0.13, 0, -0.02), hunter ? COAT : this.jacketDark),
-        elbow);
-      return { shoulder, elbow };
+        mesh(box(0.13, 0.08, 0.13, 0, -0.02), hunter ? COAT : this.jacketDark)], { mirror, tints, bind: limb(shoulder, null, { bone: elbow, at: -0.3, r: 0.05 }) }));
+      return { shoulder, elbow, hand };
     };
     const al = arm(-1), ar = arm(1);
     this.armL = al.shoulder; this.armR = ar.shoulder; this.elbowL = al.elbow; this.elbowR = ar.elbow;
 
     // Head (pivot at the neck). The face is the -z side.
-    const headParts: THREE.Object3D[] = [
-      mesh(box(0.22, 0.23, 0.22, 0, 0.125), hunter ? PALE : SKIN),
-      mesh(box(0.03, 0.06, 0.05, -0.115, 0.12), hunter ? PALE : SKIN), // ears
-      mesh(box(0.03, 0.06, 0.05, 0.115, 0.12), hunter ? PALE : SKIN),
-    ];
-    if (hunter) {
-      headParts.push(
+    this.head = pivot(0, 0.54, 0, ...part(`${own}.head`, () => {
+      const shapes: THREE.Object3D[] = [
+        mesh(box(0.22, 0.23, 0.22, 0, 0.125), hunter ? PALE : SKIN),
+        mesh(box(0.03, 0.06, 0.05, -0.115, 0.12), hunter ? PALE : SKIN), // ears
+        mesh(box(0.03, 0.06, 0.05, 0.115, 0.12), hunter ? PALE : SKIN),
+      ];
+      if (hunter) shapes.push(
         mesh(box(0.54, 0.03, 0.54, 0, 0.255), HAT),
         mesh(box(0.27, 0.17, 0.27, 0, 0.35), HAT),
         mesh(box(0.28, 0.04, 0.28, 0, 0.29), HAT_BAND),
@@ -165,13 +220,7 @@ export class CharacterRig {
         mesh(box(0.235, 0.1, 0.235, 0, 0.055), WRAP),
         mesh(box(0.08, 0.12, 0.03, 0.05, -0.02, -0.11), WRAP), // loose end hanging down
       );
-      for (const x of [-0.05, 0.05]) {
-        const e = mesh(box(0.055, 0.028, 0.02), EMBER);
-        e.position.set(x, 0.145, -0.115);
-        headParts.push(e);
-      }
-    } else {
-      headParts.push(
+      else shapes.push(
         mesh(box(0.035, 0.05, 0.04, 0, 0.09, -0.125), SKIN), // nose
         // Knit cap in the jacket colour with a turned-up band.
         mesh(box(0.235, 0.085, 0.235, 0, 0.235), this.jacket),
@@ -182,27 +231,26 @@ export class CharacterRig {
         mesh(box(0.085, 0.062, 0.03, 0.052, 0.14, -0.122), FRAME),
         mesh(box(0.03, 0.022, 0.02, 0, 0.14, -0.128), FRAME),
       );
-      for (const x of [-0.052, 0.052]) {
-        const lens = mesh(box(0.062, 0.042, 0.01), LENS);
-        lens.position.set(x, 0.14, -0.139);
-        headParts.push(lens);
-      }
-    }
-    this.head = pivot(0, 0.54, 0, ...headParts);
+      return shapes;
+    }, { tints }));
+    // Slits, slanting down to the nose; or round lenses, each turned out a little.
+    this.head.add(eyes([-1, 1].map((side) => hunter
+      ? [new THREE.OctahedronGeometry(1).scale(0.038, 0.02, 0.014).rotateZ(side * 0.2).translate(side * 0.047, 0.147, -0.111), EMBER]
+      : [new THREE.CircleGeometry(0.034, 9).rotateY(Math.PI - side * 0.22).translate(side * 0.0538, 0.14, -0.1295), LENS])));
 
-    // Torso (in the chest, so it bends and twists with it).
-    const torso: THREE.Object3D[] = [];
-    if (hunter) {
-      torso.push(
+    // Torso (in the chest, so it bends and twists with it), sharing its lowest part with the hips.
+    const chest = this.chest = pivot(0, 0, 0, this.head, this.armL, this.armR), hips = this.hips = pivot(0, 0.86, 0);
+    const waist = (depth: number): Binder => (p, add) => { const k = clamp01(0.5 - p.y / depth); add(hips, k); add(chest, 1 - k); };
+    if (!bareHands) chest.add(...part(`${own}.torso`, () => [
+      mesh(box(0.1, 0.06, 0.1, 0, 0.53), hunter ? PALE : SKIN), // neck
+      ...(hunter ? [
         mesh(box(0.5, 0.62, 0.28, 0, 0.31), COAT),
         mesh(box(0.38, 0.15, 0.3, 0, 0.6), COAT_DARK), // raised collar
         mesh(box(0.52, 0.06, 0.3, 0, 0.04), LEATHER), // belt
         mesh(box(0.06, 0.05, 0.01, 0, 0.04, -0.152), BRASS),
         mesh(box(0.04, 0.6, 0.01, 0, 0.32, -0.142), COAT_DARK), // front opening
-      );
-      for (const y of [0.18, 0.32, 0.46]) torso.push(mesh(box(0.035, 0.035, 0.012, 0.05, y, -0.146), BRASS));
-    } else {
-      torso.push(
+        ...[0.18, 0.32, 0.46].map((y) => mesh(box(0.035, 0.035, 0.012, 0.05, y, -0.146), BRASS)),
+      ] : [
         mesh(box(0.4, 0.5, 0.22, 0, 0.27), this.jacket),
         mesh(box(0.3, 0.06, 0.25, 0, 0.5), this.jacketDark), // collar
         mesh(box(0.022, 0.4, 0.01, 0, 0.29, -0.113), ZIP),
@@ -215,31 +263,38 @@ export class CharacterRig {
         mesh(box(0.26, 0.08, 0.04, 0, 0.42, 0.24), this.jacketDark), // flap
         mesh(box(0.05, 0.38, 0.012, -0.1, 0.3, -0.114), PACK),
         mesh(box(0.05, 0.38, 0.012, 0.1, 0.3, -0.114), PACK),
-      );
-    }
-    // Neck (on the chest, under the head).
-    torso.push(mesh(box(0.1, 0.06, 0.1, 0, 0.53), hunter ? PALE : SKIN));
-    this.chest = pivot(0, 0, 0, ...(bareHands ? [] : torso), this.head, this.armL, this.armR);
+      ])], { tints, bind: waist(hunter ? 0.24 : 0.2) }));
     // Pelvis and (hunter) coat skirt hang from the hips, not the chest.
-    const pelvis: THREE.Object3D[] = hunter
-      ? [mesh(box(0.52, 0.55, 0.3, 0, -0.27), COAT)]
-      : [mesh(box(0.36, 0.12, 0.2, 0, -0.03), TROUSERS)];
-    this.hips = pivot(0, 0.86, 0, ...pelvis, this.chest, this.legL, this.legR);
+    hips.add(chest, this.legL, this.legR);
     if (hunter) {
+      const hem = this.hem = pivot(0, 0, 0), legL = this.legL, legR = this.legR, armL = this.armL, armR = this.armR;
+      hips.add(hem);
+      hem.add(...part("hunter.skirt", () => [mesh(box(0.52, 0.55, 0.3, 0, -0.27), COAT)], { bind: (p, add) => {
+        if (p.y > -0.04) return waist(0.24)(p, add);
+        // Lower down it is pushed by the thighs, each side by its own, and swings from the belt.
+        const low = Math.min(1, (-0.04 - p.y) / 0.45), legs = 0.72 * low, right = smooth(clamp01(0.5 + p.x / 0.3));
+        add(legL, legs * (1 - right)); add(legR, legs * right); add(hem, (1 - legs) * low); add(hips, (1 - legs) * (1 - low));
+      } }));
+      // The cape lies over the shoulders and lifts with the arms.
+      chest.add(...part("hunter.cape", () => [], { bind: (p, add) => {
+        const k = 0.5 * smooth(clamp01((Math.abs(p.x) - 0.17) / 0.2)) * clamp01((0.6 - p.y) / 0.12);
+        add(p.x < 0 ? armL : armR, k); add(chest, 1 - k);
+      } }));
       // The club in the right hand, angled forward: wooden haft, heavy head, an iron band and studs, hanging angled forward.
-      this.club = pivot(0, -0.08, -0.02,
+      this.club = pivot(0, -0.08, -0.02, ...part("hunter.club", () => [
         mesh(box(0.07, 0.78, 0.07, 0, -0.39), WOOD),
         mesh(box(0.14, 0.24, 0.14, 0, -0.78), WOOD),
         mesh(box(0.155, 0.045, 0.155, 0, -0.69), IRON),
         mesh(box(0.17, 0.03, 0.03, 0, -0.8), IRON),
-        mesh(box(0.03, 0.03, 0.17, 0, -0.86), IRON));
+        mesh(box(0.03, 0.03, 0.17, 0, -0.86), IRON)]));
       this.club.rotation.x = 0.55;
-      (this.elbowR.children.at(-1) as THREE.Group).add(this.club);
-    }
+      ar.hand.add(this.club);
+    } else hips.add(...part("survivor.pelvis", () => [mesh(box(0.36, 0.12, 0.2, 0, -0.03), TROUSERS)]));
     this.root.add(this.hips);
     this.skin();
     this.root.scale.setScalar(scale);
   }
+  private readonly scale: number;
 
   /**
    * Bakes every lit part into one skinned mesh (one draw call per character
@@ -302,28 +357,44 @@ export class CharacterRig {
     const sprint = speed > 5.5;
     const moving = speed > 0.3;
     this.stride += ((moving ? Math.min(1, speed / 4.5) : 0) - this.stride) * Math.min(1, dt * 8);
-    this.phase += dt * (2.2 + speed * 1.55);
-    const s = Math.sin(this.phase), c = Math.cos(this.phase);
-    const swingAmt = this.stride * (sprint ? 0.95 : 0.6);
-    this.lean += ((sprint ? 0.22 : moving ? 0.07 : 0) - this.lean) * Math.min(1, dt * 6);
-    const breathe = Math.sin(this.time * 2.1) * 0.012;
+    this.stepping += ((moving ? 1 : 0) - this.stepping) * Math.min(1, dt * 10);
+    const pace = speed / this.scale, cycle = cycleAt(pace), reachOut = Math.min(1, 0.45 + 0.2 * pace), rush = clamp01((pace - 3) / 4);
+    this.phase = (this.phase + dt * (moving ? (pace / cycle) * Math.PI * 2 : 0)) % (Math.PI * 2);
+    this.lean += ((sprint ? 0.24 : moving ? 0.09 : 0) - this.lean) * Math.min(1, dt * 6);
+    const breath = Math.sin(this.time * 2.1), breathe = breath * 0.012;
+    const still = 1 - this.stride;
 
-    // Walk / run cycle. Thighs swing forward and back; the knee of the leg swinging
-    // forward folds (the shin trails behind); arms swing opposite the legs with the
-    // elbows bent forward, more when running; the body leans into the run.
-    let legL = s * swingAmt, legR = -s * swingAmt;
-    let kneeL = -(Math.max(0, c) * 1.25 + 0.08) * swingAmt;
-    let kneeR = -(Math.max(0, -c) * 1.25 + 0.08) * swingAmt;
-    let armL = -s * swingAmt * 0.8, armR = s * swingAmt * 0.8;
-    let elbowL = 0.15 + this.stride * (sprint ? 0.9 : 0.4), elbowR = elbowL;
-    let chestX = -this.lean, chestY = 0, headY = 0, headX = this.lean * 0.5;
-    let bob = Math.abs(c) * 0.035 * this.stride, hipsY = 0;
-    // Idle: arms hang with a slight bend and sway with the breath.
-    armL += (1 - this.stride) * (0.05 + breathe);
-    armR += (1 - this.stride) * (0.05 + breathe);
-    if (airborne) {
-      // Tucked: one knee up, the other leg trailing, arms forward for balance.
-      legL = 0.7; legR = -0.15; kneeL = -0.9; kneeR = -0.5; armL = 0.5; armR = 0.35; elbowL = elbowR = 0.6; bob = 0;
+    // Walk / run cycle. The hips sink as they pass over the standing foot and rise between steps.
+    const planted = (Math.PI * (LAND + LEAVE) * reachOut) / cycle, step = Math.cos(this.phase - planted);
+    const swayX = -0.022 * step * this.stride + Math.sin(this.time * 0.45) * 0.014 * still * (1 - this.fall);
+    let bob = (-0.06 - (0.018 + 0.02 * rush) * Math.cos(2 * (this.phase - planted))) * this.stride, hipsY = 0;
+    const footAt = (phase: number) => stepLeg(phase, cycle, rush, reachOut);
+    const fl = footAt(this.phase), fr = footAt(this.phase + Math.PI);
+    const solve = (f: { ahead: number; up: number }) => legTo(f.ahead * this.stepping, HIP_UP + bob - f.up * this.stepping);
+    const sl = solve(fl), sr = solve(fr);
+    let legL = sl.leg, legR = sr.leg, kneeL = sl.knee, kneeR = sr.knee;
+    // Each sole lies as the step asks; `flat` lets go of that for poses off the ground.
+    let flat = 1, toes = 0;
+    // The arms swing opposite the legs, a little late, the elbow closing as the hand comes forward.
+    const reachArm = Math.cos(this.phase - 0.35), swingArm = this.stride * mix(0.42, 0.85, rush);
+    let armL = -reachArm * swingArm, armR = reachArm * swingArm * (this.club ? 0.6 : 1);
+    const bendArm = 0.15 + this.stride * mix(0.35, 1.15, rush);
+    let elbowL = bendArm - reachArm * 0.3 * swingArm, elbowR = bendArm + reachArm * 0.3 * swingArm;
+    let chestX = -this.lean, chestY = 0, headY = 0, headX = this.lean * 0.75;
+    // Idle: arms hang with a slight bend and sway with the breath; now and then a look to one side.
+    armL += still * (0.05 + breathe * 1.5);
+    armR += still * (0.05 + breathe * 1.5);
+    const calm = this.ownEyes ? 0 : still;
+    const glance = Math.sin(this.time * 0.37) * Math.sin(this.time * 0.83 + 1);
+    headY += calm * Math.sign(glance) * smooth(clamp01(Math.abs(glance) * 2.2 - 0.7)) * 0.45;
+    headX += calm * (0.03 * Math.sin(this.time * 0.6) - 0.02);
+    this.air += ((airborne ? 1 : 0) - this.air) * Math.min(1, dt * 14);
+    if (this.air > 0.01) {
+      // Tucked: one knee up, the other leg trailing, arms out and forward for balance.
+      const k = this.air;
+      legL = mix(legL, 0.75, k); legR = mix(legR, -0.1, k); kneeL = mix(kneeL, -1.05, k); kneeR = mix(kneeR, -0.65, k);
+      armL = mix(armL, 0.6, k); armR = mix(armR, 0.35, k); elbowL = mix(elbowL, 0.7, k); elbowR = mix(elbowR, 0.6, k);
+      bob *= 1 - k; flat *= 1 - k; toes = mix(toes, -0.35, k);
     }
 
     // Caged: sitting on the floor against the bars, legs out in front, knees a little
@@ -338,7 +409,7 @@ export class CharacterRig {
       elbowL = mix(elbowL, 0.8, k); elbowR = mix(elbowR, 0.8, k);
       chestX = mix(chestX, -0.3, k);
       headX = mix(headX, -0.55, k);
-      bob *= 1 - k;
+      bob *= 1 - k; flat *= 1 - k;
     }
 
     // Bench: the feet are on the seat, so the hips drop onto it, thighs go forward and
@@ -357,7 +428,7 @@ export class CharacterRig {
         elbowL = mix(elbowL, 0.35, k); elbowR = mix(elbowR, 0.35, k);
         chestX = mix(chestX, -0.18, k);
       }
-      bob *= 1 - k;
+      bob *= 1 - k; flat *= 1 - k;
     }
 
     // Astride a horse: thighs round its barrel, hands in the mane; on the way up one leg swings
@@ -375,11 +446,11 @@ export class CharacterRig {
       splayL = -0.62 * k - 0.3 * flyL; splayR = 0.62 * k + 0.3 * flyR + 3.4 * k * (1 - k);
       armL = mix(armL, 1.2 + p * 0.3, k); elbowL = mix(elbowL, 0.45, k);
       armR = mix(armR, 1.2 + p * 0.3 + 1.1 * loose, k); elbowR = mix(elbowR, 0.45 + 0.3 * loose, k);
-      reach = 0.22 * k;
+      reach = 0.36 * k;
       chestX = mix(chestX, -0.22 - p * 0.55, k);
       chestY = mix(chestY, Math.sin(t * 5.1 + 1) * 0.18 * wild, k);
-      headX = mix(headX, 0.2 + p * 0.25, k);
-      bob *= 1 - k;
+      headX = mix(headX, 0.2 + p * 0.25, k); headY *= 1 - k;
+      bob *= 1 - k; flat *= 1 - k;
     }
 
     // Milking: low on the stool, knees apart round the bucket, leaning in, the hands pulling in turn;
@@ -406,13 +477,14 @@ export class CharacterRig {
       const l = hand(0), r = hand(1);
       armL = mix(armL, l.arm, k); elbowL = mix(elbowL, l.elbow, k); inL = l.inward * k;
       armR = mix(armR, r.arm, k); elbowR = mix(elbowR, r.elbow, k); inR = r.inward * k;
-      bob *= 1 - k;
+      headY *= 1 - k;
+      bob *= 1 - k; flat *= 1 - k;
     }
 
     // Downed: knees buckle (first 40%), then the body tips forward onto the ground,
     // arms thrown out past the head, face turned to the side.
     this.fall = Math.min(1, Math.max(0, this.fall + (downed ? dt / 1.1 : -dt / 0.6)));
-    let tipX = 0;
+    let tipX = 0, twist = 0;
     if (this.fall > 0) {
       const k = smooth(Math.min(1, this.fall / 0.4));
       const tip = smooth(Math.max(0, (this.fall - 0.4) / 0.6));
@@ -423,14 +495,17 @@ export class CharacterRig {
       legR = mix(legR, 0.06 * tip, k);
       kneeL = mix(kneeL, mix(-1.55, -0.2, tip), k);
       kneeR = mix(kneeR, mix(-1.55, -0.1, tip), k);
-      armL = mix(armL, mix(0.25, 2.7, tip), k);
-      armR = mix(armR, mix(0.2, 2.3, tip), k);
-      elbowL = mix(elbowL, mix(0.4, 0.25, tip), k);
-      elbowR = mix(elbowR, mix(0.4, 0.5, tip), k);
+      armL = mix(armL, mix(0.25, 2.95, tip), k);
+      armR = mix(armR, mix(0.2, 2.85, tip), k);
+      elbowL = mix(elbowL, mix(0.4, 0.3, tip), k);
+      elbowR = mix(elbowR, mix(0.4, 0.9, tip), k);
+      // On the ground the elbows point outward, so the forearms lie flat.
+      twist = 1.25 * tip * k;
       chestX = mix(chestX, -0.3 * (1 - tip), k);
       headX = mix(headX, mix(-0.5, 0.45, tip), k);
       headY = mix(headY, 0.7 * tip, k);
-      bob *= 1 - k;
+      bob *= 1 - k; flat *= 1 - k;
+      toes = mix(toes, -1.05, k);
       tipX = -1.45 * tip * k;
       // A downed character does nothing else.
       if (this.fall > 0.2) this.action = null;
@@ -444,10 +519,10 @@ export class CharacterRig {
       this.crawlPhase += dt * (speed / 0.6) * Math.PI;
       if (this.crawl > 0.01) {
         const c = this.crawl, cs = Math.sin(this.crawlPhase), cc = Math.cos(this.crawlPhase);
-        armL = mix(armL, 2.55 + 0.45 * cs, c);
-        armR = mix(armR, 2.55 - 0.45 * cs, c);
-        elbowL = mix(elbowL, 0.25 + 0.75 * Math.max(0, -cs), c);
-        elbowR = mix(elbowR, 0.25 + 0.75 * Math.max(0, cs), c);
+        armL = mix(armL, 2.72 + 0.33 * cs, c);
+        armR = mix(armR, 2.72 - 0.33 * cs, c);
+        elbowL = mix(elbowL, 0.25 + 1.1 * Math.max(0, -cs), c);
+        elbowR = mix(elbowR, 0.25 + 1.1 * Math.max(0, cs), c);
         legL = mix(legL, 0.25 * Math.max(0, -cs), c);
         legR = mix(legR, 0.25 * Math.max(0, cs), c);
         kneeL = mix(kneeL, -0.2 - 0.9 * Math.max(0, -cs), c);
@@ -461,26 +536,38 @@ export class CharacterRig {
     }
 
     // One-shot actions override the upper body.
+    let brace = 0;
     const a = this.action;
     if (a) {
       a.t += dt;
       const k = Math.min(1, a.t / a.dur);
       if (a.kind === "swing") {
-        // Club raised up and back over the shoulder, then brought down and across in front.
-        armR = k < 0.3 ? -2.4 * (k / 0.3) : -2.4 + ((k - 0.3) / 0.7) * 3.0;
-        elbowR = 0.35;
-        chestY = k < 0.3 ? 0.3 * (k / 0.3) : 0.3 - ((k - 0.3) / 0.7) * 0.7;
-        chestX = -this.lean - (k > 0.3 ? 0.2 * Math.sin(Math.PI * (k - 0.3) / 0.7) : 0);
+        // Club heaved up over the shoulder, the body turning back with it; then down and across in
+        // front, hips first, the shoulders following, and through to the other side.
+        const up = smooth(clamp01(k / 0.3)), hit = clamp01((k - 0.3) / 0.7), down = hit * hit * (1.9 - 0.9 * hit);
+        const from = armR;
+        armR = k < 0.3 ? mix(from, 2.75, up) : mix(2.75, 0.4, down);
+        elbowR = k < 0.3 ? mix(elbowR, 1.25, up) : mix(1.25, 0.12, smooth(clamp01(hit * 1.5)));
+        inR = mix(-0.35 * up, 0.55, down);
+        armL = mix(armL, mix(0.75, -0.55, down), up); elbowL = mix(elbowL, 0.8, up);
+        chestY = mix(-0.5 * up, 0.55, down);
+        chestX = -this.lean + mix(0.14 * up, -0.34, down);
+        headY = -chestY * 0.8; headX = mix(headX, 0.12, down);
+        hipsY -= 0.06 * down;
+        brace = 0.8 * up * (1 - this.stride);
       } else if (a.kind === "slam") {
         // No wind-up: both arms strike down from overhead at once (bent forward, knees
-        // giving), hold, recover.
-        const down = Math.min(1, k / 0.15);
-        const rec = k > 0.6 ? (k - 0.6) / 0.4 : 0;
-        armL = armR = (-2.9 + 3.6 * down) * (1 - rec);
-        elbowL = elbowR = 0.4;
-        chestX = -this.lean - down * 0.5 * (1 - rec);
-        hipsY = -0.12 * down * (1 - rec);
-        kneeL = kneeR = -0.4 * down * (1 - rec);
+        // giving), the blow runs back up through the body, hold, recover.
+        const down = clamp01(k / 0.15), rec = smooth(clamp01((k - 0.6) / 0.4));
+        const jolt = k > 0.15 ? Math.sin((k - 0.15) * 40) * Math.exp(-(k - 0.15) * 14) : 0;
+        const hold = 1 - rec;
+        armL = armR = mix(mix(2.9, 0.62, down) + 0.22 * jolt, armR, rec);
+        elbowL = elbowR = mix(0.3, 0.2, rec);
+        inL = inR = 0.42 * hold;
+        chestX = -this.lean - (0.72 * down - 0.1 * jolt) * hold;
+        headX = mix(0.45 * down, headX, rec);
+        hipsY -= (0.2 * down - 0.03 * jolt) * hold;
+        brace = down * hold;
       } else if (a.kind === "scan") {
         // Arm raised forward, head sweeping side to side.
         armL = 1.6 * Math.sin(Math.PI * k);
@@ -499,7 +586,7 @@ export class CharacterRig {
         const flail = Math.sin(a.t * 22) * (1 - smooth(Math.min(1, k / 0.45)));
         tipX = 1.45 * f;
         hipsY = -0.72 * f;
-        bob *= 1 - f;
+        bob *= 1 - f; flat *= 1 - f;
         // The legs go up and over first, then drop.
         const high = 0.95 * (1 - smooth(Math.min(1, Math.max(0, k - 0.42) / 0.3)));
         legL = mix(legL, 0.5 + high + 0.5 * flail, f); legR = mix(legR, 0.25 + high - 0.5 * flail, f);
@@ -511,26 +598,57 @@ export class CharacterRig {
       if (k >= 1) this.action = null;
     }
 
-    // Running wobble: the hips roll toward the planted foot, the shoulders counter-roll and
-    // twist a little, and the head lags behind; grows with speed, strongest when sprinting.
-    const run = Math.min(1, Math.max(0, (speed - 2.5) / 3.5)) * this.stride * (1 - this.fall) * (airborne || this.sit > 0.5 || this.slump > 0.5 ? 0 : 1);
-    const wob = Math.sin(this.phase);
-    const hipsRoll = wob * 0.065 * run + Math.sin(this.crawlPhase) * 0.09 * this.crawl;
-    const chestRoll = -wob * 0.09 * run;
-    const twist = Math.cos(this.phase) * 0.1 * run;
-    this.hips.position.y = 0.86 + bob + hipsY + breathe * (1 - this.fall);
-    this.hips.rotation.set(tipX, 0, hipsRoll);
-    this.chest.rotation.set(chestX + breathe * 0.5, chestY + twist, chestRoll);
-    this.head.rotation.set(headX, headY - twist * 0.6, -chestRoll * 0.5 + Math.sin(this.phase * 2) * 0.03 * run);
-    this.legL.rotation.set(legL, 0, splayL);
-    this.legR.rotation.set(legR, 0, splayR);
+    // A blow is struck from a wide stance: left foot forward, right foot back, soles down.
+    if (brace > 0 && flat > 0.5) {
+      const down = HIP_UP + bob + hipsY, a = legTo(0.24, down), b = legTo(-0.26, down);
+      legL = mix(legL, a.leg, brace); kneeL = mix(kneeL, a.knee, brace);
+      legR = mix(legR, b.leg, brace); kneeR = mix(kneeR, b.knee, brace);
+    }
+
+    // The hips drop on the side of the lifted foot and turn with the forward leg; the shoulders turn
+    // the other way and the head stays on where it is going.
+    const go = this.stride * (1 - this.fall) * flat * (1 - this.air);
+    const roll = -0.05 * step * go, yaw = -0.09 * Math.cos(this.phase) * go;
+    const turn = Math.cos(this.phase - 0.25) * mix(0.16, 0.26, rush) * go;
+    const crawlRoll = Math.sin(this.crawlPhase) * 0.09 * this.crawl;
+    this.hips.position.set(swayX * flat, HIPS_Y + bob + hipsY, 0);
+    this.hips.rotation.set(tipX, yaw, roll + crawlRoll);
+    this.chest.rotation.set(chestX + breathe * 0.8, chestY - yaw + turn, -roll * 1.6);
+    this.head.rotation.set(headX - breathe * 0.5, headY - turn * 0.85, roll * 0.6 + Math.sin(this.phase * 2 - 0.5) * 0.02 * go * rush);
+    // The legs undo the hips' sway, so the feet stay where they stand.
+    const plumb = (-swayX / HIP_UP) * flat;
+    this.legL.rotation.set(legL, -yaw, splayL + plumb - roll);
+    this.legR.rotation.set(legR, -yaw, splayR + plumb - roll);
     this.kneeL.rotation.x = kneeL;
     this.kneeR.rotation.x = kneeR;
-    this.armL.rotation.set(armL, 0, reach + inL - 0.06 * (1 - this.stride) * (1 - this.milkK));
-    this.armR.rotation.set(armR, 0, 0.06 * (1 - this.stride) * (1 - this.milkK) - reach - inR);
-    this.elbowL.rotation.x = elbowL;
-    this.elbowR.rotation.x = elbowR;
+    const ankle = (pitch: number, leg: number, knee: number) => Math.min(0.7, Math.max(-1.1, (pitch * this.stepping - leg - knee) * flat + toes));
+    this.footL.rotation.x = ankle(fl.pitch, legL, kneeL);
+    this.footR.rotation.x = ankle(fr.pitch, legR, kneeR);
+    const out = (0.06 + breathe * 0.8) * still + 0.05 * this.stride + 0.35 * this.air;
+    const pose: ArmPose = [armL, reach + inL - out * (1 - this.milkK), elbowL, armR, out * (1 - this.milkK) - reach - inR, elbowR];
+    // Out of a blow the arms come back by themselves: no jump from its last moment.
+    if (this.action) { this.held = pose; this.release = 1; }
+    else if (this.release > 0) {
+      this.release = Math.max(0, this.release - dt / 0.18);
+      const k = smooth(this.release);
+      for (let i = 0; i < pose.length; i++) pose[i] = mix(pose[i]!, this.held[i]!, k);
+    }
+    this.armL.rotation.set(pose[0], -twist, pose[1]);
+    this.armR.rotation.set(pose[3], twist, pose[4]);
+    this.elbowL.rotation.x = pose[2];
+    this.elbowR.rotation.x = pose[5];
+    if (this.hem) {
+      // The coat streams out behind and swings on after a stop (a damped spring).
+      const want = (-0.1 * this.stride - 0.3 * rush * this.stride + 0.05 * step * this.stride) * flat;
+      const h = Math.min(dt, 0.05);
+      this.hemV += ((want - this.hemX) * 90 - this.hemV * 9) * h;
+      this.hemX = Math.max(-0.7, Math.min(0.35, this.hemX + this.hemV * h));
+      this.hem.rotation.set(this.hemX - chestX * 0.12 * flat, 0, -roll * 1.5 + Math.sin(this.time * 0.9) * 0.012);
+    }
   }
+  private air = 0;
+  private release = 0;
+  private held: ArmPose = [0, 0, 0, 0, 0, 0];
 
   /** Head pitch follows the view a little (looking up tips the head back). */
   look(pitch: number): void {

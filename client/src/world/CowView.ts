@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { COWS, CowMode, type CowCoat, type NetCow } from "@niddynight/shared";
 import { bakeSkinned } from "../player/bakeSkinned.js";
+import { eyes, neckBind, part, patched } from "../player/figure.js";
 
 const box = (w: number, h: number, d: number, x = 0, y = 0, z = 0) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
 const lambert = (color: number) => new THREE.MeshLambertMaterial({ color, flatShading: true });
@@ -8,13 +9,13 @@ const mesh = (g: THREE.BufferGeometry, m: THREE.Material) => new THREE.Mesh(g, m
 const pivot = (x: number, y: number, z: number, ...kids: THREE.Object3D[]) => {
   const g = new THREE.Group();
   g.position.set(x, y, z);
-  g.add(...kids);
+  if (kids.length) g.add(...kids);
   return g;
 };
 const PINK = lambert(0xd99a92), TEAT = lambert(0xc47f78), NOSTRIL = lambert(0x6d3f3c), HORN = lambert(0xd8cbb0), HOOF = lambert(0x2a2422), HAY = lambert(0xb09a4e);
-const EYE = new THREE.MeshBasicMaterial({ color: 0x0c0a0a });
+const EYE = 0x0c0a0a;
 
-interface Coat { base: THREE.Material; patch: THREE.Material | null; head: THREE.Material; blaze: THREE.Material | null; muzzle: THREE.Material; sock: THREE.Material; tuft: THREE.Material }
+interface Coat { base: THREE.MeshLambertMaterial; patch: THREE.MeshLambertMaterial | null; head: THREE.MeshLambertMaterial; blaze: THREE.MeshLambertMaterial | null; muzzle: THREE.MeshLambertMaterial; sock: THREE.MeshLambertMaterial; tuft: THREE.MeshLambertMaterial }
 const WHITE = lambert(0xe4dfd5), BLACK = lambert(0x1d1b1e), BROWN = lambert(0x74401f), DARK = lambert(0x4d2a15), CREAM = lambert(0xd3b98c), TAN = lambert(0xb3925f), RUST = lambert(0x8d4724);
 const COATS: Record<CowCoat, Coat> = {
   holstein: { base: WHITE, patch: BLACK, head: BLACK, blaze: WHITE, muzzle: PINK, sock: WHITE, tuft: BLACK },
@@ -23,7 +24,18 @@ const COATS: Record<CowCoat, Coat> = {
   cream: { base: CREAM, patch: null, head: CREAM, blaze: null, muzzle: PINK, sock: TAN, tuft: TAN },
   brownWhite: { base: WHITE, patch: RUST, head: RUST, blaze: WHITE, muzzle: PINK, sock: WHITE, tuft: RUST },
 };
-/** Patches: which side (-1, 1; 0: over the back), along the body, up, and size along and up. */
+/** The same on the modelled body: rounded blots, each a middle and its reach (across, up, along), with a wavering edge. */
+const BLOTS: Record<"holstein" | "brownWhite", Array<[number, number, number, number, number, number]>> = {
+  holstein: [[-0.26, 1.28, -0.42, 0.42, 0.34, 0.27], [0.34, 1.08, -0.4, 0.2, 0.3, 0.2], [0.05, 1.42, 0.42, 0.46, 0.3, 0.26], [-0.36, 0.98, 0.12, 0.16, 0.2, 0.19], [0.36, 1.12, 0.8, 0.2, 0.3, 0.2], [0.36, 0.92, 0.08, 0.13, 0.15, 0.14], [-0.34, 1.12, 0.74, 0.18, 0.24, 0.17]],
+  brownWhite: [[0.02, 1.36, -0.16, 0.6, 0.44, 0.5], [0.22, 1.25, 0.74, 0.32, 0.36, 0.22], [-0.3, 1.1, 0.68, 0.22, 0.32, 0.17], [-0.36, 0.9, -0.2, 0.16, 0.2, 0.3]],
+};
+const blots = (coat: "holstein" | "brownWhite") => (p: THREE.Vector3): number => {
+  // Never on the udder.
+  if (p.y < 0.7 && p.z > 0.2) return 1;
+  const waver = 0.09 * Math.sin(p.z * 13 + p.y * 8) + 0.05 * Math.sin(p.y * 17 - p.z * 9);
+  return Math.min(...BLOTS[coat].map(([x, y, z, a, b, c]) => Math.hypot((p.x - x) / a, (p.y - y) / b, (p.z - z) / c))) - 1 + waver;
+};
+/** Patches of the plain shapes: which side (-1, 1; 0: over the back), along the body, up, and size along and up. */
 const PATCHES: Record<"holstein" | "brownWhite", Array<[number, number, number, number, number]>> = {
   holstein: [[0, -0.42, 0, 0.34, 0], [0, 0.42, 0, 0.42, 0], [-1, -0.42, 1.2, 0.42, 0.3], [1, -0.4, 1.16, 0.36, 0.38], [-1, 0.1, 1.02, 0.3, 0.3], [1, 0.44, 1.17, 0.5, 0.36], [-1, 0.55, 1.2, 0.4, 0.3], [1, 0.03, 0.96, 0.22, 0.2]],
   brownWhite: [[0, -0.15, 0, 0.7, 0], [0, 0.66, 0, 0.3, 0], [-1, -0.2, 1.14, 0.75, 0.42], [1, -0.24, 1.18, 0.62, 0.34], [1, 0.6, 1.14, 0.36, 0.42], [-1, 0.64, 1.1, 0.3, 0.3]],
@@ -45,7 +57,7 @@ const POSES: Record<number, Pose> = {
 };
 
 /**
- * One of the dairy barn's cows: built from boxes like the people and the other animals, one draw call
+ * One of the dairy barn's cows: modelled parts on pivots like the people and the other animals, one draw call
  * plus its eyes. It never leaves its stall, so it is always drawn; out of earshot, where the server
  * says nothing about it, it just stands and chews.
  */
@@ -73,6 +85,10 @@ export class CowView {
   constructor(scene: THREE.Scene, index: number) {
     const def = COWS[index]!, c = COATS[def.coat];
     this.time = index * 11.7; // no two in step
+    const tints = { fabric: c.base.color, hay: c.tuft.color, soil: c.muzzle.color, tile: (c.blaze ?? c.head).color, concrete: c.sock.color, bark: c.head.color };
+    const ratio = new THREE.Color();
+    if (c.patch) { const a = c.patch.color, b = c.base.color; ratio.setRGB(a.r / b.r, a.g / b.g, a.b / b.b); }
+    const plainTrunk = () => {
     const trunk = [
       mesh(box(0.7, 0.56, 1.4, 0, 1.06, 0.1), c.base), // barrel
       mesh(box(0.5, 0.2, 1.2, 0, 0.74, 0.06), c.base), // belly, narrower
@@ -87,35 +103,42 @@ export class CowView {
     // Udder and teats, behind the belly and as wide as its edge.
     trunk.push(mesh(box(0.53, 0.2, 0.38, 0, 0.61, 0.5), PINK), mesh(box(0.44, 0.07, 0.3, 0, 0.5, 0.5), PINK));
     for (const x of [-0.17, 0.17]) for (const z of [0.415, 0.585]) trunk.push(mesh(box(0.045, 0.11, 0.045, x * 1.2, 0.44, z), TEAT));
+    return trunk;
+    };
+    const trunk = part("cow.trunk", plainTrunk, { tints, finish: c.patch ? patched(blots(def.coat as "holstein" | "brownWhite"), ratio) : undefined });
 
     const ear = (side: number) => {
-      const e = pivot(side * 0.115, 0.08, 0.03, mesh(box(0.17, 0.09, 0.04, side * 0.085), c.head), mesh(box(0.12, 0.05, 0.012, side * 0.085, -0.005, -0.024), PINK));
+      const e = pivot(side * 0.115, 0.08, 0.03, ...part("cow.ear", () => [mesh(box(0.17, 0.09, 0.04, side * 0.085), c.head), mesh(box(0.12, 0.05, 0.012, side * 0.085, -0.005, -0.024), PINK)], { mirror: side < 0, tints }));
       this.ears.push(e);
       return e;
     };
-    this.jaw = pivot(0, -0.07, -0.1, mesh(box(0.13, 0.04, 0.26, 0, -0.02, -0.12), c.muzzle));
-    this.head = pivot(0, 0, -0.26,
+    this.jaw = pivot(0, -0.07, -0.1, ...part("cow.jaw", () => [mesh(box(0.13, 0.04, 0.26, 0, -0.02, -0.12), c.muzzle)], { tints }));
+    this.head = pivot(0, 0, -0.26, ...part("cow.head", () => [
       mesh(box(0.23, 0.24, 0.2, 0, 0.02, -0.02), c.head), mesh(box(0.18, 0.18, 0.18, 0, 0.0, -0.19), c.head),
       mesh(box(0.195, 0.14, 0.1, 0, -0.01, -0.31), c.muzzle),
       mesh(box(0.03, 0.03, 0.01, -0.05, 0.015, -0.362), NOSTRIL), mesh(box(0.03, 0.03, 0.01, 0.05, 0.015, -0.362), NOSTRIL),
       ...(c.blaze ? [mesh(box(0.08, 0.012, 0.26, 0, 0.1, -0.16), c.blaze), mesh(box(0.1, 0.13, 0.012, 0, 0.08, -0.122), c.blaze)] : []),
-      ...[-1, 1].flatMap((s) => [mesh(box(0.1, 0.045, 0.045, s * 0.13, 0.145, 0.04), HORN), mesh(box(0.035, 0.09, 0.035, s * 0.175, 0.2, 0.035), HORN), mesh(box(0.012, 0.045, 0.05, s * 0.117, 0.045, -0.07), EYE)]),
+      ...[-1, 1].flatMap((s) => [mesh(box(0.1, 0.045, 0.045, s * 0.13, 0.145, 0.04), HORN), mesh(box(0.035, 0.09, 0.035, s * 0.175, 0.2, 0.035), HORN)]),
       mesh(box(0.13, 0.05, 0.09, 0, 0.155, 0), c.head), // poll
-      this.jaw, ear(-1), ear(1));
-    this.neck = pivot(0, 1.14, -0.62, mesh(box(0.28, 0.42, 0.3, 0, -0.03, 0), c.head === c.base || c.patch ? c.head : c.base), mesh(box(0.23, 0.3, 0.26, 0, -0.01, -0.18), c.head), this.head);
-    this.tailEnd = pivot(0, -0.36, 0, mesh(box(0.035, 0.3, 0.035, 0, -0.14), c.base), mesh(box(0.075, 0.19, 0.075, 0, -0.36), c.tuft), mesh(box(0.04, 0.08, 0.04, 0, -0.48), c.tuft));
-    this.tail = pivot(0, 1.34, 0.94, mesh(box(0.045, 0.37, 0.045, 0, -0.18), c.base), this.tailEnd);
+    ], { tints }), eyes([-1, 1].map((s) => [new THREE.IcosahedronGeometry(1).scale(0.016, 0.022, 0.026).translate(s * 0.112, 0.044, -0.073), EYE])), this.jaw, ear(-1), ear(1));
+    this.body = pivot(0, 0, 0, ...trunk);
+    this.neck = pivot(0, 1.14, -0.62, this.head);
+    this.neck.add(...part("cow.neck", () => [mesh(box(0.28, 0.42, 0.3, 0, -0.03, 0), c.head === c.base || c.patch ? c.head : c.base), mesh(box(0.23, 0.3, 0.26, 0, -0.01, -0.18), c.head)], { tints, bind: neckBind(this.neck, this.body, "ahead", 0.12) }));
+    this.tailEnd = pivot(0, -0.36, 0, ...part("cow.tailend", () => [mesh(box(0.035, 0.3, 0.035, 0, -0.14), c.base), mesh(box(0.075, 0.19, 0.075, 0, -0.36), c.tuft), mesh(box(0.04, 0.08, 0.04, 0, -0.48), c.tuft)], { tints }));
+    this.tail = pivot(0, 1.34, 0.94, ...part("cow.tail", () => [mesh(box(0.045, 0.37, 0.045, 0, -0.18), c.base)], { tints }), this.tailEnd);
     for (const front of [true, false]) for (const side of [-1, 1]) {
-      const knee = pivot(0, -BONE, 0, mesh(box(0.13, 0.11, 0.14), c.base), mesh(box(0.1, BONE - 0.06, 0.11, 0, -BONE / 2 + 0.02), c.sock), mesh(box(0.135, 0.085, 0.16, 0, -BONE + 0.0425, -0.015), HOOF));
-      const hip = pivot(side * 0.22, HIP, front ? -0.55 : 0.8, mesh(box(0.16, BONE + 0.12, front ? 0.18 : 0.22, 0, -BONE / 2 + 0.06), c.base), knee);
+      const mirror = side < 0, name = front ? "cow.fore" : "cow.hind";
+      const knee = pivot(0, -BONE, 0, ...part(`${name}shin`, () => [mesh(box(0.13, 0.11, 0.14), c.base), mesh(box(0.1, BONE - 0.06, 0.11, 0, -BONE / 2 + 0.02), c.sock), mesh(box(0.135, 0.085, 0.16, 0, -BONE + 0.0425, -0.015), HOOF)], { mirror, tints }));
+      const hip = pivot(side * 0.22, HIP, front ? -0.55 : 0.8, ...part(`${name}leg`, () => [mesh(box(0.16, BONE + 0.12, front ? 0.18 : 0.22, 0, -BONE / 2 + 0.06), c.base)], { mirror, tints }), knee);
       this.legs.push({ hip, knee });
     }
-    this.body = pivot(0, 0, 0, ...trunk, this.neck, this.tail, ...this.legs.map((l) => l.hip));
+    this.body.add(this.neck, this.tail, ...this.legs.map((l) => l.hip));
     this.root.add(this.body);
     this.root.name = `cow-view-${index}`;
-    this.skin = bakeSkinned(this.root, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), new THREE.Sphere(new THREE.Vector3(0, 0.9, 0), 2));
+    this.skin = bakeSkinned(this.root, new THREE.MeshLambertMaterial({ vertexColors: true }), new THREE.Sphere(new THREE.Vector3(0, 0.9, 0), 2));
     // What is left of the hay in front of it.
-    this.hay = mesh(box(0.6, 0.12, 0.26, def.heading === 0 ? 0.15 : -0.15, 0.6, -1.26), HAY);
+    this.hay = part("cow.hay", () => [mesh(box(0.6, 0.12, 0.26), HAY)])[0] as THREE.Mesh;
+    this.hay.geometry.translate(def.heading === 0 ? 0.15 : -0.15, 0.6, -1.26);
     this.hay.visible = false;
     this.root.add(this.hay);
     this.root.position.set(def.x, 0, def.z);

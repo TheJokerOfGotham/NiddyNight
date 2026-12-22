@@ -4,6 +4,9 @@
  */
 import * as THREE from "three";
 
+/** A cell as one number. Two cells may share it: that costs a few comparisons, never a wrong result. */
+const cellOf = (...v: number[]): number => { let h = 17; for (const x of v) h = Math.imul(h ^ (x + 0x9e37), 0x2c1b3c6d) ^ (h >>> 13); return h; };
+
 export interface Clash { at: [number, number, number]; normal: [number, number, number]; area: number; gap: number; a: number; b: number; diff: number }
 
 /** What the detector compares, as plain numbers per triangle: 3 corners, 3 linear colours, 3 detail UVs, one detail layer. */
@@ -33,7 +36,7 @@ export class Faces {
 
   /** Pairs closer than `gap` (m) that overlap by more than `minArea` (m²) and differ by more than `minDiff` in colour or have another pattern. */
   clashes(gap = 0.0004, minArea = 0.0004, minDiff = 0.06): Clash[] {
-    const cells = new Map<string, number[]>(), N = 0.05, D = 0.02, S = 1.5, out: Clash[] = [];
+    const cells = new Map<number, number[]>(), N = 0.05, D = 0.02, S = 1.5, out: Clash[] = [];
     const span = (v: number, tol: number, size: number) => { const a = Math.floor((v - tol) / size), b = Math.floor((v + tol) / size); return a === b ? [a] : [a, b]; };
     const { tris, normals } = this;
     tris.forEach((t, i) => {
@@ -42,16 +45,16 @@ export class Faces {
       const lo = (k: number) => Math.floor(Math.min(t[k]!, t[k + 3]!, t[k + 6]!) / S), hi = (k: number) => Math.floor(Math.max(t[k]!, t[k + 3]!, t[k + 6]!) / S);
       for (const a of span(nx, 0.002, N)) for (const b of span(ny, 0.002, N)) for (const c of span(nz, 0.002, N)) for (const e of span(d, gap + 0.002, D)) {
         for (let p = lo(u); p <= hi(u); p++) for (let q = lo(v); q <= hi(v); q++) {
-          const key = `${a},${b},${c},${e},${p},${q}`, list = cells.get(key);
+          const key = cellOf(a, b, c, e, p, q), list = cells.get(key);
           if (list) list.push(i); else cells.set(key, [i]);
         }
       }
     });
     const seen = new Set<number>();
     for (const list of cells.values()) for (let x = 0; x < list.length; x++) for (let y = x + 1; y < list.length; y++) {
-      const i = list[x]!, j = list[y]!, s = tris[i]!, t = tris[j]!, n = normals[i]!, m = normals[j]!;
-      if (n[0]! * m[0]! + n[1]! * m[1]! + n[2]! * m[2]! < 0.99999) continue;
-      const id = i * tris.length + j;
+      const i = list[x]!, j = list[y]!, n = normals[i]!, m = normals[j]!;
+      if (n[0]! * m[0]! + n[1]! * m[1]! + n[2]! * m[2]! < 0.99999 || i === j) continue;
+      const s = tris[i]!, t = tris[j]!, id = i * tris.length + j;
       if (seen.has(id)) continue;
       seen.add(id);
       const poly = overlap(s, t, n);
@@ -73,9 +76,9 @@ export class Faces {
  * `faces` is everything that is drawn.
  */
 export function visible(clashes: Clash[], faces: Faces): Clash[] {
-  const S = 1, R = 2, cells = new Map<string, number[]>();
-  const wanted = new Set<string>();
-  const key = (i: number, j: number, k: number) => `${i},${j},${k}`;
+  const S = 1, R = 2, cells = new Map<number, number[]>();
+  const wanted = new Set<number>();
+  const key = cellOf;
   for (const c of clashes) for (let i = -R; i <= R; i++) for (let j = -R; j <= R; j++) for (let k = -R; k <= R; k++) wanted.add(key(Math.floor(c.at[0] / S) + i, Math.floor(c.at[1] / S) + j, Math.floor(c.at[2] / S) + k));
   faces.tris.forEach((t, n) => {
     const lo = [0, 1, 2].map((k) => Math.floor(Math.min(t[k]!, t[k + 3]!, t[k + 6]!) / S)), hi = [0, 1, 2].map((k) => Math.floor(Math.max(t[k]!, t[k + 3]!, t[k + 6]!) / S));
@@ -89,7 +92,7 @@ export function visible(clashes: Clash[], faces: Faces): Clash[] {
   return clashes.filter((c) => {
     const near = new Set<number>(), [nx, ny, nz] = c.normal;
     for (let i = -R; i <= R; i++) for (let j = -R; j <= R; j++) for (let k = -R; k <= R; k++) for (const n of cells.get(key(Math.floor(c.at[0] / S) + i, Math.floor(c.at[1] / S) + j, Math.floor(c.at[2] / S) + k)) ?? []) near.add(n);
-    const o = [c.at[0] + nx * 0.003, c.at[1] + ny * 0.003, c.at[2] + nz * 0.003];
+    const o = [c.at[0] + nx * 0.001, c.at[1] + ny * 0.001, c.at[2] + nz * 0.001];
     let seen = 0;
     for (let r = 0; r < 24; r++) {
       const y = 1 - (2 * (r + 0.5)) / 24, a = r * 2.39996, q = Math.sqrt(1 - y * y);

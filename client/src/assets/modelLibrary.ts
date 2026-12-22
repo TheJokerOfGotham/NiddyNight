@@ -27,7 +27,8 @@ export async function loadModels(base = "/assets/"): Promise<void> {
       const late = new Promise<never>((_, reject) => { timer = window.setTimeout(() => reject(new Error("timed out")), TIMEOUT_MS); });
       const gltf = await Promise.race([loader.loadAsync(base + path), late]);
       gltf.scene.traverse((o) => {
-        if ((o as THREE.Mesh).isMesh) models.set(o.name, normalise((o as THREE.Mesh).geometry));
+        // The loader strips dots from names ("wheelbarrow.wheel") and keeps the original in userData.
+        if ((o as THREE.Mesh).isMesh) models.set((o.userData.name as string | undefined) ?? o.name, normalise((o as THREE.Mesh).geometry));
       });
     } catch (err) {
       console.warn(`[models] ${path} not loaded, using the shapes in code`, err);

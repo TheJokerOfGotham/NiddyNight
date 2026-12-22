@@ -128,7 +128,8 @@ class Model:
         return self.add(bm, color, surface, pos, rot, smooth=smooth, **k)
 
     def cards(self, quads, color, surface="flat", tip=None, **k):
-        """Loose double-sided-material polygons (leaves, blades): lists of points. Not AO-shaded."""
+        """Loose polygons (leaves, blades): lists of points. Not AO-shaded. The map material is single-sided:
+        there, add each one in both windings."""
         bm = bmesh.new()
         for q in quads:
             bm.faces.new([bm.verts.new(p) for p in q])
@@ -286,6 +287,7 @@ def _triangulate(vs, n):
 
 def _farm_material():
     mat = bpy.data.materials.new("farm")
+    mat.use_backface_culling = True  # as in the game: an inside-out face must not look fine here
     mat.use_nodes = True
     nt = mat.node_tree
     bsdf = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED")

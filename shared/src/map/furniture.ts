@@ -424,7 +424,7 @@ const BRASS = 0xb08d3a;
 const PUMPKIN = 0xd2691e;
 
 /** Scarecrow on a staked cross foot: pole, sack shirt, pumpkin head, hat. Arms are a part (they sway). */
-export const scarecrow = (): MapShape[] => [
+export const scarecrow = (): MapShape[] => skinned("scarecrow", [
   box(0, 0.03, 0, 0.6, 0.06, 0.08, C.plankDark), box(0, 0.03, 0, 0.08, 0.06, 0.6, C.plankDark), // foot
   cylinder(0, 1.0, 0, 0.05, 1.9, C.plankDark, { segments: 6 }), // pole
   box(0, 1.33, 0, 0.46, 0.66, 0.26, C.fabricRed), // shirt
@@ -433,13 +433,13 @@ export const scarecrow = (): MapShape[] => [
   cylinder(0, 1.86, 0, 0.19, 0.32, PUMPKIN, { segments: 8 }), // head
   cylinder(0, 2.04, 0, 0.27, 0.03, C.dark, { segments: 8 }), // hat brim
   cylinder(0, 2.13, 0, 0.14, 0.16, C.dark, { segments: 8, radiusTop: 0.12 }), // hat crown
-];
+]);
 /** Scarecrow arms: crossbar, sleeves and straw hands; pivot at the pole (0, 1.6, 0). */
-export const scarecrowArms = (): MapShape[] => [
+export const scarecrowArms = (): MapShape[] => skinned("scarecrow.arms", [
   box(0, 1.6, 0, 1.06, 0.06, 0.06, C.plankDark),
   box(-0.36, 1.6, 0, 0.3, 0.15, 0.15, C.fabricRed), box(0.36, 1.6, 0, 0.3, 0.15, 0.15, C.fabricRed),
   box(-0.55, 1.6, 0, 0.08, 0.1, 0.1, STRAW), box(0.55, 1.6, 0, 0.08, 0.1, 0.1, STRAW),
-];
+]);
 
 /** Small two-door cupboard on short feet. The body is open at the front (shelf inside); the doors are parts. */
 export const cupboard = (): MapShape[] => [

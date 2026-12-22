@@ -32,6 +32,8 @@ The same scripts run in an open Blender through the Blender MCP server: put `ble
   body's space where the part's kit is. Within +2 / -4 cm of the kit's bounds.
 - Fixture in the map: `skinned("<model>", [...shapes])` on its kit. Merged into the map mesh, so no draw call.
   Emissive shapes in a kit stay shapes (light switches control them), so leave their space free.
+- The map material is single-sided: give thin sheets both windings.
+- three.js strips dots from node names; `modelLibrary.ts` reads the original from `userData.name`.
 
 ## Budgets
 

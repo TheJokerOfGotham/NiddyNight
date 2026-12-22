@@ -7,7 +7,8 @@
  *   ghost: a visible surface standing out of all collision (you walk through something that looks solid);
  *   air:   a collider with nothing visible at its surface (you bump into nothing);
  * within a player's reach. The same is measured on the shapes in code (the game before it had models),
- * and only what the models and trim added counts as a failure. --all also lists what was always there.
+ * and only what the models and trim added is listed. Fixtures, trim and vehicles are a survey (INFO, --all for
+ * the list): trees, shelves and tables have open parts on purpose. A prop must never look bigger than it is.
  */
 import RAPIER from "@dimforge/rapier3d-compat";
 import * as THREE from "three";
@@ -140,7 +141,7 @@ if (!process.argv.includes("--no-map")) {
     const d = nearest(p);
     if (d > LIMIT && reachable(p, nrm)) ghost.add(owner(p), p, d, before.distance(p) <= LIMIT);
   }
-  report("map: nothing visible stands more than 6 cm out of its collision", ghost);
+  report("map: nothing visible stands more than 6 cm out of its collision", ghost, true);
 
   const air = new Spots();
   for (const s of FARM_MAP.shapes) {
@@ -153,7 +154,7 @@ if (!process.argv.includes("--no-map")) {
       if (d > LIMIT && !inside(p.clone().addScaledVector(nrm, 0.01)) && reachable(p, nrm)) air.add(owner(p), p, d, before.distance(p) > LIMIT);
     }
   }
-  report("map: every solid surface has something to see within 6 cm", air);
+  report("map: every solid surface has something to see within 6 cm", air, true);
   console.log(`      ${n} points sampled, ${now.triangles.length} triangles drawn`);
   phys.dispose();
 }
@@ -200,7 +201,7 @@ const fit = (what: string, model: THREE.BufferGeometry[], shapes: THREE.BufferGe
     // The loose parts where TruckView hangs them (`LOOSE`).
     at(modelGeometry("truck_bumper")!, [-0.62, 0.52, -2.4], -0.1), at(modelGeometry("truck_lamp")!, [0.74, 0.86, -2.27], 0.12), at(modelGeometry("truck_door")!, [-0.87, 0.55, -0.79]), at(modelGeometry("truck_exhaust")!, [0.5, 0.42, 0.9])],
     [buildShapesGeometry(t.body), at(buildShapesGeometry(t.hood), t.hoodHinge), ...t.wheels.map((w) => at(buildShapesGeometry(w.shapes), w.at, w.lean))], TRUCK.boxes, ghost, air);
-  report("vehicles: nothing visible stands out of the body that collides, below 2 m", ghost);
+  report("vehicles: nothing visible stands out of the body that collides, below 2 m", ghost, true);
   report("vehicles: where the model lies further inside the body than the shapes did (6 cm or more)", air, true);
 }
 

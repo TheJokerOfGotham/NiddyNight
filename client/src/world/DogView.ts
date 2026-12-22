@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { DOG, DogMode, type NetDog } from "@niddynight/shared";
 import { bakeSkinned } from "../player/bakeSkinned.js";
 import { eyes, neckBind, part } from "../player/figure.js";
-import { gait } from "./gait.js";
+import { burst, Leg, Legs, under, type FreeLeg, type LegShape } from "./gait.js";
 import { AnimalTrack, type AnimalSnapshot } from "./AnimalTrack.js";
 
 export type DogSound = "bark" | "growl" | "bite" | "sniff" | "whine" | "pant" | "pee";
@@ -32,29 +32,39 @@ const pivot = (x: number, y: number, z: number, ...kids: THREE.Object3D[]) => {
 const HIP = 0.46;
 const BONE = 0.23;
 const SPINE = 0.56;
+/** Every leg folds forward at its middle joint; the paws lie flat. */
+const LEG: LegShape = { upper: BONE, lower: 0.18, ankle: 0.05, toe: 0.05, bend: -1 };
 
 const BITE_SECONDS = 0.42;
 const BARK_SECONDS = 0.26;
+/** Against a post: when (s) it goes, the drops in the air at once, how long each falls (s), and from where to where (right, up, back). */
+const PEE_FROM = 0.5, PEE_TO = 2.8, DROPS = 16, FALL = 0.26;
+const PEE = { from: new THREE.Vector3(-0.05, 0.33, 0.17), to: new THREE.Vector3(-0.42, 0.01, 0.2) };
 
 /**
- * Where each part wants to be. Leg angles are against the ground, not the body: positive swings
- * the paw forward (the dog faces -z). `drop`: hips below standing height; `pitch`: nose up.
+ * Where each part wants to be. `drop`: hips below standing height; `pitch`: nose up; `front`, `hind`: how far
+ * (m) the paws are in front of the shoulders and hips; `wide`: the hind paws, further apart.
  */
 interface Pose {
   drop: number; pitch: number; roll: number;
-  front: [number, number]; hind: [number, number];
+  front: number; hind: number; wide: number;
   neck: number; head: number; turn: number; tail: number;
 }
-const STAND: Pose = { drop: 0, pitch: 0, roll: 0, front: [0, 0], hind: [0, 0], neck: 0, head: 0, turn: 0, tail: 0 };
+const STAND: Pose = { drop: 0, pitch: 0, roll: 0, front: 0, hind: 0, wide: 0, neck: 0, head: 0, turn: 0, tail: 0 };
+/** Haunches on the ground, forelegs straight. */
+const SAT: Partial<Pose> = { drop: 0.29, pitch: 0.55, front: 0.02, hind: 0.13, wide: 0.035 };
 const POSES: Partial<Record<number, Partial<Pose>>> = {
-  [DogMode.Sniff]: { pitch: -0.2, front: [0.65, -0.78], neck: -1.5, head: 0.35 },
+  [DogMode.Sniff]: { pitch: -0.2, front: 0.04, neck: -1.5, head: 0.35 },
   [DogMode.Pee]: { roll: 0.12, neck: 0.1 },
-  [DogMode.Sit]: { drop: 0.22, pitch: 0.42, hind: [1.25, -0.72], neck: -0.25, head: -0.1, tail: 0.5 },
-  [DogMode.Scratch]: { drop: 0.22, pitch: 0.42, roll: -0.1, hind: [1.25, -0.72], neck: -0.35, head: -0.15, turn: 0.5 },
-  [DogMode.Lie]: { drop: 0.33, front: [1.38, 1.5], hind: [1.3, -1.25], neck: -0.35, head: -0.05, tail: 0.7 },
-  [DogMode.Stretch]: { pitch: -0.36, front: [1.0, 1.05], neck: 0.4, head: 0.25, tail: -0.3 },
-  [DogMode.Alert]: { drop: 0.03, pitch: -0.05, front: [0.15, -0.1], hind: [-0.15, -0.1], neck: -0.35, head: 0.2, tail: -0.4 },
+  [DogMode.Sit]: { ...SAT, neck: -0.25, head: -0.1, tail: 0.85 },
+  [DogMode.Scratch]: { ...SAT, roll: 0.14, neck: -0.5, head: -0.2, turn: 0.55, tail: 0.85 },
+  [DogMode.Lie]: { drop: 0.325, front: 0.4, hind: 0.05, wide: 0.03, neck: -0.35, head: -0.05, tail: 0.7 },
+  [DogMode.Stretch]: { pitch: -0.36, front: 0.33, neck: 0.4, head: 0.25, tail: -0.3 },
+  [DogMode.Alert]: { drop: 0.035, pitch: -0.04, front: 0.03, hind: -0.05, neck: -0.35, head: 0.2, tail: -0.4 },
 };
+const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
+/** When each paw comes forward: diagonal pairs at a trot, hind and front pairs at a run. */
+const offsets = (run: number) => [0.25, 0.75 - 0.42 * run, -0.25 - 0.1 * run, 0.25 - 0.52 * run];
 
 /**
  * The farm dog: a husky (black back and mask, pale belly and legs, blue eyes, curled tail
@@ -66,7 +76,7 @@ export class DogView {
   readonly root = new THREE.Group();
   onSound: ((sound: DogSound, x: number, y: number, z: number) => void) | null = null;
   onStep: ((x: number, y: number, z: number, running: boolean) => void) | null = null;
-  /** Drops flying (`puddle`: what is left on the ground afterwards). */
+  /** What it leaves on the ground (the stream itself is drawn here). `puddle` is always true. */
   onPee: ((x: number, y: number, z: number, puddle: boolean) => void) | null = null;
 
   private readonly body: THREE.Group;
@@ -76,15 +86,16 @@ export class DogView {
   private readonly ears: THREE.Group[] = [];
   private readonly tail: THREE.Group;
   private readonly tailTip: THREE.Group;
-  /** Front left, front right, hind left, hind right: hip and knee. */
-  private readonly legs: Array<{ hip: THREE.Group; knee: THREE.Group }> = [];
+  /** Front left, front right, hind left, hind right. */
+  private readonly legs: Legs;
   private readonly skin: THREE.SkinnedMesh;
+  private readonly stream = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.008, 0), new THREE.MeshLambertMaterial({ color: 0xd9c877 }), DROPS);
   private readonly material = new THREE.MeshLambertMaterial({ vertexColors: true });
 
   readonly track = new AnimalTrack();
   private readonly at: AnimalSnapshot = { t: 0, x: 0, y: 0, z: 0, heading: 0, mode: 0 };
   private mode: number = DogMode.Lie;
-  private readonly pose: Pose = { ...STAND, front: [0, 0], hind: [0, 0] };
+  private readonly pose: Pose = { ...STAND };
   private time = 0;
   private modeTime = 0;
   private speed = 0;
@@ -95,6 +106,8 @@ export class DogView {
   private bites = -1;
   private barkT = BARK_SECONDS;
   private biteT = BITE_SECONDS;
+  /** How far it is into each of these, 0..1, so that nothing jumps when it does something else. */
+  private readonly into = { sniff: 0, calm: 0, down: 0, cock: 0, scratch: 0, wag: 0 };
 
   constructor(scene: THREE.Scene) {
     // The trunk turns about the hips, so it can sit and bow. Everything below is placed from there.
@@ -131,19 +144,30 @@ export class DogView {
       mesh(box(0.22, 0.24, 0.2, 0, 0.08, -0.03), BLACK), mesh(box(0.18, 0.2, 0.06, 0, 0.05, -0.13), PALE), mesh(box(0.24, 0.045, 0.23, 0, 0.05, -0.035), COLLAR)],
       { bind: neckBind(this.neck, this.body, "up", 0.07) }));
     // Tail: up from the rump, curling forward over the back to a white tip.
-    this.tailTip = pivot(0, 0.2, 0, ...part("dog.tailtip", () => [mesh(box(0.1, 0.1, 0.17, 0, 0.03, -0.06), BLACK), mesh(box(0.085, 0.085, 0.1, 0, 0.01, -0.17), WHITE)]));
-    this.tail = pivot(0, 0.17, 0.12, ...part("dog.tail", () => [mesh(box(0.1, 0.22, 0.1, 0, 0.1), BLACK), mesh(box(0.06, 0.18, 0.02, 0, 0.1, -0.055), PALE)]), this.tailTip);
+    this.tailTip = pivot(0, 0.2, 0);
+    this.tail = pivot(0, 0.17, 0.12, this.tailTip);
+    // Both halves bend together where they meet.
+    this.tailTip.add(...part("dog.tailtip", () => [mesh(box(0.1, 0.1, 0.17, 0, 0.03, -0.06), BLACK), mesh(box(0.085, 0.085, 0.1, 0, 0.01, -0.17), WHITE)], { bind: neckBind(this.tailTip, this.tail, "up", 0.05) }));
+    this.tail.add(...part("dog.tail", () => [mesh(box(0.1, 0.22, 0.1, 0, 0.1), BLACK), mesh(box(0.06, 0.18, 0.02, 0, 0.1, -0.055), PALE)],
+      { bind: (p, add) => { const k = clamp01(0.5 + (p.y - 0.2) / 0.1); if (k > 0) add(this.tailTip, k); add(this.tail, 1 - k); } }));
+    const legs: Leg[] = [];
     for (const front of [true, false]) for (const side of [-1, 1]) {
-      const mirror = side < 0;
-      const knee = pivot(0, -BONE, 0, ...part("dog.shin", () => [mesh(box(0.08, BONE, 0.085, 0, -BONE / 2), WHITE), mesh(box(0.095, 0.05, 0.13, 0, -BONE + 0.025, -0.02), PALE)], { mirror }));
-      const hip = pivot(side * 0.1, 0, front ? f : 0, ...part(front ? "dog.foreleg" : "dog.hindleg", () => [mesh(front ? box(0.1, BONE, 0.11, 0, -BONE / 2) : box(0.11, BONE + 0.04, 0.16, 0, -BONE / 2 + 0.03, 0), front ? PALE : GREY)], { mirror }), knee);
-      this.legs.push({ hip, knee });
+      const mirror = side < 0, leg = new Leg(LEG, side * 0.1, front ? -0.005 : -0.012, front ? f : 0);
+      leg.knee.add(...part("dog.shin", () => [mesh(box(0.08, BONE, 0.085, 0, -BONE / 2), WHITE), mesh(box(0.095, 0.05, 0.13, 0, -BONE + 0.025, -0.02), PALE)], { mirror, bind: leg.bindLower(null, 0.015) }));
+      leg.hip.add(...part(front ? "dog.foreleg" : "dog.hindleg", () => [mesh(front ? box(0.1, BONE, 0.11, 0, -BONE / 2) : box(0.11, BONE + 0.04, 0.16, 0, -BONE / 2 + 0.03, 0), front ? PALE : GREY)], { mirror }));
+      legs.push(leg);
     }
-    this.body.add(this.neck, this.tail, ...this.legs.map((l) => l.hip));
+    this.legs = new Legs(legs);
+    this.body.add(this.neck, this.tail, ...legs.map((l) => l.hip));
     this.root.add(this.body);
     this.root.name = "dog-view";
     this.root.position.set(DOG.bed.x, 0, DOG.bed.z);
     this.skin = bakeSkinned(this.root, this.material, new THREE.Sphere(new THREE.Vector3(0, 0.5, 0), 1.2));
+    // After the bake, which would take it for a part of the body.
+    this.stream.name = "dog-stream";
+    this.stream.visible = false;
+    this.stream.frustumCulled = false;
+    this.root.add(this.stream);
     this.root.visible = false;
     scene.add(this.root);
   }
@@ -155,8 +179,10 @@ export class DogView {
   /** The server isn't telling us where it is (far from the hunter, behind walls). */
   setAbsent(): void {
     this.track.clear();
+    this.stream.visible = false;
     this.barks = this.bites = -1;
     this.root.visible = false;
+    this.legs.reset();
   }
 
   push(t: number, d: NetDog): void {
@@ -178,6 +204,7 @@ export class DogView {
     this.root.visible = true;
     // Back at its kennel for a new round: that isn't a step.
     const stepped = moved < 1 ? moved : 0;
+    if (moved >= 1) this.legs.reset();
     p.set(x, a.y, z);
     this.root.rotation.y = a.heading;
     if (mode !== this.mode) {
@@ -196,6 +223,26 @@ export class DogView {
     if (this.travelled > (running ? 1.1 : 0.45)) { this.travelled = 0; this.onStep?.(p.x, p.y, p.z, running); }
     this.noises(dt);
     this.animate(dt, stepped);
+    this.pee();
+  }
+
+  /** A thin stream in an arc: drops spaced evenly along it, each on its way down. */
+  private pee(): void {
+    const since = this.modeTime - PEE_FROM, on = this.mode === DogMode.Pee && since > 0 && this.modeTime < PEE_TO + FALL;
+    this.stream.visible = on;
+    if (!on) return;
+    const m = new THREE.Matrix4(), at = new THREE.Vector3(), size = new THREE.Vector3(), turn = new THREE.Quaternion(), way = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+    for (let i = 0; i < DROPS; i++) {
+      const k = (since / FALL + i / DROPS) % 1, left = since - k * FALL;
+      // Not before the first one left, nor after the last.
+      const there = left >= 0 && left < PEE_TO - PEE_FROM;
+      at.lerpVectors(PEE.from, PEE.to, k);
+      at.y = PEE.from.y + (PEE.to.y - PEE.from.y) * (0.25 * k + 0.75 * k * k);
+      way.subVectors(PEE.to, PEE.from).setY((PEE.to.y - PEE.from.y) * (0.25 + 1.5 * k)).normalize();
+      const s = there ? 1 : 0;
+      this.stream.setMatrixAt(i, m.compose(at, turn.setFromUnitVectors(up, way), size.set(s, s * 1.9, s)));
+    }
+    this.stream.instanceMatrix.needsUpdate = true;
   }
 
   private sound(s: DogSound): void {
@@ -205,11 +252,10 @@ export class DogView {
 
   private noises(dt: number): void {
     this.noiseIn -= dt;
-    if (this.mode === DogMode.Pee && this.modeTime > 0.5 && this.modeTime < 2.8) {
+    if (this.mode === DogMode.Pee && this.modeTime > PEE_FROM && this.modeTime < PEE_TO) {
       // From between the hind legs, to its left.
       const h = this.root.rotation.y, p = this.root.position;
       const at = (side: number, back: number) => [p.x - Math.cos(h) * side + Math.sin(h) * back, p.z + Math.sin(h) * side + Math.cos(h) * back] as const;
-      if (Math.floor(this.modeTime * 9) !== Math.floor((this.modeTime - dt) * 9)) { const [x, z] = at(0.22, 0.2); this.onPee?.(x, p.y + 0.3, z, false); }
       if (this.modeTime - dt <= 1.2 && this.modeTime > 1.2) { const [x, z] = at(0.42, 0.2); this.onPee?.(x, p.y, z, true); }
     }
     if (this.noiseIn > 0) return;
@@ -223,19 +269,24 @@ export class DogView {
 
   private animate(dt: number, moved: number): void {
     const t = this.time, m = this.mode;
-    const go = Math.min(1, this.speed / 1.1), run = Math.max(0, Math.min(1, (this.speed - 2.4) / 2));
+    const go = Math.min(1, this.speed / 1.1), run = clamp01((this.speed - 2.4) / 2);
     const want: Pose = { ...STAND, ...(go < 0.4 || m === DogMode.Sniff ? POSES[m] : undefined) };
     if (m === DogMode.Walk) { want.neck = -0.12; want.head = 0.05; }
     if (m === DogMode.Return) { want.neck = -0.45; want.head = 0.15; want.tail = -0.5; }
     if (m === DogMode.Chase) { want.neck = -0.45; want.head = 0.35; want.tail = -0.9; }
-    const k = Math.min(1, dt * 9), q = this.pose;
-    for (const key of ["drop", "pitch", "roll", "neck", "head", "turn", "tail"] as const) q[key] += (want[key] - q[key]) * k;
-    for (const key of ["front", "hind"] as const) q[key] = [q[key][0] + (want[key][0] - q[key][0]) * k, q[key][1] + (want[key][1] - q[key][1]) * k];
+    // It lets itself down gently, and is up at once.
+    const near = (k: number) => Math.min(1, dt * k), k = near(9), q = this.pose, resting = m === DogMode.Lie || m === DogMode.Sit || m === DogMode.Scratch;
+    for (const key of Object.keys(q) as Array<keyof Pose>) q[key] += (want[key] - q[key]) * (resting ? near(4.5) : k);
+    const into = this.into, lead = (key: keyof typeof into, to: number, rate: number) => (into[key] += (to - into[key]) * near(rate));
+    const sniff = lead("sniff", m === DogMode.Sniff ? 1 : 0, 7), calm = lead("calm", m === DogMode.Sit || m === DogMode.Lie || m === DogMode.Walk ? 1 : 0, 4);
+    const down = lead("down", m === DogMode.Lie && go < 0.4 && q.drop > 0.24 ? 1 : 0, m === DogMode.Lie ? 6 : 12);
+    const cock = lead("cock", m === DogMode.Pee && go < 0.4 && this.modeTime > 0.15 && this.modeTime < 2.85 ? 1 : 0, 8), scratch = lead("scratch", m === DogMode.Scratch && go < 0.4 && q.drop > 0.2 ? 1 : 0, 7);
 
     // A trot moves diagonal legs together; a gallop front and hind pairs, with the back flexing.
-    this.gait += moved * (6.2 - 3.4 * run);
-    const g = this.gait;
-    const bound = run * Math.sin(g);
+    const stride = (0.55 + 0.45 * go) * (0.74 + 0.12 * clamp01((this.speed - 1.3) / 0.9) + 1.1 * run), ground = 0.5 - 0.08 * clamp01((this.speed - 1.3) / 0.9) - 0.22 * run;
+    this.gait += moved / stride;
+    const g = this.gait * Math.PI * 2;
+    const bound = -run * Math.sin(g);
     const stillness = 1 - go;
     const breath = Math.sin(t * (m === DogMode.Lie ? 1.9 : 3.1)) * stillness;
     const bark = this.barkT < BARK_SECONDS ? Math.sin((this.barkT / BARK_SECONDS) * Math.PI) : 0;
@@ -244,42 +295,31 @@ export class DogView {
     this.barkT += dt;
     this.biteT += dt;
 
+    // Scratching: bursts of a few seconds, and the whole dog shakes with it.
+    const itch = scratch * burst(Math.sin(t * 2.2) + 1, 0.5), beat = Math.sin(t * 34);
     const pitch = q.pitch + bound * 0.13 + lunge * 0.16;
-    this.body.position.set(0, HIP - q.drop + Math.abs(Math.sin(g)) * 0.02 * go + run * Math.max(0, Math.sin(g + 0.8)) * 0.07 + breath * 0.004 + lunge * 0.05, SPINE / 2 - lunge * 0.34);
+    // Moving it carries itself a little lower, so the legs reach.
+    const carry = go * (1 - run) * (-0.03 + 0.012 * Math.cos(g * 2)) + run * (-0.045 + 0.045 * (1 - Math.cos(g)));
+    this.body.position.set(0, HIP - Math.max(q.drop, 0.32 * down) + carry + breath * 0.004 + lunge * 0.05 + itch * beat * 0.004, SPINE / 2 - lunge * 0.34);
     // The hips swing from side to side as it trots, the shoulders the other way.
     const sway = Math.sin(g) * go * (1 - run);
-    this.body.rotation.set(pitch, sway * 0.05, q.roll + Math.cos(g) * 0.025 * go * (1 - run));
-    const legs: Array<[number, number]> = [[0, 0], [0, 0], [0, 0], [0, 0]];
-    for (let i = 0; i < 4; i++) {
-      const front = i < 2, side = i % 2;
-      const trot = g + (front === (side === 0) ? 0 : Math.PI);
-      const gallop = g + (front ? 0 : Math.PI * 0.85) + side * 0.45;
-      // A paw on the ground goes back as fast as the dog goes forward.
-      const a = gait(trot, 0.45), b = gait(gallop, 0.32);
-      const swing = a.swing * 0.5 * (1 - run) + b.swing * 0.9 * run;
-      const lift = a.fold * 0.7 * (1 - run) + b.fold * 1.2 * run;
-      const base = front ? q.front : q.hind;
-      legs[i] = [base[0] + swing * go, base[1] + (swing - lift) * go];
-      this.legs[i]!.hip.rotation.z = -q.roll;
-    }
-    // One hind leg out: cocked against a post, or drumming at an ear.
-    const settle = Math.min(1, this.modeTime * 3) * stillness;
-    if (m === DogMode.Pee) {
-      const up = settle * Math.min(1, Math.max(0, (3.1 - this.modeTime) * 3));
-      this.legs[2]!.hip.rotation.z = -1.15 * up;
-      legs[2] = [0.35 * up, -0.5 * up];
-    } else if (m === DogMode.Scratch) {
-      const beat = Math.sin(t * 30) * 0.22 * (Math.sin(t * 2.2) > -0.5 ? 1 : 0.1);
-      this.legs[2]!.hip.rotation.z = -0.35 * settle;
-      legs[2] = [1.25 + 0.75 * settle + beat, -0.72 + 2.9 * settle + beat * 1.5];
-    }
-    legs.forEach(([upper, lower], i) => {
-      this.legs[i]!.hip.rotation.x = upper - pitch;
-      this.legs[i]!.knee.rotation.x = lower - upper;
+    this.body.rotation.set(pitch, sway * 0.05, q.roll + Math.cos(g) * 0.025 * go * (1 - run) + itch * beat * 0.012);
+    const free: Array<FreeLeg | null> = this.legs.all.map((_, i) => {
+      // Lying: the forearms along the ground, the hind legs folded beside it.
+      if (down > 0.01) return i < 2 ? { weight: down, upper: 1.25, lower: 1.5, foot: 0, splay: 0 } : { weight: down, upper: 1.36, lower: -1.38, foot: 0, splay: i === 2 ? -0.25 : 0.25 };
+      // One hind leg out: cocked against a post, or drumming at an ear.
+      if (i === 2 && cock > 0.01) return { weight: cock, upper: 0.35, lower: -0.5, foot: -0.7, splay: -1.15 };
+      if (i === 2 && scratch > 0.01) return { weight: scratch, upper: 1.9 + itch * beat * 0.16, lower: 2.45 + itch * beat * 0.62, foot: 1.8 + itch * beat * 0.9, splay: -0.42 };
+      return null;
+    });
+    this.legs.update({
+      dt, root: this.root, body: this.body, free, slack: 0.035,
+      stride: moved > 0 && this.speed > 0.12 ? { turns: this.gait, ground, reach: (stride * ground) / 2, lift: 0.055 + 0.06 * run, offsets: offsets(run) } : null,
+      // A bite throws the body forward over its feet.
+      rest: this.legs.all.map((l, i) => { const p = under(l, this.body, i < 2 ? q.front : q.hind, i < 2 ? 0 : (i === 2 ? -1 : 1) * q.wide); p[1] += lunge * 0.34; return p; }),
     });
 
     // Head: sniffing about, looking round, panting; thrown up by a bark, forward by a bite.
-    const sniff = m === DogMode.Sniff ? 1 : 0, calm = m === DogMode.Sit || m === DogMode.Lie || m === DogMode.Walk ? 1 : 0;
     this.neck.rotation.x = q.neck - pitch * 0.7 + sniff * Math.sin(t * 9) * 0.04 + bark * 0.22 - lunge * 0.35;
     this.neck.rotation.y = -sway * 0.06 + q.turn + sniff * Math.sin(t * 1.3) * 0.5 + calm * Math.sin(t * 0.55) * Math.sin(t * 0.23) * 0.7;
     this.head.rotation.x = q.head + bark * 0.25 + lunge * 0.35 + breath * 0.02;
@@ -287,17 +327,17 @@ export class DogView {
     const panting = m === DogMode.Return || m === DogMode.Lie || m === DogMode.Sit ? 0.16 + 0.07 * Math.sin(t * 17) : 0;
     const snarl = m === DogMode.Alert || m === DogMode.Chase ? 0.14 + 0.03 * Math.sin(t * 40) : 0;
     const snap = bite < 1 ? (bite < 0.35 ? 0.75 : 0.75 * Math.max(0, 1 - (bite - 0.35) * 8)) : 0;
-    this.jaw.rotation.x = -Math.max(panting, snarl, bark * 0.6, snap);
+    this.jaw.rotation.x += (-Math.max(panting, snarl, bark * 0.6, snap) - this.jaw.rotation.x) * near(snap > 0 || bark > 0 ? 40 : 14);
     const back = m === DogMode.Alert || m === DogMode.Chase ? 0.7 : 0;
     this.ears.forEach((e, i) => {
       // Flat back at someone; otherwise up, bobbing with the trot, with a twitch now and then.
-      const twitch = Math.sin(t * 0.7 + i * 2.3) > 0.95 ? Math.sin(t * 28) * 0.3 : 0;
+      const twitch = burst(Math.sin(t * 0.7 + i * 2.3), 0.95) * Math.sin(t * 28) * 0.3;
       e.rotation.x += (back + twitch + Math.abs(Math.sin(g)) * 0.12 * go * (1 - run) - e.rotation.x) * k;
       e.rotation.z += ((i ? -1 : 1) * back * 0.35 - e.rotation.z) * k;
     });
-    const wag = m === DogMode.Alert || m === DogMode.Chase ? 0 : m === DogMode.Return ? 0.15 : 0.35;
+    const wag = lead("wag", m === DogMode.Alert || m === DogMode.Chase ? 0 : m === DogMode.Return ? 0.15 : 0.35, 6);
     this.tail.rotation.set(-q.tail * -0.9, 0, Math.sin(t * 8) * wag);
-    this.tailTip.rotation.set(q.tail < 0 ? -q.tail * 0.8 : 0, 0, Math.sin(t * 8 - 0.9) * wag * 0.7);
+    this.tailTip.rotation.set(Math.max(0, -q.tail) * 0.8, 0, Math.sin(t * 8 - 0.9) * wag * 0.7);
   }
 
   debug(): { visible: boolean; x: number; z: number; heading: number; mode: number; speed: number } {
@@ -307,6 +347,9 @@ export class DogView {
 
   dispose(): void {
     this.skin.geometry.dispose();
+    this.stream.geometry.dispose();
+    (this.stream.material as THREE.Material).dispose();
+    this.stream.dispose();
     this.material.dispose();
     this.root.removeFromParent();
   }

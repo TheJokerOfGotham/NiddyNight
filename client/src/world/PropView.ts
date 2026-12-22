@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { BALANCE, MAX_PLAYERS, PROP_FLAG, PROP_TYPES, ROLLING, poseReach, propType, type MapDefinition, type PropPose, type PropType } from "@niddynight/shared";
+import { modelGeometry } from "../assets/modelLibrary.js";
 import { buildShapesGeometry } from "./staticGeometry.js";
 
 /** One drawn prop (an original or a copy): its body instance plus one instance per animated part. */
@@ -20,6 +21,8 @@ export interface PropEntry {
   readonly angle: Float32Array;
   /** Rattle excitation 0..1 (movement, landings, hits); decays. */
   rattle: number;
+  /** Height a rolling copy is drawn at: its body's, without the hair's breadth the controller hops now and then. */
+  rollY: number;
   /** Signed distance rolled along the prop's front (wheel parts). */
   wheel: number;
   /** Stable per-prop phase so identical props never animate in lockstep. */
@@ -51,6 +54,84 @@ function phaseOf(key: string): number {
   return ((h >>> 0) / 4294967296) * Math.PI * 2;
 }
 
+/** Beyond this lean a falling body is drawn as it rolls (no upright prop leans so far, not even in the air). */
+const ROLL_LOOK_FROM = 0.9;
+/** Rollable props that don't stand on their round end: the keg lies along its own Z on a cradle, `axis` above its base. */
+const LYING_KEGS: Record<string, { axis: number }> = { keg: { axis: 0.4 } };
+
+/**
+ * How a rollable prop looks while it lies and rolls. Physics rolls every one as a smooth cylinder round
+ * its upright axis; what sticks out of that (a tap, a nozzle, churn handles, a cradle) would dig
+ * into the ground on every turn, so it is pressed flat against the body while it rolls.
+ */
+interface RollLook {
+  geometry: THREE.BufferGeometry;
+  /** As thick as it looks: its reach towards the ground, typically, so that it rolls on the ground and not above it. */
+  radius: number;
+  /** Turns a keg off its cradle, so that it rolls round its staves. */
+  axis: number | null;
+  /** The model's points, to rest the falling body on whatever is lowest. */
+  points: Float32Array;
+}
+
+/** How far a keg has come off its cradle at this lean: not at all while it only wobbles. */
+function tumble(tilt: number): number {
+  const k = Math.min(1, Math.max(0, (tilt - 0.6) / (ROLLING.lieRampFrom - 0.6)));
+  return k * k * (3 - 2 * k);
+}
+
+/** Model space to the rolling cylinder's (round Y, base at 0) for a keg `k` of the way over. */
+function offCradle(out: THREE.Matrix4, axis: number, height: number, k: number): THREE.Matrix4 {
+  const a = (Math.PI / 2) * k, c = Math.cos(a), s = Math.sin(a);
+  // T(0, axis + (height / 2 - axis) k, 0) · Rx(a) · T(0, -axis, 0)
+  return out.set(1, 0, 0, 0, 0, c, -s, axis * (1 - c) + (height / 2 - axis) * k, 0, s, c, -axis * s, 0, 0, 0, 1);
+}
+
+/** The same triangles in the same order, each distinct corner stored (and transformed by the GPU) once. */
+function indexed(g: THREE.BufferGeometry): THREE.BufferGeometry {
+  if (g.index) return g;
+  const names = Object.keys(g.attributes), attrs = names.map((n) => g.attributes[n] as THREE.BufferAttribute);
+  const seen = new Map<string, number>(), corners: number[] = [], index: number[] = [];
+  for (let v = 0; v < attrs[0]!.count; v++) {
+    let key = "";
+    for (const a of attrs) for (let k = 0; k < a.itemSize; k++) key += `${a.getComponent(v, k)},`;
+    let at = seen.get(key);
+    if (at === undefined) {
+      seen.set(key, (at = corners.length));
+      corners.push(v);
+    }
+    index.push(at);
+  }
+  const out = new THREE.BufferGeometry();
+  attrs.forEach((a, i) => {
+    const data = new Float32Array(corners.length * a.itemSize);
+    corners.forEach((v, j) => { for (let k = 0; k < a.itemSize; k++) data[j * a.itemSize + k] = a.getComponent(v, k); });
+    out.setAttribute(names[i]!, new THREE.BufferAttribute(data, a.itemSize));
+  });
+  return out.setIndex(index);
+}
+
+function rollLook(t: PropType, model: THREE.BufferGeometry): RollLook {
+  const axis = LYING_KEGS[t.id]?.axis ?? null, geometry = model.clone(), p = geometry.attributes.position as THREE.BufferAttribute;
+  const points = Float32Array.from(p.array);
+  const turn = axis === null ? null : offCradle(new THREE.Matrix4(), axis, t.collision.height, 1);
+  if (turn) geometry.applyMatrix4(turn);
+  const reach = Array.from({ length: 72 }, (_, i) => {
+    const a = (i / 72) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a);
+    let r = 0;
+    for (let v = 0; v < p.count; v++) r = Math.max(r, p.getX(v) * c + p.getZ(v) * s);
+    return r;
+  }).sort((a, b) => a - b);
+  // A cradle or a nozzle reaches out over part of the turn only: the lower quartile is the round body.
+  const radius = Math.min(reach[18]!, t.movement.pose!.radius), most = radius + 0.004;
+  for (let v = 0; v < p.count; v++) {
+    const x = p.getX(v), z = p.getZ(v), r = Math.hypot(x, z);
+    if (r > most) p.setXYZ(v, (x * most) / r, p.getY(v), (z * most) / r);
+  }
+  if (turn) geometry.applyMatrix4(turn.invert());
+  return { geometry, radius, axis, points };
+}
+
 /**
  * Every prop drawn by ONE BatchedMesh (one draw call): the map's original
  * props, plus one temporary copy per transformed player.
@@ -73,6 +154,8 @@ export class PropView {
   private readonly poses: PropPose[] = [];
   private readonly geometryOf = new Map<string, number>();
   private readonly partGeometry = new Map<string, number[]>();
+  /** Rollable types: how they look lying down, and that geometry's id. */
+  private readonly rolling = new Map<string, RollLook & { id: number }>();
   /** Copies keyed by player session id / entity key. */
   private readonly copies = new Map<string, Entry>();
   /** Original benches (seatAt). */
@@ -89,16 +172,29 @@ export class PropView {
   private static readonly AXES = { x: new THREE.Vector3(1, 0, 0), y: new THREE.Vector3(0, 1, 0), z: new THREE.Vector3(0, 0, 1) };
 
   constructor(private readonly map: MapDefinition, material: THREE.Material) {
-    let vertices = 0;
+    let vertices = 0, indices = 0;
+    // Every geometry of the batch, models and shapes in code alike: a batch is indexed or it isn't.
+    const batched = (source: THREE.BufferGeometry) => {
+      const g = indexed(source);
+      vertices += g.attributes.position!.count;
+      indices += g.index!.count;
+      return g;
+    };
     const geometries: THREE.BufferGeometry[] = [];
     const partGeometries: THREE.BufferGeometry[][] = [];
+    const looks = new Map<string, RollLook>();
     let maxParts = 0;
     for (const t of PROP_TYPES) {
-      const g = buildShapesGeometry(t.shapes);
+      // One geometry per type for originals, copies and decoys alike, whichever source it comes from.
+      const g = batched(modelGeometry(t.id) ?? buildShapesGeometry(t.shapes));
       geometries.push(g);
-      vertices += g.attributes.position!.count;
-      const parts = t.parts.map((part) => buildShapesGeometry(part.shapes));
-      for (const pg of parts) vertices += pg.attributes.position!.count;
+      if (t.movement.pose?.rollable) {
+        const look = rollLook(t, g);
+        looks.set(t.id, look);
+        vertices += look.points.length / 3;
+        indices += g.index!.count;
+      }
+      const parts = t.parts.map((part) => batched(modelGeometry(`${t.id}.${part.id}`) ?? buildShapesGeometry(part.shapes)));
       partGeometries.push(parts);
       maxParts = Math.max(maxParts, t.parts.length);
     }
@@ -107,12 +203,13 @@ export class PropView {
 
     // Originals (+ their parts) + one copy per player and decoy (+ parts).
     const movers = MAX_PLAYERS + BALANCE.abilities.decoy.maxActiveTotal;
-    this.mesh = new THREE.BatchedMesh(map.props.length + originalParts + movers * (1 + maxParts), Math.max(3, vertices), 0, material);
+    this.mesh = new THREE.BatchedMesh(map.props.length + originalParts + movers * (1 + maxParts), Math.max(3, vertices), Math.max(3, indices), material);
     this.mesh.name = "props";
     PROP_TYPES.forEach((t, i) => {
       this.geometryOf.set(t.id, this.mesh.addGeometry(geometries[i]!));
       this.partGeometry.set(t.id, partGeometries[i]!.map((g) => this.mesh.addGeometry(g)));
     });
+    for (const [id, look] of looks) this.rolling.set(id, { ...look, id: this.mesh.addGeometry(look.geometry) });
     for (const inst of map.props) {
       const e = this.createEntry(propType(inst.type), `p${inst.id}`, inst.pos[0], inst.pos[1], inst.pos[2]);
       this.originals[inst.id] = e;
@@ -141,6 +238,7 @@ export class PropView {
       open: new Float32Array(parts.length),
       angle: new Float32Array(parts.length),
       rattle: 0,
+      rollY: y,
       wheel: 0,
       phase: phaseOf(key),
       tilt: 0,
@@ -222,15 +320,38 @@ export class PropView {
       this.q.premultiply(this.qTilt);
     }
     const { height } = c.type.collision;
-    // It rests on the edge it tips over, as its collider does (pose.ts).
-    const lift = tilt > 1e-6 ? poseReach(c.type.movement.pose!, yaw, -tiltZ / tilt, tiltX / tilt) * Math.sin(tilt) : 0;
+    const look = this.rolling.get(type);
+    c.rollY = look && tilt > ROLL_LOOK_FROM ? Math.min(y + 0.015, Math.max(y - 0.015, c.rollY + (y - c.rollY) * 0.1)) : y;
+    if (look) this.showRolling(c, look, tilt);
+    // It rests on the edge it tips over, as its collider does (pose.ts); one that rolls, on what is lowest of it.
+    const lift = tilt <= 1e-6 ? 0 : look ? this.rollLift(look, height, tilt) : poseReach(c.type.movement.pose!, yaw, -tiltZ / tilt, tiltX / tilt) * Math.sin(tilt);
     // Lying on its side (see ROLLING.lieRampFrom): the body's anchor is the middle of
     // the fallen prop, so its base sits half a length back along the lean.
     const back = tilt > ROLLING.lieRampFrom ? (height / 2) * Math.min(1, (tilt - ROLLING.lieRampFrom) / (ROLLING.lieTilt - ROLLING.lieRampFrom)) / tilt : 0;
-    c.rest.compose(this.p.set(x + tiltZ * back, y + lift, z - tiltX * back), this.q, PropView.ONE);
+    c.rest.compose(this.p.set(x + tiltZ * back, c.rollY + lift, z - tiltX * back), this.q, PropView.ONE);
+    if (look && look.axis !== null && tilt > 0) c.rest.multiply(offCradle(this.m, look.axis, height, tumble(tilt)));
     this.track(c, x, y, z, yaw);
     if (!c.animated) this.place(c);
     else c.dirty = true;
+  }
+
+  /** Lying (or nearly), a rollable body is drawn without what sticks out of the cylinder it rolls as. */
+  private showRolling(c: Entry, look: RollLook & { id: number }, tilt: number): void {
+    const id = tilt > ROLL_LOOK_FROM ? look.id : this.geometryOf.get(c.type.id)!;
+    if (this.mesh.getGeometryIdAt(c.instance) !== id) this.mesh.setGeometryIdAt(c.instance, id);
+  }
+
+  /** How high to hold a leaning rollable body (rotation in `q`) for its lowest point to touch the ground. */
+  private rollLift(look: RollLook, height: number, tilt: number): number {
+    const lying = Math.min(1, Math.max(0, (tilt - ROLL_LOOK_FROM) / (ROLLING.lieRampFrom - ROLL_LOOK_FROM)));
+    const rolling = look.radius * Math.sin(tilt);
+    if (lying === 1) return rolling;
+    this.m.makeRotationFromQuaternion(this.q);
+    if (look.axis !== null) this.m.multiply(offCradle(this.m2, look.axis, height, tumble(tilt)));
+    const e = this.m.elements, p = look.points;
+    let low = Infinity;
+    for (let i = 0; i < p.length; i += 3) low = Math.min(low, e[1]! * p[i]! + e[5]! * p[i + 1]! + e[9]! * p[i + 2]! + e[13]!);
+    return -low + (rolling + low) * lying;
   }
 
   /** Wheel roll and lid rattle from the prop's own visible motion. */

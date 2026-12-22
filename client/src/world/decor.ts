@@ -1,24 +1,133 @@
+import { WIND_GLSL, wind } from "../render/wind.js";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { hipHeight, insideRect, propType, type MapDefinition, type Rect } from "@niddynight/shared";
+import { modelGeometry } from "../assets/modelLibrary.js";
+import type { QualitySettings } from "../core/quality.js";
+import { bareness, dryness } from "./ground.js";
 
 /**
  * Visual-only vegetation, instanced (one draw call per kind). Positions come
  * from a seeded RNG over the map's decor description, so every client
  * generates the identical field. Corn collision is NOT here: it is the
  * invisible blocks in the map (`hip` shapes), covering the same cells the stalks fill and as tall.
+ *
+ * Lower settings draw the first part of each list (vegetationCount), so lists are in no spatial order.
  */
-export function buildDecor(map: MapDefinition): THREE.Object3D[] {
-  const rng = mulberry32(0x5eed);
+export function buildDecor(map: MapDefinition): THREE.InstancedMesh[] {
   const blockers = groundBlockers(map);
   return [
-    ...buildCorn(map, rng), buildGrass(map, rng, blockers), buildWeeds(map, rng, blockers), buildFenceGrass(map, rng, blockers),
-    buildTrees(map, rng), buildDeadTrees(map, rng),
+    ...buildCorn(map, mulberry32(0x5eed)), ...buildGrass(map, mulberry32(0x6a55), blockers), ...buildFlowers(map, mulberry32(0xf10e), blockers),
+    buildWeeds(map, mulberry32(0x3eed), blockers), buildFenceGrass(map, mulberry32(0xfe9ce), blockers),
+    ...buildTrees(map, mulberry32(0x73ee)), buildDeadTrees(map, mulberry32(0xdead)),
   ].filter((o): o is THREE.InstancedMesh => o !== null);
 }
 
+/** Instances of a decor mesh to draw at a quality level. Corn is cover: always all of it. */
+export function vegetationCount(mesh: THREE.InstancedMesh, q: QualitySettings): number {
+  const { fullCount } = mesh.userData as { fullCount: number };
+  if (mesh.name.startsWith("corn")) return fullCount;
+  if (mesh.name.endsWith("-extra")) return q.vegetation >= 1 ? fullCount : 0;
+  return Math.max(1, Math.round(fullCount * q.vegetation));
+}
+
+// ------------------------------------------------------------------ wind
+
+/**
+ * The one material kind of all vegetation: vertex colours, and a slow sway in the vertex shader that grows with
+ * the height above `still` (m) up to `reach` metres at `height`. Shadows are baked once, so stems stay put at the foot.
+ * `soft`: blades and leaves are lit by their own normals from both sides (they point up), like the ground they grow from.
+ */
+function plantMaterial(sway: { still: number; height: number; reach: number }, soft = false): THREE.MeshLambertMaterial {
+  const material = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: !soft, side: soft ? THREE.DoubleSide : THREE.FrontSide });
+  const f = (v: number) => v.toFixed(4);
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.windTime = wind;
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\n" + WIND_GLSL)
+      .replace("#include <project_vertex>", `
+        vec4 mvPosition = instanceMatrix * vec4(transformed, 1.0);
+        float swayAt = max(mvPosition.y - ${f(sway.still)}, 0.0) * ${f(1 / (sway.height - sway.still))};
+        mvPosition.xz += windAt(instanceMatrix[3].xz, dot(instanceMatrix[3].xz, vec2(2.7, 3.9))) * swayAt * swayAt * ${f(sway.reach)};
+        mvPosition = modelViewMatrix * mvPosition;
+        gl_Position = projectionMatrix * mvPosition;`);
+    if (soft) shader.fragmentShader = shader.fragmentShader.replace("#include <normal_fragment_begin>", "vec3 normal = normalize(vNormal);\nvec3 nonPerturbedNormal = normal;");
+  };
+  material.customProgramCacheKey = () => `niddy-plant-${sway.still}-${sway.height}-${sway.reach}-${soft}`;
+  return material;
+}
+
+/**
+ * Thin leaves as flat strips: indexed, so a blade of three triangles costs five vertices. Every strip has a
+ * colour from root to tip and a normal that points up and a little outwards.
+ */
+class Leaves {
+  private readonly pos: number[] = [];
+  private readonly nrm: number[] = [];
+  private readonly col: number[] = [];
+  private readonly idx: number[] = [];
+
+  /** A blade along `spine`, as wide as `widths` at each point; a width of 0 is a point. */
+  blade(spine: readonly (readonly [number, number, number])[], widths: readonly number[], colors: readonly number[], across?: readonly [number, number]): this {
+    const [root, tip] = [spine[0]!, spine[spine.length - 1]!];
+    const out = new THREE.Vector2(tip[0] - root[0], tip[2] - root[2]);
+    if (out.lengthSq() < 1e-8) out.set(1, 0);
+    out.normalize();
+    // Flat side to where it leans, unless told otherwise.
+    const [ax, az] = across ?? [-out.y, out.x];
+    const normal = new THREE.Vector3(out.x * 0.45, 1, out.y * 0.45).normalize();
+    let before: number[] = [];
+    spine.forEach(([x, y, z], i) => {
+      const w = widths[i]! / 2, c = new THREE.Color(colors[i]!);
+      const row = (w > 0 ? [-w, w] : [0]).map((s) => {
+        this.pos.push(x + ax * s, y, z + az * s);
+        this.nrm.push(normal.x, normal.y, normal.z);
+        this.col.push(c.r, c.g, c.b);
+        return this.pos.length / 3 - 1;
+      });
+      if (before.length === 2 && row.length === 2) this.idx.push(before[0]!, before[1]!, row[1]!, before[0]!, row[1]!, row[0]!);
+      else if (before.length === 2) this.idx.push(before[0]!, before[1]!, row[0]!);
+      else if (before.length === 1 && row.length === 2) this.idx.push(before[0]!, row[1]!, row[0]!);
+      before = row;
+    });
+    return this;
+  }
+
+  toGeometry(): THREE.BufferGeometry {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(this.pos, 3));
+    g.setAttribute("normal", new THREE.Float32BufferAttribute(this.nrm, 3));
+    g.setAttribute("color", new THREE.Float32BufferAttribute(this.col, 3));
+    g.setIndex(this.idx);
+    return g;
+  }
+}
+
+/** A blade of grass from (0, 0, 0): `lean` metres out at the tip, more towards the end. 3 triangles, or 1 when straight. */
+function grassBlade(l: Leaves, yaw: number, h: number, lean: number, width: number, root: number, tip: number, offset = 0.04, straight = false): void {
+  const c = Math.cos(yaw), s = Math.sin(yaw);
+  const at = (d: number, y: number) => [c * (offset + d), y, s * (offset + d)] as const;
+  if (straight) l.blade([at(0, 0), at(lean, h)], [width, 0], [root, tip]);
+  else l.blade([at(0, 0), at(lean * 0.3, h * 0.58), at(lean, h)], [width, width * 0.72, 0], [root, new THREE.Color(root).lerp(new THREE.Color(tip), 0.55).getHex(), tip]);
+}
+
+const GRASS_ROOT = 0x22341f, GRASS_TIP = 0x6f7d40;
+
+/** Where one plant may grow: open ground, clear of everything standing on it, of corn, and of trodden earth. */
+function plantable(map: MapDefinition, ground: GroundInfo, x: number, z: number, room: number, inset = 0.3): boolean {
+  if (!ground.groundTops.some((r) => insideRect(r, x, z, -inset))) return false;
+  if (map.decor.corn.some((r) => insideRect(r, x, z, 0.2)) || ground.blocked(x, z, room)) return false;
+  return !map.decor.grassExclusions.some((r) => insideRect(r, x, z, Math.min(room, 0.3)));
+}
+
+/** Tint of a plant from the ground it grows on: straw where the meadow is dry, deep green where it is damp. */
+function plantTint(tint: THREE.Color, x: number, z: number, rng: () => number): THREE.Color {
+  const dry = THREE.MathUtils.clamp(dryness(x, z) + (rng() - 0.5) * 0.9, -1, 1), light = 0.82 + rng() * 0.36;
+  return tint.setRGB(light * (1 + 0.24 * dry), light, light * (1 - 0.16 * dry));
+}
+
 /** Open ground tops, and footprints of everything standing on the ground (vegetation keeps clear of them). */
-interface GroundInfo { blockers: Rect[]; groundTops: Rect[] }
+interface GroundInfo { blockers: Rect[]; groundTops: Rect[]; blocked(x: number, z: number, room: number): boolean }
 function groundBlockers(map: MapDefinition): GroundInfo {
   const blockers: Rect[] = [];
   const groundTops: Rect[] = [];
@@ -36,19 +145,19 @@ function groundBlockers(map: MapDefinition): GroundInfo {
     const r = propType(p.type).collision.radius;
     blockers.push({ minX: p.pos[0] - r, maxX: p.pos[0] + r, minZ: p.pos[2] - r, maxZ: p.pos[2] + r });
   }
-  return { blockers, groundTops };
-}
-
-/** Vertex colours graded from root to tip (y in [0, h]). */
-function gradedColor(g: THREE.BufferGeometry, root: number, tip: number, h: number): THREE.BufferGeometry {
-  const geo = g.index ? g.toNonIndexed() : g;
-  const a = new THREE.Color(root), b = new THREE.Color(tip), c = new THREE.Color();
-  const pos = geo.attributes.position!;
-  const colors = new Float32Array(pos.count * 3);
-  for (let i = 0; i < pos.count; i++) c.lerpColors(a, b, Math.min(1, Math.max(0, pos.getY(i) / h))).toArray(colors, i * 3);
-  geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
-  geo.deleteAttribute("uv");
-  return geo;
+  // Looked up tens of thousands of times: sorted into 4 m squares.
+  const squares = new Map<string, Rect[]>();
+  for (const r of blockers) {
+    for (let i = Math.floor((r.minX - 0.5) / 4); i <= Math.floor((r.maxX + 0.5) / 4); i++) {
+      for (let j = Math.floor((r.minZ - 0.5) / 4); j <= Math.floor((r.maxZ + 0.5) / 4); j++) {
+        const list = squares.get(`${i},${j}`);
+        if (list) list.push(r); else squares.set(`${i},${j}`, [r]);
+      }
+    }
+  }
+  const blocked = (x: number, z: number, room: number) =>
+    squares.get(`${Math.floor(x / 4)},${Math.floor(z / 4)}`)?.some((r) => insideRect(r, x, z, room)) ?? false;
+  return { blockers, groundTops, blocked };
 }
 
 /** Bakes a solid vertex colour into a geometry so parts can be merged into one mesh. */
@@ -64,20 +173,29 @@ function colored(g: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
 }
 
 /**
- * ~20-triangle corn stalk: open 4-sided stalk, four single-quad leaves
- * (rendered double-sided), and a tassel. Kept light because it is instanced ~1,700 times.
+ * 21-triangle corn stalk (1 m, scaled to the stand's height): a three-sided stem, four arching leaves and a
+ * three-pronged tassel. Kept light because it is instanced ~3,200 times. Corn is cover: the leaves hide as much
+ * as the straight ones they replaced did.
  */
 function cornStalkGeometry(): THREE.BufferGeometry {
-  const parts: THREE.BufferGeometry[] = [colored(new THREE.CylinderGeometry(0.025, 0.045, 1, 4, 1, true).translate(0, 0.5, 0), 0x6f7a2e)];
-  const leaf = (y: number, heading: number, len: number) => {
-    const g = new THREE.PlaneGeometry(len, 0.11).translate(len / 2, 0, 0);
-    g.rotateX(-Math.PI / 2).rotateZ(-0.55).rotateY(heading).translate(0, y, 0);
-    return colored(g, 0x8a8f36);
-  };
-  parts.push(leaf(0.3, 0, 0.55), leaf(0.45, 2.1, 0.5), leaf(0.6, 4.2, 0.45), leaf(0.74, 1.1, 0.38));
-  parts.push(colored(new THREE.ConeGeometry(0.06, 0.16, 3).translate(0, 1.04, 0), 0xb89a52)); // tassel
-  return mergeGeometries(parts)!;
+  const l = new Leaves();
+  for (let i = 0; i < 3; i++) {
+    const a = (i * Math.PI * 2) / 3, at = (r: number, y: number) => [Math.cos(a) * r, y, Math.sin(a) * r] as const;
+    // Each side of the stem is a strip facing out.
+    l.blade([at(0.02, 0), at(0.012, 1)], [0.1, 0.045], [0x3f4a22, 0x7b7f38], [-Math.sin(a), Math.cos(a)]);
+  }
+  for (const [y, yaw, len, w] of CORN_LEAVES) {
+    const c = Math.cos(yaw), s = Math.sin(yaw), at = (d: number, dy: number) => [c * d, y + dy, s * d] as const;
+    l.blade([at(0, 0), at(len * 0.45, 0.07), at(len, -0.14)], [w * 0.75, w, 0], [0x4d5a26, 0x858b38, 0xa39a4e]);
+  }
+  for (let i = 0; i < 3; i++) {
+    const yaw = i * 2.1 + 0.4, c = Math.cos(yaw), s = Math.sin(yaw);
+    l.blade([[0, 0.96, 0], [c * 0.07, 1.12 - i * 0.02, s * 0.07]], [0.05, 0], [0x8f8a48, 0xc0a261]);
+  }
+  return l.toGeometry();
 }
+/** Height, heading, length and width of each leaf. */
+const CORN_LEAVES = [[0.24, 0, 0.55, 0.19], [0.42, 2.4, 0.54, 0.18], [0.58, 4.5, 0.47, 0.16], [0.74, 1.3, 0.38, 0.13]] as const;
 
 /**
  * Corn in chunks (Milestone 8): the field doubled, and one instanced mesh is
@@ -97,7 +215,7 @@ function buildCorn(map: MapDefinition, rng: () => number): THREE.InstancedMesh[]
   const stands = map.shapes.filter((s) => s.kind === "hip");
   const cornTop = (x: number, z: number) => stands.reduce((top, s) => Math.max(top, hipHeight(s, x, z)), map.decor.cornHeight);
   const geometry = cornStalkGeometry();
-  const material = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide });
+  const material = plantMaterial({ still: 0.4, height: 2.6, reach: 0.17 }, true);
   let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
   for (const c of cells) {
     minX = Math.min(minX, c.minX); maxX = Math.max(maxX, c.maxX);
@@ -144,65 +262,166 @@ function buildCorn(map: MapDefinition, rng: () => number): THREE.InstancedMesh[]
   return out;
 }
 
-function buildGrass(map: MapDefinition, rng: () => number, ground: GroundInfo): THREE.InstancedMesh | null {
-  const { grassAreas, grassCount, corn } = map.decor;
-  if (grassCount === 0) return null;
-  const { blockers, groundTops } = ground;
-  // A tuft of three blades, dark at the root, pale at the tip (12 triangles).
-  const blades: THREE.BufferGeometry[] = [];
-  for (let i = 0; i < 3; i++) {
-    const b = new THREE.ConeGeometry(0.035, 0.34 + i * 0.05, 3, 1, true).translate(0, 0.17 + i * 0.025, 0);
-    b.rotateZ((i - 1) * 0.28).rotateY((i * Math.PI * 2) / 3).translate(Math.cos(i * 2.1) * 0.05, 0, Math.sin(i * 2.1) * 0.05);
-    blades.push(gradedColor(b, 0x24381f, 0x6a7a3e, 0.42));
-  }
-  const geo = mergeGeometries(blades)!;
-  const mesh = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide }), grassCount);
-  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3();
-  const tint = new THREE.Color();
-  let placed = 0;
-  for (let attempt = 0; attempt < grassCount * 6 && placed < grassCount; attempt++) {
-    const area = grassAreas[Math.floor(rng() * grassAreas.length)]!;
-    const x = lerp(area.minX, area.maxX, rng()), z = lerp(area.minZ, area.maxZ, rng());
-    if (!groundTops.some((r) => insideRect(r, x, z, -0.3))) continue; // only on open ground
-    if (corn.some((r) => insideRect(r, x, z, 0.2)) || blockers.some((r) => insideRect(r, x, z, 0.3))) continue;
-    if (map.decor.grassExclusions.some((r) => insideRect(r, x, z, 0.3))) continue;
-    const k = 0.7 + rng() * 0.9;
-    q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, rng() * Math.PI);
-    mesh.setMatrixAt(placed, m.compose(p.set(x, 0, z), q, s.set(k, k * (0.8 + rng() * 0.6), k)));
-    mesh.setColorAt(placed, tint.setRGB(0.8 + rng() * 0.4, 0.8 + rng() * 0.4, 0.8 + rng() * 0.3));
-    placed++;
-  }
-  mesh.count = placed;
+function instanced(name: string, geometry: THREE.BufferGeometry, material: THREE.Material, capacity: number): THREE.InstancedMesh {
+  const mesh = new THREE.InstancedMesh(geometry, material, Math.max(1, capacity));
+  mesh.count = 0;
+  mesh.name = name;
   mesh.receiveShadow = true;
-  mesh.name = "grass";
+  return mesh;
+}
+
+/** Bounds from everything placed. */
+function finish(mesh: THREE.InstancedMesh): THREE.InstancedMesh {
   mesh.computeBoundingSphere();
   return mesh;
 }
 
-function buildTrees(map: MapDefinition, rng: () => number): THREE.InstancedMesh | null {
+/** Share of the meadow's plants that are wildflowers, not grass. */
+const FLOWERS = 0.07;
+
+function buildGrass(map: MapDefinition, rng: () => number, ground: GroundInfo): THREE.InstancedMesh[] {
+  const { grassAreas, grassCount } = map.decor;
+  if (grassCount === 0) return [];
+  // A tuft of two curved and three straight blades (9 triangles).
+  const l = new Leaves();
+  grassBlade(l, 0.3, 0.42, 0.16, 0.06, GRASS_ROOT, GRASS_TIP);
+  grassBlade(l, 2.6, 0.36, 0.2, 0.058, GRASS_ROOT, 0x7d8547);
+  grassBlade(l, 4.5, 0.31, 0.11, 0.055, GRASS_ROOT, 0x5f7340, 0.05, true);
+  grassBlade(l, 1.5, 0.24, 0.12, 0.052, GRASS_ROOT, 0x5f7340, 0.07, true);
+  grassBlade(l, 3.6, 0.19, 0.12, 0.052, GRASS_ROOT, 0x6f7d40, 0.08, true);
+  const full = Math.round(grassCount * (1 - FLOWERS));
+  // The fullest meadow has as many again, but only short ones: they fill the ground and hide nobody.
+  const [regular, extra] = withExtra("grass", l.toGeometry(), full);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3();
+  const tint = new THREE.Color();
+  for (let attempt = 0; attempt < full * 24 && extra.count < full; attempt++) {
+    const area = grassAreas[Math.floor(rng() * grassAreas.length)]!;
+    const x = lerp(area.minX, area.maxX, rng()), z = lerp(area.minZ, area.maxZ, rng());
+    const thick = clumping(x, z);
+    if (rng() > 0.3 + 0.7 * thick) continue;
+    if (!plantable(map, ground, x, z, 0.3) || rng() < bareness(x, z, map.decor) * 1.15) continue;
+    const short = regular.count >= full, mesh = short ? extra : regular;
+    const k = short ? 0.55 + rng() * 0.45 : 0.75 + thick * 0.35 + rng() * 0.5;
+    q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, rng() * Math.PI * 2);
+    mesh.setMatrixAt(mesh.count, m.compose(p.set(x, 0, z), q, s.set(k, k * (short ? 0.7 + rng() * 0.4 : 0.8 + rng() * 0.6), k)));
+    mesh.setColorAt(mesh.count++, plantTint(tint, x, z, rng));
+  }
+  return [finish(regular), finish(extra)];
+}
+
+/** `full` plants of a kind, and as many again (`-extra`) that only the fullest meadow (High) draws. */
+function withExtra(name: string, geometry: THREE.BufferGeometry, full: number): [THREE.InstancedMesh, THREE.InstancedMesh] {
+  const material = plantMaterial({ still: 0, height: 0.5, reach: 0.08 }, true);
+  return [instanced(name, geometry, material, full), instanced(`${name}-extra`, geometry, material, full)];
+}
+
+/** Where the meadow grows thick (1) or thin (0): patches a few metres wide. */
+function clumping(x: number, z: number): number {
+  return THREE.MathUtils.smoothstep(dryness(x * 2.3 + 91, z * 2.3 - 47), -0.7, 0.7);
+}
+
+/** Wildflowers in loose drifts: three stems with small pale heads (15 triangles). */
+function buildFlowers(map: MapDefinition, rng: () => number, ground: GroundInfo): THREE.InstancedMesh[] {
+  const { grassAreas, grassCount } = map.decor;
+  const full = Math.round(grassCount * FLOWERS);
+  if (full === 0) return [];
+  const l = new Leaves();
+  for (let i = 0; i < 3; i++) {
+    const yaw = i * 2.3, h = 0.42 - i * 0.07, c = Math.cos(yaw), s = Math.sin(yaw), d = 0.09 + i * 0.02;
+    l.blade([[c * 0.03, 0, s * 0.03], [c * d, h, s * d]], [0.03, 0], [GRASS_ROOT, 0x55663a]);
+    // The head: two crossed kites.
+    for (const a of [yaw, yaw + Math.PI / 2]) {
+      l.blade([[c * d, h - 0.03, s * d], [c * d, h + 0.015, s * d], [c * d, h + 0.035, s * d]], [0, 0.062, 0], [0x57552f, 0x8f8a70, 0x9a957c], [Math.cos(a), Math.sin(a)]);
+    }
+  }
+  const [regular, extra] = withExtra("flowers", l.toGeometry(), full);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3();
+  const tints = [0xf2ead8, 0xe0b860, 0xa792bd].map((c) => new THREE.Color(c)); // ox-eye, buttercup, scabious: all faded
+  for (let attempt = 0; attempt < full * 60 && extra.count < full; attempt++) {
+    const area = grassAreas[Math.floor(rng() * grassAreas.length)]!;
+    const x = lerp(area.minX, area.maxX, rng()), z = lerp(area.minZ, area.maxZ, rng());
+    const drift = dryness(x * 1.7 - 33, z * 1.7 + 58);
+    if (drift < 0.25 || !plantable(map, ground, x, z, 0.3) || bareness(x, z, map.decor) > 0.1) continue;
+    const mesh = regular.count >= full ? extra : regular;
+    const k = 0.75 + rng() * 0.45;
+    q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, rng() * Math.PI * 2);
+    mesh.setMatrixAt(mesh.count, m.compose(p.set(x, 0, z), q, s.set(k, k, k)));
+    // Mostly one kind to a drift.
+    mesh.setColorAt(mesh.count++, tints[rng() < 0.8 ? (dryness(x * 0.4 + 7, z * 0.4) > 0 ? 1 : 0) : 2]!);
+  }
+  return [finish(regular), finish(extra)];
+}
+
+/** The Blender model of a tree without the map material's extra attributes, or the shapes it had in code. */
+function treeGeometry(model: string, fallback: () => THREE.BufferGeometry): THREE.BufferGeometry {
+  const g = modelGeometry(model)?.clone();
+  if (!g) return fallback();
+  g.deleteAttribute("detailUv");
+  g.deleteAttribute("detailLayer");
+  return welded(g);
+}
+
+/**
+ * The same flat-shaded model with corners shared again (the library keeps them apart): fewer than half the vertices to
+ * sway. Corners in one place whose baked colours can't be told apart become one.
+ */
+export function welded(g: THREE.BufferGeometry): THREE.BufferGeometry {
+  const p = g.getAttribute("position"), c = g.getAttribute("color"), pos: number[] = [], col: number[] = [], index: number[] = [];
+  const at = new Map<string, number[]>();
+  for (let i = 0; i < p.count; i++) {
+    const key = `${p.getX(i).toFixed(4)},${p.getY(i).toFixed(4)},${p.getZ(i).toFixed(4)}`, r = c.getX(i), gr = c.getY(i), b = c.getZ(i);
+    let here = at.get(key);
+    if (!here) at.set(key, (here = []));
+    const near = (j: number, v: number) => Math.abs(col[j]! - v) < 0.004 + v * 0.12;
+    let v = here.find((j) => near(j * 3, r) && near(j * 3 + 1, gr) && near(j * 3 + 2, b));
+    if (v === undefined) {
+      here.push((v = pos.length / 3));
+      pos.push(p.getX(i), p.getY(i), p.getZ(i));
+      col.push(r, gr, b);
+    }
+    index.push(v);
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  out.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+  out.setIndex(index);
+  out.computeVertexNormals(); // not used for light: these materials are flat-shaded
+  return out;
+}
+
+/** The tree line outside the fence: three kinds of pine, one draw call each. */
+const PINES = ["pine_a", "pine_b", "pine_c"];
+
+function buildTrees(map: MapDefinition, rng: () => number): THREE.InstancedMesh[] {
   const { outer, inner, count } = map.decor.treeRing;
-  if (count === 0) return null;
-  const geo = mergeGeometries([
+  if (count === 0) return [];
+  const material = plantMaterial({ still: 1.5, height: 12, reach: 0.5 });
+  const cones = () => mergeGeometries([
     colored(new THREE.CylinderGeometry(0.18, 0.25, 1.6, 5).translate(0, 0.8, 0), 0x3b2a1e),
     colored(new THREE.ConeGeometry(1.7, 3.2, 6).translate(0, 2.8, 0), 0x1d3324),
     colored(new THREE.ConeGeometry(1.3, 2.6, 6).translate(0, 4.4, 0), 0x22392a),
     colored(new THREE.ConeGeometry(0.8, 2.0, 6).translate(0, 5.8, 0), 0x274030),
   ])!;
-  const mesh = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), count);
+  const meshes = PINES.map((name, i) => instanced(`trees-${i}`, treeGeometry(name, cones), material, Math.ceil(count / PINES.length)));
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3();
-  let placed = 0;
-  for (let attempt = 0; attempt < count * 20 && placed < count; attempt++) {
+  const tint = new THREE.Color();
+  const spots: THREE.Vector2[] = [];
+  for (let attempt = 0; attempt < count * 20 && spots.length < count; attempt++) {
     const x = lerp(outer.minX, outer.maxX, rng()), z = lerp(outer.minZ, outer.maxZ, rng());
-    if (insideRect(inner, x, z)) continue;
+    if (insideRect(inner, x, z) || spots.some((o) => Math.hypot(o.x - x, o.y - z) < 2)) continue;
+    const mesh = meshes[spots.length % meshes.length]!;
+    spots.push(new THREE.Vector2(x, z));
     const k = 1.1 + rng() * 1.2;
     q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, rng() * Math.PI * 2);
-    mesh.setMatrixAt(placed++, m.compose(p.set(x, 0, z), q, s.set(k, k * (0.9 + rng() * 0.4), k)));
+    mesh.setMatrixAt(mesh.count, m.compose(p.set(x, 0, z), q, s.set(k, k * (0.9 + rng() * 0.4), k)));
+    const light = 0.8 + rng() * 0.4;
+    mesh.setColorAt(mesh.count++, tint.setRGB(light * (0.95 + rng() * 0.2), light, light * (0.9 + rng() * 0.2)));
   }
-  mesh.count = placed;
-  mesh.castShadow = true;
-  mesh.name = "trees";
-  mesh.computeBoundingSphere();
-  return mesh;
+  return meshes.map((mesh) => {
+    mesh.castShadow = true;
+    mesh.receiveShadow = false;
+    return finish(mesh);
+  });
 }
 
 /** Axis-aligned XZ footprint of a shape (conservative for rotated shapes). */
@@ -252,37 +471,33 @@ function mulberry32(seed: number): () => number {
 function buildWeeds(map: MapDefinition, rng: () => number, ground: GroundInfo): THREE.InstancedMesh | null {
   const count = map.decor.weedCount ?? 0;
   if (count === 0) return null;
-  const parts: THREE.BufferGeometry[] = [];
+  // Four bent stems with seed heads and four leaves at the foot (20 triangles).
+  const l = new Leaves();
   for (let i = 0; i < 4; i++) {
-    const h = 0.55 + i * 0.12;
-    const st = new THREE.CylinderGeometry(0.008, 0.015, h, 3, 1, true).translate(0, h / 2, 0).rotateZ((i - 1.5) * 0.18).rotateY(i * 1.7);
-    parts.push(gradedColor(st, 0x2f3a22, 0x6b6a3a, h));
-    parts.push(colored(new THREE.ConeGeometry(0.03, 0.12, 3).translate(0, h, 0).rotateZ((i - 1.5) * 0.18).rotateY(i * 1.7), 0x7d6b45));
+    const yaw = i * 1.7 + 0.4, h = 0.55 + i * 0.105, lean = 0.1 + (3 - i) * 0.05;
+    const c = Math.cos(yaw), s = Math.sin(yaw), at = (d: number, y: number) => [c * d, y, s * d] as const;
+    l.blade([at(0.02, 0), at(lean * 0.8, h)], [0.035, 0.02], [0x2f3a22, 0x6b6a3a]);
+    l.blade([at(lean * 0.8, h - 0.02), at(lean, h + 0.05), at(lean * 1.35, h + 0.13)], [0, 0.034, 0], [0x6b5c3a, 0x7d6b45, 0x64563a]);
+    grassBlade(l, yaw + 0.9, 0.3 - i * 0.03, 0.17, 0.045, GRASS_ROOT, 0x63703a, 0.02, true);
   }
-  const geo = mergeGeometries(parts)!;
-  const mesh = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), count);
+  const mesh = instanced("weeds", l.toGeometry(), plantMaterial({ still: 0, height: 1, reach: 0.12 }, true), count);
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), p = new THREE.Vector3();
+  const tint = new THREE.Color();
   const edges = ground.blockers.filter((r) => (r.maxX - r.minX) * (r.maxZ - r.minZ) > 0.3);
-  let placed = 0;
-  for (let attempt = 0; attempt < count * 10 && placed < count; attempt++) {
+  for (let attempt = 0; attempt < count * 10 && mesh.count < count; attempt++) {
     // Pick an obstacle and hug one of its sides, just outside it.
     const r = edges[Math.floor(rng() * edges.length)]!;
     const side = Math.floor(rng() * 4), t = rng();
     const off = 0.15 + rng() * 0.35;
     const x = side === 0 ? r.minX - off : side === 1 ? r.maxX + off : lerp(r.minX, r.maxX, t);
     const z = side === 2 ? r.minZ - off : side === 3 ? r.maxZ + off : lerp(r.minZ, r.maxZ, t);
-    if (!ground.groundTops.some((g) => insideRect(g, x, z, -0.3))) continue;
-    if (map.decor.corn.some((c) => insideRect(c, x, z, 0.2)) || ground.blockers.some((b) => insideRect(b, x, z, 0.05))) continue;
-    if (map.decor.grassExclusions.some((g) => insideRect(g, x, z, 0.1))) continue;
+    if (!plantable(map, ground, x, z, 0.05)) continue;
     const k = 0.8 + rng() * 0.6;
     q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, rng() * Math.PI * 2);
-    mesh.setMatrixAt(placed++, m.compose(p.set(x, 0, z), q, sc.set(k, k, k)));
+    mesh.setMatrixAt(mesh.count, m.compose(p.set(x, 0, z), q, sc.set(k, k * (0.85 + rng() * 0.15), k)));
+    mesh.setColorAt(mesh.count++, plantTint(tint, x, z, rng));
   }
-  mesh.count = placed;
-  mesh.receiveShadow = true;
-  mesh.name = "weeds";
-  mesh.computeBoundingSphere();
-  return mesh;
+  return finish(mesh);
 }
 
 /**
@@ -292,41 +507,28 @@ function buildWeeds(map: MapDefinition, rng: () => number, ground: GroundInfo): 
 function buildFenceGrass(map: MapDefinition, rng: () => number, ground: GroundInfo): THREE.InstancedMesh | null {
   const count = map.decor.fenceGrassCount ?? 0;
   if (count === 0) return null;
-  // Five blades fanning out from the root, 1 m tall before scaling (30 triangles).
-  const blades: THREE.BufferGeometry[] = [];
-  for (let i = 0; i < 5; i++) {
-    const h = 1 - i * 0.11, yaw = i * 2.4;
-    const b = new THREE.ConeGeometry(0.022, h, 3, 1, true).translate(0, h / 2, 0);
-    b.rotateZ(-0.1 - i * 0.07).rotateY(yaw).translate(Math.cos(yaw) * 0.06, 0, -Math.sin(yaw) * 0.06);
-    blades.push(gradedColor(b, 0x24381f, 0x75803f, 1));
-  }
-  const geo = mergeGeometries(blades)!;
-  const mesh = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide }), count);
+  // Five arching blades fanning out from the root, 1 m tall before scaling (15 triangles).
+  const l = new Leaves();
+  for (let i = 0; i < 5; i++) grassBlade(l, i * 2.4, 1 - i * 0.12, 0.2 + i * 0.06, 0.042, GRASS_ROOT, i % 2 ? 0x7f8445 : 0x6f7d40, 0.05);
+  const mesh = instanced("fenceGrass", l.toGeometry(), plantMaterial({ still: 0, height: 0.8, reach: 0.11 }, true), count);
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), p = new THREE.Vector3();
   const tint = new THREE.Color();
   const b = map.bounds;
-  let placed = 0;
-  for (let attempt = 0; attempt < count * 30 && placed < count; attempt++) {
+  for (let attempt = 0; attempt < count * 30 && mesh.count < count; attempt++) {
     // Within 2.2 m inside the boundary fence, denser towards it.
     const edge = Math.floor(rng() * 4), t = rng(), d = 0.2 + rng() ** 2 * 2;
     const x = edge === 0 ? b.minX + d : edge === 1 ? b.maxX - d : lerp(b.minX, b.maxX, t);
     const z = edge === 2 ? b.minZ + d : edge === 3 ? b.maxZ - d : lerp(b.minZ, b.maxZ, t);
-    if (!ground.groundTops.some((g) => insideRect(g, x, z, -0.1))) continue;
-    if (map.decor.corn.some((c) => insideRect(c, x, z, 0.2)) || ground.blockers.some((r) => insideRect(r, x, z, 0.05))) continue;
-    if (map.decor.grassExclusions.some((g) => insideRect(g, x, z, 0.1))) continue;
+    if (!plantable(map, ground, x, z, 0.05, 0.1)) continue;
     if (map.round.escapes.some((e) => insideRect(e.zone, x, z, 1))) continue;
-    const h = rng() < 0.5 ? 0.2 + rng() * 0.15 : 0.5 + rng() * 0.25; // short or long (m)
+    // Uneven along the fence: long in some stretches, short in others.
+    const h = rng() < 0.25 + 0.5 * clumping(x, z) ? 0.5 + rng() * 0.25 : 0.2 + rng() * 0.15; // long or short (m)
     const k = 0.6 + h * 0.6;
     q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, rng() * Math.PI * 2);
-    mesh.setMatrixAt(placed, m.compose(p.set(x, 0, z), q, sc.set(k, h, k)));
-    mesh.setColorAt(placed, tint.setRGB(0.8 + rng() * 0.4, 0.8 + rng() * 0.4, 0.8 + rng() * 0.3));
-    placed++;
+    mesh.setMatrixAt(mesh.count, m.compose(p.set(x, 0, z), q, sc.set(k, h, k)));
+    mesh.setColorAt(mesh.count++, plantTint(tint, x, z, rng));
   }
-  mesh.count = placed;
-  mesh.receiveShadow = true;
-  mesh.name = "fenceGrass";
-  mesh.computeBoundingSphere();
-  return mesh;
+  return finish(mesh);
 }
 
 /** Dead trees: bare trunks with a few crooked branches, mixed into the tree line (silhouettes against the sky). */
@@ -334,23 +536,23 @@ function buildDeadTrees(map: MapDefinition, rng: () => number): THREE.InstancedM
   const { outer, inner } = map.decor.treeRing;
   const count = map.decor.deadTreeCount ?? 0;
   if (count === 0) return null;
-  const parts: THREE.BufferGeometry[] = [colored(new THREE.CylinderGeometry(0.1, 0.22, 4.6, 5).translate(0, 2.3, 0), 0x2b231d)];
-  const branch = (y: number, yaw: number, tilt: number, len: number) =>
-    colored(new THREE.CylinderGeometry(0.03, 0.07, len, 4).translate(0, len / 2, 0).rotateZ(tilt).rotateY(yaw).translate(0, y, 0), 0x2b231d);
-  parts.push(branch(2.6, 0.3, 0.9, 1.6), branch(3.1, 2.4, 0.8, 1.3), branch(3.6, 4.4, 0.7, 1.1), branch(2.1, 5.3, 1.1, 1.2), branch(4.1, 1.3, 0.5, 0.9));
-  const mesh = new THREE.InstancedMesh(mergeGeometries(parts)!, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), count);
+  const bare = () => {
+    const parts: THREE.BufferGeometry[] = [colored(new THREE.CylinderGeometry(0.1, 0.22, 4.6, 5).translate(0, 2.3, 0), 0x2b231d)];
+    const branch = (y: number, yaw: number, tilt: number, len: number) =>
+      colored(new THREE.CylinderGeometry(0.03, 0.07, len, 4).translate(0, len / 2, 0).rotateZ(tilt).rotateY(yaw).translate(0, y, 0), 0x2b231d);
+    parts.push(branch(2.6, 0.3, 0.9, 1.6), branch(3.1, 2.4, 0.8, 1.3), branch(3.6, 4.4, 0.7, 1.1), branch(2.1, 5.3, 1.1, 1.2), branch(4.1, 1.3, 0.5, 0.9));
+    return mergeGeometries(parts)!;
+  };
+  const mesh = instanced("deadTrees", treeGeometry("tree_dead", bare), plantMaterial({ still: 2, height: 7, reach: 0.1 }), count);
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), p = new THREE.Vector3();
-  let placed = 0;
-  for (let attempt = 0; attempt < count * 20 && placed < count; attempt++) {
+  for (let attempt = 0; attempt < count * 20 && mesh.count < count; attempt++) {
     const x = lerp(outer.minX, outer.maxX, rng()), z = lerp(outer.minZ, outer.maxZ, rng());
     if (insideRect(inner, x, z)) continue;
     const k = 1.0 + rng() * 0.7;
     q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, rng() * Math.PI * 2);
-    mesh.setMatrixAt(placed++, m.compose(p.set(x, 0, z), q, sc.set(k, k, k)));
+    mesh.setMatrixAt(mesh.count++, m.compose(p.set(x, 0, z), q, sc.set(k, k, k)));
   }
-  mesh.count = placed;
   mesh.castShadow = true;
-  mesh.name = "deadTrees";
-  mesh.computeBoundingSphere();
-  return mesh;
+  mesh.receiveShadow = false;
+  return finish(mesh);
 }

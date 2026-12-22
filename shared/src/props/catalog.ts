@@ -243,8 +243,8 @@ export const PROP_TYPES: readonly PropType[] = [
   definePropType({
     id: "cupboard", name: "Small cupboard", home: "farmhouse", kit: cupboard, size: "medium",
     parts: [
-      { id: "door_l", kit: cupboardDoor(-1), pivot: [-0.335, 0.56, -0.175], axis: "y", motion: "door", amp: -1.75 },
-      { id: "door_r", kit: cupboardDoor(1), pivot: [0.335, 0.56, -0.175], axis: "y", motion: "door", amp: 1.75 },
+      { id: "door_l", kit: cupboardDoor(-1), pivot: [-0.335, 0.56, -0.175], axis: "y", motion: "door", amp: 1.75 },
+      { id: "door_r", kit: cupboardDoor(1), pivot: [0.335, 0.56, -0.175], axis: "y", motion: "door", amp: -1.75 },
     ],
     behaviour: { doors: true },
   }),

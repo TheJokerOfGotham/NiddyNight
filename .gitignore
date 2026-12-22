@@ -3,3 +3,5 @@ dist/
 .env
 *.log
 test-artifacts/
+__pycache__/
+*.blend1

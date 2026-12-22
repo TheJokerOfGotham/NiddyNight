@@ -365,6 +365,25 @@
       </footer>
     </section>
 
+    <script>
+      // The menu shows before the game has loaded: the last button pressed until then says "Loading…"
+      // and is pressed again once main.ts is ready. In the page itself because it must work before main.ts arrives.
+      (() => {
+        const lobby = document.getElementById("lobby"), status = document.getElementById("lobby-status");
+        let pressed = null;
+        const note = (e) => {
+          pressed = e.target.closest("button");
+          if (pressed) status.textContent = "Loading…";
+        };
+        lobby.addEventListener("click", note);
+        addEventListener("game-ready", () => {
+          lobby.removeEventListener("click", note);
+          if (!pressed) return;
+          status.textContent = "";
+          pressed.click();
+        }, { once: true });
+      })();
+    </script>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

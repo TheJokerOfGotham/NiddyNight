@@ -349,7 +349,7 @@ shared/src/map/farm/*.ts ──► FARM_MAP (shapes, lights, decor)
   Typically about 80% of props move each match, in about 3 ms of server time.
 - **New types (Milestone 8):** rocking chair, oil lantern, paint can, milk churn, toolbox, anvil,
   saw horse, keg, pumpkin, apple basket, jerry can, log stump, gas cylinder, wooden bench, feed
-  trough. All procedural, built from the same furniture kits and material.
+  trough. Their collision kits are built from the same furniture shapes as the others.
 - **Dairy barn types:** milking stool (rocks while idle), milk crate (rattles when moved), coiled
   hose (rolls), wash basin, wooden pallet, big milk churn (the milk churn at 1.6×; wobbles for a
   long time when bumped, rolls) and a rubber boot. They are appended to the catalogue, because type
@@ -520,9 +520,9 @@ collider stays upright until the prop actually falls over, so it never changes m
 ### Prop variety and interactive physics
 
 Seven new types (scarecrow, small cupboard, rocking horse, wooden ladder, grandfather clock,
-birdhouse, round bale) and new behaviour for existing ones. Everything is procedural, built from
-the furniture kits in `shared/src/map/furniture.ts` with the map's single vertex-coloured
-material (no GLB props, no new textures or shaders). A type can now have **animated parts**
+birdhouse, round bale) and new behaviour for existing ones. Their shapes are the furniture kits in
+`shared/src/map/furniture.ts`; they are drawn with models of the same size in the map's single
+vertex-coloured material ([ASSET_PIPELINE](docs/ASSET_PIPELINE.md)). A type can now have **animated parts**
 (`PropType.parts`: separate shapes turning about a pivot) and a **behaviour**
 (`PropType.behaviour`: material, idle rocking, movement / ambient sound, water, birds, doors,
 seat). Collision stays the type's upright box or cylinder (that shape on its side when it has fallen over),
@@ -1206,14 +1206,18 @@ describe the Milestone 3 design, which still holds inside what each client recei
   dressing (farmhouse, silos, cellar, yard) are extra map geometry in the same merged mesh.
 - **Atmosphere:** a sky-dome shader (gradient, moon glow, stars), height fog that hugs the
   ground (Medium and High), rain, lightning lighting the scene.
-- **Characters:** procedural low-poly survivor and hunter rigs (`CharacterRig`), animated in code
+- **Models:** props, furniture, vehicles, round sites, characters and animals are modelled by Blender
+  scripts ([docs/ASSET_PIPELINE.md](docs/ASSET_PIPELINE.md)) and drawn in place of the shapes in
+  `shared/`, which stay the collision and the fallback.
+- **Characters:** low-poly cowboy survivors and the hunter (`CharacterRig`), animated in code
   (idle, walk, sprint, air, swing, slam, scan, flinch, slumped in the cage, collapsed and crawling). Each character is one
   skinned mesh: one draw call.
-- **Shadows:** blob shadows under characters and props (instanced, at every level; coincident
-  blobs are merged so a copy on its original casts exactly one). High adds real-time shadows for
-  everything that moves, refreshed at 15 Hz.
+- **Shadows** (`ShadowRig`): the farm's moon shadows are drawn once. A second, small moon map around the
+  camera holds what moves: characters and animals on every setting, props and vehicles too on High. Low
+  and Medium put a soft blob under props and vehicles instead (coincident blobs are merged so a copy
+  on its original casts exactly one). On High the three nearest lamps also throw shadows of furniture and props.
 - **Post-processing:** Medium adds one full-screen pass (sRGB conversion plus a colour grade and
-  a faint vignette); High adds a half-resolution bloom with a high threshold.
+  a faint vignette) and smooths edges (FXAA); High adds half-resolution ambient occlusion and bloom with a high threshold.
 - **Assets:** an asset pipeline for glTF binaries (`npm run assets` builds the decorative
   windpump and weathervane `.glb` files from code; `AssetLoader` falls back to procedural geometry
   if a file is missing). Licensing rules: [docs/ASSETS.md](docs/ASSETS.md).
@@ -1226,14 +1230,20 @@ overrides it; the default is Medium):
 | | Low | Medium | High |
 |---|---|---|---|
 | Max pixel ratio | 1 | 1.25 | 1.5 |
-| Moon shadow map | 1024 | 2048 | 2048 + real-time shadows (15 Hz) |
+| Moon shadow map (farm, drawn once) | 2048 | 2048, softer | 4096, softer with distance |
+| Moon shadows of people and animals | yes | yes | yes |
+| Shadows of props and vehicles | blob | blob | moon, and the nearest 3 lamps |
 | View distance | 0.75× | 1× | 1.15× |
 | Fog | exponential | height fog | height fog |
 | Vegetation | 45% (grass to 28 m) | 75% (45 m) | 100% (70 m) |
-| Post-processing | none | grade + vignette | bloom + grade + vignette |
+| Post-processing | none (graded in the materials) | grade + vignette + FXAA | ambient occlusion + bloom + grade + vignette, 4× MSAA |
+| Map detail (bevels, trim, ground) | coarse | medium | fine |
 | Detail textures | 64 px | 128 px, 4× aniso | 256 px, 8× aniso |
-| Point lights (pool, M8) | 6 | 8 | 10 |
+| Point lights (pool, M8) | 5 | 8 | 14 |
 | Prop draw distance small / medium / large (M8) | 45 / 58 / 75 m | 60 / 78 / 100 m | 70 / 90 / 115 m |
+
+Current figures: [docs/PERFORMANCE_BASELINE.md](docs/PERFORMANCE_BASELINE.md). The ones below are
+those of Milestones 7 and 8.
 
 Measured with `npm run test:perf-m7` (1920×1080, Intel Alder Lake integrated graphics). Average
 frame cost (CPU+GPU, the same method as below) in the heaviest scene:
@@ -1245,7 +1255,7 @@ Full tables, percentiles, draw calls and the comparison with Milestone 6:
 **Milestone 8.** The map roughly doubled (14 point lights, two corn fields, 119 props), which at
 first put the 6-player round at 12.4 ms on Low. Three changes brought it back:
 
-- **Point-light pool:** 6 / 8 / 10 real point lights (Low / Medium / High) are assigned before
+- **Point-light pool:** a fixed number of real point lights per setting (table above) is assigned before
   every render to the map lights whose range reaches the view, nearest first. A light's range
   ends at its `distance`, so a light that can't reach the view changes no pixel, and the last
   slot fades so swaps happen at zero intensity. The count never changes in play (no recompiles).
@@ -1325,7 +1335,7 @@ needs real rendering or input.
 
 | Command | Needs | Layer | What it checks |
 |---|---|---|---|
-| `npm test` | nothing | unit | Runs the offline suites below (including `test:clock`, `test:prop-physics`, `test:prop-variety`, `test:social`, `test:gamepad`, `test:tractor`, `test:truck` and `test:solid`) |
+| `npm test` | nothing | unit | Runs the offline suites below (including `test:models`, `test:rolling`, `test:clock`, `test:prop-physics`, `test:prop-variety`, `test:social`, `test:gamepad`, `test:tractor`, `test:truck` and `test:solid`) |
 | `npm run test:tractor` | nothing | unit | Tractor driving in the shared step (no turning on the spot, top speed above the hunter's sprint and capped, gradual acceleration, smooth steering arcs, S brakes then reverses, reverse steering, coasting, no jump or tilt, analog throttle and steering), walls and clutter (scraping along a wall, stopping square on, getting off it, rolling over low things, out of the barn without jamming), analog input validation, the C roll toggle (press tips, hold doesn't re-toggle, press again stands up), and the server ride rules on the real farm (refusals, mount, fuel, once per round, parked where left, a teammate takes over, one hit = 45 damage and off, drop-out, reset, solid when parked) |
 | `npm run test:truck` | nothing | unit | The broken pickup on the real farm: solid when parked, one 30 s ride per round for everyone, every way a ride ends kills the engine, nobody is left stuck under it, warm-up restarts after a rest |
 | `npm run test:dog` | nothing | unit | The farm dog on the real farm: what it notices, the chase and every way it ends, bites and their floor, going round obstacles, ten minutes of wandering |
@@ -1335,6 +1345,8 @@ needs real rendering or input.
 | `npm run test:prop-physics` | nothing | unit | Prop speeds; jumps for every prop type; landing topples (drum, milk can) vs. stable props (tyre, crate); knockback never topples; rolling (drum, tyre, bucket): lying collider, no-slip spin, speed cap, coasting, stopping, steering, hop, standing up, slopes, walls; determinism and replay; disguise health, breaking, lockout, human health kept, regeneration |
 | `npm run test:prop-variety` | nothing | unit | The prop-variety catalogue (every spec prop exists, parts and motions, materials, sounds, water / birds / doors / seat, hit and bump topples, rollables, parts within bounds); every new prop walks, jumps, lands upright, is stopped by a wall, and can be taken on and reverted on the farm; size agility; wheelbarrow coasting; round bale rolling; drum momentum vs. a default rollable; tyre steering lost at speed; a ladder toppling into a wall (a crate doesn't); knockOver; rockers rocking and settling; server PropActions on the farm: cupboard doors on originals and copies (cooldown, nearest wins, reset on form change), birds on E / strike / knock-over with cooldown |
 | `npm run test:clock` | nothing | unit | Client server-clock estimate: late samples, snaps |
+| `npm run test:rolling` | nothing | unit | Every rollable prop's model lies on the ground and stays round about its roll axis while it rolls |
+| `npm run test:fit` | nothing | survey | Lists where the models stand out of, or fall short of, their collision (3 to 6 min; `--no-map`, `--all`); not part of `npm test` |
 | `npm run test:physics` | nothing | unit | Movement mechanics on a small fixture level, for humans and every prop size: landing, jump height, sprint, a 17° ramp, a jumpable fence, prop jump heights, prop turn rates, sprint stamina (4 s of sprint, winded until 30%, 8 s refill, the hunter unlimited), **tipping** (bounded tilt and rate, settles exactly upright, no wobble when walking steadily, impacts, small > medium > large, humans never tip), determinism |
 | `npm run test:match` | nothing | unit | Match rules (start needs 2 ready players, countdown/cancel, exactly one hunter (the player who picked it), role selection (exclusive Hunter slot, switching, simultaneous requests, leaving frees the slot, invalid requests, two-hunter guard, changes cancel the countdown, locked during a match, picks kept between matches), fixed roles, spectators, end conditions, back to lobby) and combat rules in the real farm (valid hit, damage, knockback and tip, cooldown incl. same-tick swings, survivors can't attack, inactive match, range, cone, walls, ordinary props, human-form survivors take full damage, health floor and downing, downed/protected survivors can't be hit), round phases (head start, hunter held, timer, time-up, results and their numbers, every win condition) |
 | `npm run test:round` | nothing | unit | Round rules in the real farm: objectives (range, floor, line of sight, persistent progress, interruption by movement / damage / leaving / release, two workers per machine, all 7 machines and all 21 five-of-seven combinations, both doors after 5), **skill checks** (start, success, miss, no press, mashing, frame-exact timing, interruptions, two workers, difficulty), **prisons** (nearest, overflow, rescue at each, simultaneous captures, timeouts), downing (frozen, recovery), capture (range, LOS, interruptions, cage slot, second capture permanent, cage timeout), rescue (interruptions, longest-caged first, health, protection), escape (closed gate, hold time, leaving the zone), disconnects while working / downed / captured / channelling |
@@ -1443,14 +1455,14 @@ niddynight/
   client/
     index.html                    # lobby / HUD / pause markup
     src/main.ts                   # app shell: lobby <-> session, render loop, debug hook
-    public/assets/                # built .glb files (npm run assets)
+    public/assets/                # built .glb files (npm run assets, and Blender: ../blender)
     src/core/                     # config, Renderer, GameSession (fixed-step loop, crosshair,
                                   #   prop driving, camera transitions), quality.ts (presets)
     src/render/                   # detail textures, surfaces, height fog, PostFX
-    src/assets/                   # AssetLoader (glTF + fallback), procedural kits
+    src/assets/                   # modelLibrary (Blender bundles), AssetLoader (glTF + fallback), procedural kits
     src/camera/                   # FirstPersonLook (pointer lock)
     src/player/                   # KeyboardInput, LocalPlayer (prediction), RemotePlayer (interpolation),
-                                  #   CharacterRig (procedural animated characters), CrawlHands (first-person hands while downed)
+                                  #   CharacterRig (characters animated in code), CrawlHands (first-person hands while downed)
     src/networking/               # NetworkClient, ServerClock, views.ts (filtered state -> client model), VoiceChat (WebRTC mesh)
     src/fx/Effects.ts             # pooled particles, sounds, ambience, music, thunder, volume/mute
     src/fx/SoundBank.ts           # loads the recorded sounds (client/public/assets/audio)
@@ -1491,8 +1503,6 @@ with three.
 
 Prop variety and interactive physics:
 
-- **Procedural props, no GLB files.** The new props are built from the furniture kits (boxes and
-  cylinders, vertex colours), like every other prop; no new assets, textures or shaders.
 - **No hiding inside the cupboard.** Its doors open and close (on originals and copies), but the
   prop's collision is a solid cylinder; there is no interior space a survivor could enter.
 - **Noisy props reveal movement on purpose.** A wheelbarrow squeaks, a toolbox rattles, a rolling
@@ -1549,7 +1559,7 @@ Gameplay and content expansion (Milestone 8):
 - **Performance margins are thin** on the reference integrated GPU at 1920×1080: Low triangles
   at 96% of budget, the p95 frame time 0.1 ms over budget in one of three runs at each level.
   At 2560×1440 the 1080p budgets are exceeded (Medium/High p95 21–26 ms).
-- **With more point lights in view than pool slots** (6 on Low), the farthest are dropped
+- **With more point lights in view than pool slots** (5 on Low), the farthest are dropped
   (faded, not popped). Only wide views of the farmhouse and yard reach that many.
 
 Visuals, audio and network filtering (Milestone 7):
@@ -1562,13 +1572,12 @@ Visuals, audio and network filtering (Milestone 7):
 - **Potentially visible means generous.** A survivor within 10 m or in line of sight of the
   hunter's eye or four points around it is sent, so a wall-hack shows survivors that are just
   around a corner. That is deliberate: tighter culling would make players pop in.
-- **No edge antialiasing on Medium and High.** Post-processing renders to an off-screen target;
-  4× MSAA there cost 13–25 ms per frame on the reference integrated GPU, so it's off. Low renders
+- **No multisampling on Medium.** 4× MSAA in the post-processing target cost 13–25 ms per frame on
+  the reference integrated GPU, so only High has it; Medium smooths edges with FXAA. Low renders
   straight to the screen with the browser's antialiasing.
-- **Real-time shadows only on High**, refreshed at 15 Hz (so a fast mover's shadow steps
-  slightly). Low and Medium use blob shadows.
-- **Characters are procedural** (boxes with code-driven animation), not authored models; no
-  facial animation and no foot IK on stairs.
+- **Props and vehicles throw real shadows only on High.** Low and Medium put a blob under them.
+  People and animals throw the same moon shadow on every setting.
+- **Characters are animated in code**; no facial animation and no foot IK on stairs.
 - **The p95 frame time on Low is close to its budget** in a six-player round with every effect at
   once (about 11.7–11.9 ms against 12 ms, measured pessimistically).
 - **No reverb zones:** recordings sound the same indoors and out (only the ambience is hushed).
@@ -1640,8 +1649,7 @@ Props (Milestone 3):
   0.69 m) can be picked a little beyond their visible edge. They collide as a box.
 - **The transform waits for the server** (about one round trip plus up to one input batch). The
   camera glide hides most of it.
-- **Props don't cast moon shadows**, deliberately, since the shadow map is static. Ordinary and
-  controlled props are lit identically.
+- **Props cast moon shadows on High only.** Ordinary and controlled props are lit and shadowed identically.
 - **Large props can't reach upstairs.** They don't fit the 1.2 m doors, the barn's 1 m loft
   stairs or the kitchen cellar stairs; the wheelbarrow doesn't fit any stairwell. By design,
   but it limits where large props can hide.
@@ -1665,10 +1673,8 @@ Carried over from Milestones 1–2:
   predicts only its own share against where it draws the others, so a contact can cause a small
   correction. The dog and the horses are solid: whoever overlaps one is put back outside in the same
   tick (`blockPush`), drivers included.
-- **Point lights are unshadowed**, so interior lamps also faintly light the outside of nearby
-  walls. It reads as light spill, but it isn't physically accurate.
-- **Static shadows.** The moon's shadow map is rendered once; since M7 moving things get blob
-  shadows (and real-time shadows on High).
+- **Lamps shine a little through walls**, on every setting (on High walls are left out of the lamp
+  shadows for the same picture everywhere). It reads as light spill, but it isn't physically accurate.
 - **Some rooms are dim.** The bedrooms and hayloft are the darkest areas. Contents are
   identifiable, but brightness may need a pass on real monitors.
 - **Some tight spots.** Doors are 1.2 m for a 0.7 m player capsule. The hallway passes beside the
@@ -1684,6 +1690,8 @@ Carried over from Milestones 1–2:
 - **Closing a tab** hides the player instantly, but the roster slot is held for the 10 s
   reconnection window unless the browser delivered its leave message.
 - **Room codes are unique per server process.** Multi-process scaling would need Presence/Redis.
+- **Models:** the Blender bundles are 2.9 MB to download, before the first screen is drawn. On a 5 Mbit/s line the game is
+  ready after about 10 s; a menu button pressed before that waits and then works.
 - **Client bundle:** `rapier3d-compat` inlines its WASM (~4.3 MB raw, ~1.6 MB gzipped).
 - **Browser tests share one GPU.** All test players render on the same GPU, so 7+ simultaneous
   pages slow each other down. That's a test-harness limit, not a game one.

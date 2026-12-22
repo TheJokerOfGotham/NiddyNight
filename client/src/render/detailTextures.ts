@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { WIND_GLSL, wind } from "./wind.js";
 
 /**
  * Procedural surface detail (Milestone 7). Every surface kind is a tileable
@@ -37,133 +38,244 @@ function hash(x: number, y: number, seed: number): number {
   return ((h >>> 0) % 100000) / 100000;
 }
 const mod = (a: number, n: number) => ((a % n) + n) % n;
-const smooth = (t: number) => t * t * (3 - 2 * t);
-
-/** Value noise on a lattice that wraps every `period` cells (so the texture tiles). */
-function noise(x: number, y: number, period: number, seed: number): number {
-  const x0 = Math.floor(x), y0 = Math.floor(y);
-  const fx = smooth(x - x0), fy = smooth(y - y0);
-  const a = hash(mod(x0, period), mod(y0, period), seed), b = hash(mod(x0 + 1, period), mod(y0, period), seed);
-  const c = hash(mod(x0, period), mod(y0 + 1, period), seed), d = hash(mod(x0 + 1, period), mod(y0 + 1, period), seed);
-  return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
-}
-
-/** Fractal noise, 0..1, tileable over the unit square (u, v in 0..1). */
-function fbm(u: number, v: number, freqX: number, freqY: number, octaves: number, seed: number): number {
-  let sum = 0, amp = 0.5, norm = 0, fx = freqX, fy = freqY;
-  for (let o = 0; o < octaves; o++) {
-    // Different x/y frequencies need a common period per axis: wrap each at its own frequency.
-    sum += amp * noise2(u * fx, v * fy, fx, fy, seed + o * 17);
-    norm += amp;
-    amp *= 0.5;
-    fx *= 2;
-    fy *= 2;
-  }
-  return sum / norm;
-}
-function noise2(x: number, y: number, px: number, py: number, seed: number): number {
-  const x0 = Math.floor(x), y0 = Math.floor(y);
-  const fx = smooth(x - x0), fy = smooth(y - y0);
-  const h = (i: number, j: number) => hash(mod(i, px), mod(j, py), seed);
-  const a = h(x0, y0), b = h(x0 + 1, y0), c = h(x0, y0 + 1), d = h(x0 + 1, y0 + 1);
-  return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
-}
-void noise;
-
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
+/** 0 below a, 1 above b, smooth between. */
+const ramp = (a: number, b: number, v: number) => { const t = clamp01((v - a) / (b - a)); return t * t * (3 - 2 * t); };
 
-// ------------------------------------------------------------------ patterns (u, v in 0..1 -> 0..1, 0.5 neutral)
+/** Every pattern is drawn at this size; smaller textures are averaged down from it, so all levels show the same thing. */
+const SIZE = 256;
 
-type Pattern = (u: number, v: number) => number;
-
-const PATTERNS: Record<Surface, Pattern> = {
-  flat: (u, v) => 0.5 + (fbm(u, v, 4, 4, 3, 1) - 0.5) * 0.12,
-  planks: (u, v) => {
-    const rows = 6, r = Math.floor(v * rows), f = v * rows - r;
-    const tint = (hash(r, 3, 11) - 0.5) * 0.18;
-    const grain = (fbm(u + hash(r, 1, 12), v, 2, 24, 3, 13) - 0.5) * 0.35;
-    const gap = f < 0.06 || f > 0.96 ? -0.32 : 0;
-    const knot = fbm(u, v, 6, 6, 2, 14) > 0.78 ? -0.12 : 0;
-    return clamp01(0.52 + tint + grain + gap + knot);
-  },
-  boards: (u, v) => {
-    const cols = 5, c = Math.floor(u * cols), f = u * cols - c;
-    const tint = (hash(c, 5, 21) - 0.5) * 0.2;
-    const grain = (fbm(u, v + hash(c, 2, 22), 24, 2, 3, 23) - 0.5) * 0.35;
-    const batten = f < 0.08 ? 0.12 : f < 0.11 ? -0.28 : 0;
-    const weather = (fbm(u, v, 3, 3, 3, 24) - 0.5) * 0.3;
-    return clamp01(0.5 + tint + grain + batten + weather);
-  },
-  siding: (u, v) => {
-    const rows = 7, r = Math.floor(v * rows), f = v * rows - r;
-    const lap = (f - 0.5) * 0.28 + (f < 0.07 ? -0.25 : 0);
-    const peel = fbm(u, v, 5, 5, 4, 31) > 0.62 ? 0.18 : 0;
-    const dirt = (fbm(u, v, 2, 6, 3, 32) - 0.5) * 0.25 + (1 - v) * 0.0;
-    return clamp01(0.5 + lap + peel + dirt);
-  },
-  shingles: (u, v) => {
-    const rows = 7, r = Math.floor(v * rows), f = v * rows - r;
-    const off = (r % 2) * 0.5;
-    const cols = 5, cu = u * cols + off, c = Math.floor(cu), fc = cu - c;
-    const tint = (hash(mod(c, cols), r, 41) - 0.5) * 0.25;
-    const gap = f < 0.08 || fc < 0.04 ? -0.3 : 0;
-    const moss = fbm(u, v, 4, 4, 4, 42) > 0.66 ? 0.1 : 0;
-    return clamp01(0.5 + tint + gap + (f - 0.5) * 0.15 + moss + (fbm(u, v, 16, 16, 2, 43) - 0.5) * 0.12);
-  },
-  corrugated: (u, v) => {
-    const wave = Math.sin(u * Math.PI * 2 * 12) * 0.16;
-    const rust = (fbm(u, v, 6, 2, 4, 51) - 0.5) * 0.45;
-    const streak = (fbm(u, v, 20, 1, 2, 52) - 0.5) * 0.25;
-    return clamp01(0.52 + wave + rust * (rust < 0 ? 1.3 : 0.6) + streak);
-  },
-  stone: (u, v) => {
-    const n = 4;
-    let best = 9, second = 9, id = 0;
-    for (let i = -1; i <= n; i++) for (let j = -1; j <= n; j++) {
-      const px = (i + hash(mod(i, n), mod(j, n), 61)) / n, py = (j + hash(mod(i, n), mod(j, n), 62)) / n;
-      const d = Math.hypot(u - px, v - py);
-      if (d < best) { second = best; best = d; id = mod(i, n) * 7 + mod(j, n); }
-      else if (d < second) second = d;
+/**
+ * Fractal value noise over the whole tile, -0.5..0.5, tileable, as one array. (Whole fields at a time,
+ * with the lattice values looked up once per cell, cost a tenth of asking pixel by pixel.)
+ */
+function field(freqX: number, freqY: number, octaves: number, seed: number): Float32Array {
+  const out = new Float32Array(SIZE * SIZE);
+  let amp = 0.5, norm = 0;
+  for (let o = 0; o < octaves; o++, amp *= 0.5) norm += amp;
+  amp = 0.5 / norm;
+  for (let o = 0, fx = freqX, fy = freqY; o < octaves; o++, fx *= 2, fy *= 2, amp *= 0.5) {
+    const cell = new Int32Array(SIZE), weight = new Float32Array(SIZE);
+    for (let x = 0; x < SIZE; x++) {
+      const p = ((x + 0.5) / SIZE) * fx, i = Math.floor(p), t = p - i;
+      cell[x] = i; weight[x] = t * t * (3 - 2 * t);
     }
-    const mortar = second - best < 0.025 ? -0.3 : 0;
-    return clamp01(0.5 + (hash(id, 1, 63) - 0.5) * 0.3 + mortar + (fbm(u, v, 8, 8, 3, 64) - 0.5) * 0.25);
+    const row = new Float32Array(fx + 1), next = new Float32Array(fx + 1);
+    let at = -1;
+    for (let y = 0; y < SIZE; y++) {
+      const p = ((y + 0.5) / SIZE) * fy, j = Math.floor(p), t = p - j, w = t * t * (3 - 2 * t);
+      if (j !== at) {
+        at = j;
+        for (let i = 0; i <= fx; i++) { row[i] = hash(i % fx, j % fy, seed + o * 17) - 0.5; next[i] = hash(i % fx, (j + 1) % fy, seed + o * 17) - 0.5; }
+      }
+      for (let x = 0, k = y * SIZE; x < SIZE; x++, k++) {
+        const i = cell[x]!, f = weight[x]!;
+        const a = row[i]! + (row[i + 1]! - row[i]!) * f, b = next[i]! + (next[i + 1]! - next[i]!) * f;
+        out[k] = out[k]! + amp * (a + (b - a) * w);
+      }
+    }
+  }
+  return out;
+}
+
+// ------------------------------------------------------------------ patterns
+
+/** Value of the pattern at (u, v), pixel i: 0..1, 0.5 = the vertex colour as it is. v points up a wall. */
+type Pattern = (u: number, v: number, i: number) => number;
+/** Prepares its noise fields, then draws. `mean` keeps every surface as bright on average as the map's colours were chosen for. */
+interface Recipe { mean: number; make: () => Pattern }
+
+const PATTERNS: Record<Surface, Recipe> = {
+  flat: { mean: 0.51, make: () => { const n = field(4, 4, 3, 1); return (_u, _v, i) => 0.5 + n[i]! * 0.12; } },
+  // Floorboards: each its own tone, long grain that bends round a knot, a soft gap with a worn edge, butt joints with nails.
+  planks: {
+    mean: 0.486,
+    make: () => {
+      const rows = 6, grain = field(3, 48, 3, 13), wave = field(2, 6, 2, 14), wear = field(4, 4, 3, 15);
+      return (u, v, i) => {
+        const r = Math.floor(v * rows), f = v * rows - r;
+        const joint = Math.abs(mod(u - r * 0.382 - hash(r, 7, 12) * 0.2 + 0.5, 1) - 0.5);
+        const kx = mod(u - hash(r, 2, 16) + 0.5, 1) - 0.5, ky = (f - 0.3 - hash(r, 3, 16) * 0.4) / 6;
+        const knot = r % 2 ? 9 : Math.hypot(kx * 0.6, ky) * 60;
+        const rings = Math.sin((f * 5 + wave[i]! * 7 + hash(r, 4, 16) * 9 + 1.6 / (0.6 + knot * 0.35)) * 4) * 0.035;
+        const gap = -0.34 * (1 - ramp(0.015, 0.06, f)) - 0.28 * (1 - ramp(0.002, 0.007, joint)) + 0.07 * ramp(0.84, 0.95, f) * (1 - ramp(0.97, 1, f));
+        const nail = Math.abs(joint - 0.018) < 0.004 && (Math.abs(f - 0.25) < 0.035 || Math.abs(f - 0.75) < 0.035) ? -0.2 : 0;
+        return 0.5 + (hash(r, 3, 11) - 0.5) * 0.2 + grain[i]! * 0.26 + rings + gap + nail - 0.2 * (1 - ramp(0.5, 1.5, knot)) + wear[i]! * 0.16;
+      };
+    },
   },
-  concrete: (u, v) => clamp01(0.5 + (fbm(u, v, 3, 3, 5, 71) - 0.5) * 0.35 + (fbm(u, v, 1, 8, 2, 72) > 0.7 ? -0.1 : 0)),
-  soil: (u, v) => clamp01(0.5 + (fbm(u, v, 6, 6, 5, 81) - 0.5) * 0.55 + (hash(Math.floor(u * 64), Math.floor(v * 64), 82) > 0.97 ? 0.2 : 0)),
-  grass: (u, v) => clamp01(0.5 + (fbm(u, v, 12, 8, 3, 91) - 0.5) * 0.3 + (fbm(u, v, 3, 3, 3, 92) - 0.5) * 0.3),
-  fabric: (u, v) => clamp01(0.5 + Math.sin(u * Math.PI * 2 * 24) * Math.sin(v * Math.PI * 2 * 24) * 0.08 + (fbm(u, v, 4, 4, 3, 101) - 0.5) * 0.25),
-  bark: (u, v) => clamp01(0.5 + (fbm(u, v, 10, 1, 4, 111) - 0.5) * 0.6 + (fbm(u, v, 3, 3, 2, 112) - 0.5) * 0.2),
-  metal: (u, v) => {
-    const brushed = (fbm(u, v, 1, 48, 2, 121) - 0.5) * 0.12;
-    const rust = fbm(u, v, 4, 4, 5, 122);
-    return clamp01(0.55 + brushed + (rust > 0.6 ? -(rust - 0.6) * 1.2 : 0) + (fbm(u, v, 2, 2, 2, 123) - 0.5) * 0.2);
+  // Board and batten: raised strips with a lit and a shaded side.
+  boards: {
+    mean: 0.466,
+    make: () => {
+      const cols = 5, grain = field(40, 3, 3, 23), streak = field(12, 1, 3, 25), old = field(3, 4, 3, 24);
+      return (u, v, i) => {
+        const p = u * cols, c = Math.floor(p), f = p - c;
+        const batten = f < 0.15, shade = batten ? 0.1 + 0.09 * (1 - ramp(0.0, 0.03, f)) : -0.34 * (1 - ramp(0.15, 0.2, f)) - 0.12 * ramp(0.965, 1, f);
+        const tone = (hash(c, batten ? 9 : 5, 21) - 0.5) * 0.18;
+        const nail = batten && Math.abs(f - 0.075) < 0.014 && Math.abs(mod(v * 3, 1) - 0.5) < 0.012 ? -0.25 : 0;
+        return 0.5 + tone + shade + grain[i]! * 0.26 + streak[i]! * 0.2 + old[i]! * 0.16 + nail;
+      };
+    },
   },
-  hay: (u, v) => {
-    const straw = Math.sin((u * 30 + v * 6 + fbm(u, v, 4, 4, 2, 131) * 3) * Math.PI * 2) * 0.12;
-    return clamp01(0.52 + straw + (fbm(u, v, 12, 12, 3, 132) - 0.5) * 0.35);
+  // Clapboards: each lies over the one below (light lower edge, shadow under it), end joints, thin old paint.
+  siding: {
+    mean: 0.549,
+    make: () => {
+      const rows = 7, grain = field(4, 56, 2, 31), dirt = field(3, 5, 3, 32), chip = field(10, 28, 3, 33);
+      return (u, v, i) => {
+        const r = Math.floor(v * rows), f = v * rows - r;
+        const joint = Math.abs(mod(u - hash(r, 1, 34) + 0.5, 1) - 0.5);
+        const lap = 0.1 - f * 0.17 + 0.07 * (1 - ramp(0.02, 0.09, f)) - 0.36 * ramp(0.915, 0.965, f);
+        const chips = -0.13 * ramp(0.16, 0.2, chip[i]! + (1 - ramp(0, 0.3, f)) * 0.06);
+        return 0.5 + lap + chips + (hash(r, 5, 35) - 0.5) * 0.07 - 0.22 * (1 - ramp(0.0015, 0.005, joint)) + grain[i]! * 0.12 + dirt[i]! * 0.16;
+      };
+    },
   },
-  tile: (u, v) => {
-    const n = 4, fu = u * n - Math.floor(u * n), fv = v * n - Math.floor(v * n);
-    const grout = fu < 0.05 || fv < 0.05 ? -0.3 : 0;
-    return clamp01(0.55 + grout + (hash(Math.floor(u * n), Math.floor(v * n), 141) - 0.5) * 0.12 + (fbm(u, v, 4, 4, 3, 142) - 0.5) * 0.18);
+  // Wooden shingles of uneven width and length, split and curled.
+  shingles: {
+    mean: 0.455,
+    make: () => {
+      const rows = 7, cols = 6, grain = field(48, 6, 2, 43), moss = field(4, 4, 4, 42);
+      return (u, v, i) => {
+        const r = Math.floor(v * rows), fr = v * rows - r;
+        const p = u * cols + (r % 2) * 0.5, c0 = Math.floor(p), edge = 0.16 * (hash(mod(c0, cols), r, 44) - 0.5), late = p - c0 < edge ? 1 : 0;
+        const c = mod(c0 - late, cols), left = p - c0 + late - (late ? 0.16 * (hash(c, r, 44) - 0.5) : edge);
+        const drop = hash(c, r, 45) * 0.1, f = fr - drop;
+        const tone = (hash(c, r, 41) - 0.5) * 0.3, gap = -0.3 * (1 - ramp(0.02, 0.06, left));
+        const lap = f < 0 ? -0.24 : 0.12 * (1 - ramp(0.02, 0.12, f)) - 0.2 * ramp(0.55, 1, fr);
+        return 0.52 + tone + gap + lap + grain[i]! * 0.22 + 0.1 * ramp(0.1, 0.25, moss[i]!);
+      };
+    },
   },
-  wallpaper: (u, v) => {
-    const stripe = Math.sin(u * Math.PI * 2 * 8) > 0.6 ? 0.06 : 0;
-    const stain = fbm(u, v, 2, 3, 4, 151) > 0.66 ? -0.18 : 0;
-    return clamp01(0.5 + stripe + stain + (fbm(u, v, 8, 8, 2, 152) - 0.5) * 0.12);
+  // Corrugated sheet: even waves, a sheet lap with a row of nails, rust running down from it.
+  corrugated: {
+    mean: 0.48,
+    make: () => {
+      const waves = 12, rust = field(6, 3, 4, 51), run = field(36, 1, 2, 52);
+      return (u, v, i) => {
+        const w = Math.sin(u * Math.PI * 2 * waves), down = 1 - v;
+        const lap = -0.2 * (1 - ramp(0.0, 0.012, down)) + 0.08 * ramp(0.985, 1, down);
+        const nail = Math.abs(down - 0.05) < 0.012 && Math.abs(mod(u * waves / 2 - 0.125, 1) - 0.5) < 0.07 ? -0.24 : 0;
+        const stain = Math.max(0, run[i]! + 0.12) * (1 - ramp(0.05, 0.75, down)) * -0.4;
+        return 0.52 + w * 0.13 + 0.05 * Math.max(0, w) ** 6 + lap + nail + stain + rust[i]! * (rust[i]! < 0 ? 0.5 : 0.2);
+      };
+    },
+  },
+  // Rounded field stones in recessed mortar, lit from above.
+  stone: {
+    mean: 0.424,
+    make: () => {
+      const n = 4, rough = field(8, 8, 4, 64), px: number[] = [], py: number[] = [], id: number[] = [];
+      for (let i = -1; i <= n; i++) for (let j = -1; j <= n; j++) {
+        px.push((i + 0.15 + 0.7 * hash(mod(i, n), mod(j, n), 61)) / n); py.push((j + 0.15 + 0.7 * hash(mod(i, n), mod(j, n), 62)) / n); id.push(mod(i, n) * 7 + mod(j, n));
+      }
+      return (u, v, i) => {
+        let best = 9, second = 9, k = 0, m = 0;
+        for (let q = 0; q < px.length; q++) {
+          const d = (u - px[q]!) ** 2 + (v - py[q]!) ** 2;
+          if (d < best) { second = best; m = k; best = d; k = q; } else if (d < second) { second = d; m = q; }
+        }
+        // Distance to the border with the nearest neighbour.
+        const e = (second - best) / (2 * (Math.hypot(px[k]! - px[m]!, py[k]! - py[m]!) || 1)) + rough[i]! * 0.012;
+        const body = ramp(0.006, 0.03, e), slope = 1 - ramp(0.012, 0.05, e);
+        return 0.22 + body * (0.3 + (hash(id[k]!, 1, 63) - 0.5) * 0.24 + Math.sign(v - py[k]!) * slope * 0.07) + rough[i]! * 0.28;
+      };
+    },
+  },
+  // Concrete: cloudy, pitted, one hairline crack.
+  concrete: {
+    mean: 0.523,
+    make: () => {
+      const cloud = field(3, 3, 5, 71), bend = field(4, 4, 4, 72);
+      return (u, v, i) => 0.52 + cloud[i]! * 0.34 - 0.09 * (1 - ramp(0.001, 0.004, Math.abs(mod(v + bend[i]! * 0.35, 1) - 0.42)))
+        - (hash(Math.floor(u * 96), Math.floor(v * 96), 73) > 0.985 ? 0.12 : 0);
+    },
+  },
+  soil: {
+    mean: 0.495,
+    make: () => {
+      const clod = field(6, 6, 5, 81), fine = field(40, 40, 2, 83);
+      return (u, v, i) => {
+        const cu = u * 26, cv = v * 26, a = Math.floor(cu), b = Math.floor(cv), h = hash(a, b, 82);
+        const d = Math.hypot(cu - a - 0.3 - 0.4 * hash(a, b, 84), cv - b - 0.3 - 0.4 * hash(a, b, 85));
+        const pebble = h > 0.9 ? 0.2 * (1 - ramp(0.12, 0.26, d)) : 0;
+        return 0.5 + clod[i]! * 0.5 + fine[i]! * 0.18 + pebble;
+      };
+    },
+  },
+  // Short strokes, denser in patches.
+  grass: {
+    mean: 0.498,
+    make: () => { const blade = field(56, 14, 2, 91), patch = field(3, 3, 4, 92), tuft = field(12, 9, 3, 93); return (_u, _v, i) => 0.5 + blade[i]! * 0.26 + patch[i]! * 0.26 + tuft[i]! * 0.2; },
+  },
+  fabric: {
+    mean: 0.507,
+    make: () => { const worn = field(4, 4, 3, 101); return (u, v, i) => 0.5 + Math.sin(u * Math.PI * 48) * Math.sin(v * Math.PI * 48) * 0.08 + worn[i]! * 0.25; },
+  },
+  bark: {
+    mean: 0.473,
+    make: () => { const ridge = field(12, 2, 4, 111), old = field(3, 3, 2, 112); return (_u, _v, i) => 0.5 + ridge[i]! * 0.5 - 0.16 * (1 - ramp(0, 0.05, Math.abs(ridge[i]! + 0.02))) + old[i]! * 0.2; },
+  },
+  // Sheet metal: brushed and scuffed. (Its rust blooms in the vertex colours.)
+  metal: {
+    mean: 0.53,
+    make: () => {
+      const brush = field(2, 64, 2, 121), rust = field(4, 4, 5, 122), dull = field(2, 2, 3, 123), scratch = field(5, 90, 1, 124);
+      return (_u, _v, i) => 0.55 + brush[i]! * 0.12 + dull[i]! * 0.18 + rust[i]! * 0.12 + (scratch[i]! > 0.42 ? 0.07 : 0);
+    },
+  },
+  hay: {
+    mean: 0.518,
+    make: () => {
+      const bend = field(4, 4, 2, 131), tuft = field(12, 12, 3, 132);
+      return (u, v, i) => 0.52 + Math.sin((u * 30 + v * 6 + bend[i]! * 3) * Math.PI * 2) * 0.12 + tuft[i]! * 0.35;
+    },
+  },
+  // Glazed tiles: each a shade off the next, a lit upper edge, dirty grout.
+  tile: {
+    mean: 0.515,
+    make: () => {
+      const n = 4, dirt = field(4, 4, 3, 142);
+      return (u, v, i) => {
+        const a = Math.floor(u * n), b = Math.floor(v * n), fu = u * n - a, fv = v * n - b, e = Math.min(fu, 1 - fu, fv, 1 - fv);
+        return 0.55 + (hash(a, b, 141) - 0.5) * 0.13 + dirt[i]! * 0.14 - 0.3 * (1 - ramp(0.018, 0.04, e)) + 0.06 * ramp(0.86, 0.94, fv) * ramp(0.03, 0.05, e);
+      };
+    },
+  },
+  // Old wallpaper: pairs of thin stripes with a sprig between them. Damp and fading are vertex colours (bake.ts): a stain in a tile repeats.
+  wallpaper: {
+    mean: 0.502,
+    make: () => {
+      const cols = 5, paper = field(8, 8, 3, 152);
+      return (u, v, i) => {
+        const p = u * cols, c = Math.floor(p), f = p - c;
+        const stripe = 0.1 * (1 - ramp(0.012, 0.03, Math.abs(f - 0.06))) + 0.1 * (1 - ramp(0.012, 0.03, Math.abs(f - 0.94)));
+        const x = f - 0.5, y = mod(v * cols + (c % 2) * 0.5, 1) - 0.5;
+        const leaf = Math.hypot((Math.abs(x) - 0.1) * 1.1 - y * 0.35, y * 1.1 + 0.02), bud = Math.hypot(x, y - 0.17), stem = Math.abs(x) < 0.013 && Math.abs(y) < 0.2;
+        const sprig = -0.15 * Math.max(1 - ramp(0.05, 0.085, leaf), 1 - ramp(0.045, 0.075, bud), stem ? 1 : 0);
+        return 0.5 + stripe + sprig + paper[i]! * 0.1;
+      };
+    },
   },
 };
 
 /** Generates the detail texture array (size per layer: 64 / 128 / 256 by quality). */
 export function buildDetailTexture(size: number, anisotropy = 1): THREE.DataArrayTexture {
   const n = SURFACES.length;
-  const data = new Uint8Array(size * size * n);
+  const data = new Uint8Array(size * size * n), full = new Float32Array(SIZE * SIZE), step = SIZE / size;
   SURFACES.forEach((s, layer) => {
-    const pat = PATTERNS[s];
-    const off = layer * size * size;
-    for (let y = 0; y < size; y++) {
-      const v = (y + 0.5) / size;
-      for (let x = 0; x < size; x++) data[off + y * size + x] = Math.round(pat((x + 0.5) / size, v) * 255);
+    const pattern = PATTERNS[s].make();
+    let sum = 0;
+    for (let y = 0, i = 0; y < SIZE; y++) {
+      const v = (y + 0.5) / SIZE;
+      for (let x = 0; x < SIZE; x++, i++) sum += full[i] = clamp01(pattern((x + 0.5) / SIZE, v, i));
+    }
+    const shift = PATTERNS[s].mean - sum / full.length;
+    for (let y = 0, o = layer * size * size; y < size; y++) for (let x = 0; x < size; x++, o++) {
+      let t = 0;
+      for (let j = 0; j < step; j++) for (let k = 0; k < step; k++) t += full[(y * step + j) * SIZE + x * step + k]!;
+      data[o] = Math.round(clamp01(t / (step * step) + shift) * 255);
     }
   });
   const tex = new THREE.DataArrayTexture(data, size, size, n);
@@ -189,13 +301,25 @@ export const detailUniforms = {
   detailStrength: { value: 0.55 },
 };
 
+/**
+ * Leaves in the map mesh (the orchard crowns) sway: how freely, 0..1, travels in the fraction of the
+ * layer number, which costs no attribute. Everything else has whole numbers and stands still.
+ */
+export const SWAY_IN_LAYER = 0.4;
+const CROWN_REACH = 0.16;
+
 export function applyDetail(material: THREE.Material): void {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.detailMap = detailUniforms.detailMap;
     shader.uniforms.detailStrength = detailUniforms.detailStrength;
+    shader.uniforms.windTime = wind;
     shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "#include <common>\nattribute vec2 detailUv;\nattribute float detailLayer;\nvarying vec2 vDetailUv;\nflat varying float vDetailLayer;")
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvDetailUv = detailUv;\nvDetailLayer = detailLayer;");
+      .replace("#include <common>", "#include <common>\nattribute vec2 detailUv;\nattribute float detailLayer;\nvarying vec2 vDetailUv;\nflat varying float vDetailLayer;\n" + WIND_GLSL)
+      .replace("#include <begin_vertex>", `#include <begin_vertex>
+vDetailUv = detailUv;
+vDetailLayer = floor(detailLayer);
+float leafSway = fract(detailLayer) * ${(CROWN_REACH / SWAY_IN_LAYER).toFixed(3)};
+if (leafSway > 0.0) transformed.xz += windAt(transformed.xz, dot(transformed.xz, vec2(0.9, 1.3))) * leafSway;`);
     shader.fragmentShader = shader.fragmentShader
       .replace("#include <common>", "#include <common>\nuniform highp sampler2DArray detailMap;\nuniform float detailStrength;\nvarying vec2 vDetailUv;\nflat varying float vDetailLayer;")
       .replace("#include <color_fragment>", "#include <color_fragment>\n{ float d = texture(detailMap, vec3(vDetailUv, vDetailLayer)).r;\n  diffuseColor.rgb *= 1.0 + (d - 0.5) * 2.0 * detailStrength; }");

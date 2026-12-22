@@ -563,11 +563,6 @@ export class Effects {
     return d >= far ? 0 : this.at(x, y, z, falloff) * Math.min(1, (far - d) / 4);
   }
 
-  /** A dog relieving itself: a few drops. */
-  dogPee(x: number, y: number, z: number): void {
-    this.emit("water", x, y, z, 0.35, 0.2, 0.35, 5, 0.035);
-  }
-
   /** A dog's paws on the ground: the footstep recordings, light and quick. */
   paws(x: number, y: number, z: number, surface: "grass" | "wood", running: boolean): void {
     this.play(`step_${surface}`, this.at(x, y, z, 0.35) * (running ? 0.7 : 0.35), { rate: 1.5 });

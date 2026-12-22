@@ -35,6 +35,7 @@ non-zero on failure. What each suite asserts, in detail: [README › Automated](
 | Voice, proximity | `test:social`, `test:net-lobby`, `test:browser-voice` |
 | Menus, HUD | `test:browser-ui` |
 | Controller | `test:gamepad`; `test:tractor` if driving changed |
+| A model, a bundle or the map's drawing | `test:models`, `test:map`; `test:rolling` for a rollable prop; `test:fit` to compare looks with collision |
 | Rendering | `test:browser-visual`; `test:perf-m7` if it could cost frame time |
 | Docs only | `node scripts/check-docs.mjs` |
 
@@ -53,7 +54,7 @@ SERVER_URL=ws://localhost:2568 CLIENT_URL=http://localhost:5174 npm run test:bro
 
 - Restart a test server after changing `server/` or `shared/` if it isn't in watch mode.
 - Don't edit client files while a browser suite runs: Vite reloads the page under it.
-- `GPU=0` uses SwiftShader instead of the real GPU (much slower). `OUT=dir` moves screenshots.
+- `GPU=0` uses SwiftShader instead of the real GPU (much slower); `GPU=intel` the integrated one of a two-GPU Windows laptop. `OUT=dir` moves screenshots.
 
 ## Writing tests
 

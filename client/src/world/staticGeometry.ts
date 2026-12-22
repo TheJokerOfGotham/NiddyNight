@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import {
   cylinderPoints, hipPoints,
-  eulerToQuat,
+  eulerToQuat, insideRect,
   prismPoints,
   rampPoints,
   type BoxShape,
@@ -9,8 +9,16 @@ import {
   type MapDefinition,
   type MapShape,
 } from "@niddynight/shared";
-import { SURFACE_TILE, surfaceIndex, type Surface } from "../render/detailTextures.js";
+import { SURFACE_TILE, SWAY_IN_LAYER, surfaceIndex, type Surface } from "../render/detailTextures.js";
 import { surfaceOf } from "../render/surfaces.js";
+import { addGroundTop } from "./ground.js";
+import { hash, shade } from "./shading.js";
+import { bakeChunks, type BakeRange, type MapDetail, type Placed } from "./bake.js";
+import { Occluders } from "./occlusion.js";
+import { architecture, isRoof, redrawn } from "./architecture.js";
+import { chamferedBox } from "./chamfer.js";
+import { addPatch, patchKind } from "./patches.js";
+import { Cover, separate } from "./flush.js";
 
 /**
  * Turns the shared map's shapes into merged, flat-shaded, vertex-coloured
@@ -27,11 +35,7 @@ export interface StaticGeometry {
   groups: Map<string, THREE.BufferGeometry>;
 }
 
-/** Max ground cell size; ground tops are subdivided for colour variation and dirt paths. */
-const GROUND_CELL = 2;
-const DIRT = new THREE.Color(0x5a4630);
-
-class Builder {
+export class Builder {
   readonly pos: number[] = [];
   readonly nrm: number[] = [];
   readonly col: number[] = [];
@@ -40,6 +44,8 @@ class Builder {
   readonly layer: number[] = [];
   /** Surface of the shape being added (set by addShape). */
   surface: Surface = "flat";
+  /** Turns the pattern by 90 degrees: the grain of an upright post runs up it (client map only). */
+  turned = false;
 
   /**
    * Adds a triangle with a flat normal, wound to face away from `center` (all
@@ -70,8 +76,29 @@ class Builder {
       this.pos.push(v.x, v.y, v.z);
       this.nrm.push(n.x, n.y, n.z);
       this.col.push(color.r, color.g, color.b);
-      this.uv.push((v.x * ux + v.y * uy + v.z * uz) / tile, (v.x * vx + v.y * vy + v.z * vz) / tile);
+      const s = (v.x * ux + v.y * uy + v.z * uz) / tile, t = (v.x * vx + v.y * vy + v.z * vz) / tile;
+      if (this.turned) this.uv.push(t, s);
+      else this.uv.push(s, t);
       this.layer.push(layer);
+    }
+  }
+
+  /** Appends a loaded model (non-indexed, with the shared attributes) at a place in the map. */
+  model(g: THREE.BufferGeometry, pos: readonly [number, number, number], yaw: number, scale: number, leafy = false): void {
+    const m = new THREE.Matrix4().compose(new THREE.Vector3(...pos), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw), new THREE.Vector3(scale, scale, scale));
+    const turn = new THREE.Matrix3().setFromMatrix4(new THREE.Matrix4().makeRotationY(yaw));
+    const { position, normal, color, detailUv, detailLayer } = g.attributes as Record<string, THREE.BufferAttribute>;
+    const v = new THREE.Vector3();
+    for (let i = 0; i < position!.count; i++) {
+      v.fromBufferAttribute(position!, i).applyMatrix4(m);
+      this.pos.push(v.x, v.y, v.z);
+      v.fromBufferAttribute(normal!, i).applyMatrix3(turn);
+      this.nrm.push(v.x, v.y, v.z);
+      this.col.push(color!.getX(i), color!.getY(i), color!.getZ(i));
+      this.uv.push(detailUv!.getX(i) * scale, detailUv!.getY(i) * scale);
+      // A tree's crown moves in the wind, more towards its top (SWAY_IN_LAYER).
+      const sway = leafy ? SWAY_IN_LAYER * Math.min(1, Math.max(0, (position!.getY(i) - 1.5) / 2.5)) : 0;
+      this.layer.push(detailLayer!.getX(i) + sway);
     }
   }
 
@@ -88,29 +115,28 @@ class Builder {
   }
 }
 
-/** Deterministic hash -> [0, 1). Same on every client, so the map looks identical everywhere. */
-function hash(...n: number[]): number {
-  let h = 2166136261;
-  for (const v of n) {
-    h ^= Math.round(v * 1000);
-    h = Math.imul(h, 16777619);
-  }
-  return ((h >>> 0) % 100000) / 100000;
-}
-
-function shade(base: THREE.Color, seed: number, amount = 0.07): THREE.Color {
-  return base.clone().multiplyScalar(1 + (seed - 0.5) * 2 * amount);
-}
-
 export function buildStaticGeometry(
   map: MapDefinition,
   include: (s: MapShape) => boolean = (s) => s.visible !== false,
+  /** Models that replace the shapes tagged with them (skinned()); null for any that isn't loaded: the shapes are drawn. */
+  models: (name: string) => THREE.BufferGeometry | null = () => null,
 ): StaticGeometry {
   const opaque = new Builder();
   const emissive = new Builder();
   const groups = new Map<string, Builder>();
+  const placed = new Set<string>();
   map.shapes.forEach((shape, index) => {
     if (!include(shape)) return;
+    if (shape.skin) {
+      const model = models(shape.skin.model);
+      if (model) {
+        const { pos, yaw, scale } = shape.skin;
+        const key = `${shape.skin.model}@${pos.join()}@${yaw}`;
+        if (!placed.has(key)) opaque.model(model, pos, yaw, scale, shape.skin.model.startsWith("apple_tree"));
+        placed.add(key);
+        return;
+      }
+    }
     let target = shape.emissive ? emissive : opaque;
     // Lamps and lit windows of a switchable light group get their own mesh (it dims with the group).
     if (shape.emissive && shape.lightGroup) {
@@ -121,6 +147,70 @@ export function buildStaticGeometry(
     addShape(target, shape, index, map.decor);
   });
   return { opaque: opaque.toGeometry(), emissive: emissive.toGeometry(), groups: new Map([...groups].map(([k, b]) => [k, b.toGeometry()])) };
+}
+
+/**
+ * The map as the client draws it: the same shapes, with everything that is only for the eye. Edges
+ * that stand free are bevelled (cut into the shape by up to 2 cm), faces buried in another shape are
+ * dropped, trim and roof timbers are added (architecture.ts), and contact shading, weathering and
+ * culling chunks are baked in (bake.ts). Collision never sees any of it, and the parity test in
+ * tests/map-validation.ts runs on buildStaticGeometry(), which stays plain.
+ */
+export function buildMapView(map: MapDefinition, models: (name: string) => THREE.BufferGeometry | null, detail: MapDetail): { chunks: THREE.BufferGeometry[]; emissive: THREE.BufferGeometry; groups: Map<string, THREE.BufferGeometry> } {
+  const modelled = (s: MapShape) => !!s.skin && !!models(s.skin.model);
+  // Puddles and straw have their own outline: they hide and shade nothing.
+  const patches = new Map<number, MapShape>();
+  const plain = redrawn(map.shapes).map((s, i) => (patchKind(s) ? (patches.set(i, s), { ...s, visible: false }) : s)), solids = new Occluders(plain, modelled);
+  const extra = architecture(plain, solids);
+  const drawn = [...plain, ...extra.trim], cover = new Cover(drawn.filter((s) => !modelled(s)));
+  const separated = separate(drawn, cover), shapes = separated.slice(0, plain.length), trim = separated.slice(plain.length);
+  const b = new Builder();
+  const ranges: BakeRange[] = [];
+  const placed = new Map<string, Placed>();
+  const range = (own: number, mode: BakeRange["mode"], add: () => void) => {
+    const start = b.layer.length;
+    add();
+    if (b.layer.length > start) ranges.push({ start, end: b.layer.length, own, mode });
+  };
+  const place = (name: string, pos: readonly [number, number, number], yaw: number, scale: number) => {
+    const geometry = models(name);
+    if (geometry) placed.set(`${name}@${pos.join()}@${yaw}`, { geometry, pos, yaw, scale, leafy: name.startsWith("apple_tree") });
+  };
+  shapes.forEach((shape, index) => {
+    if (shape.visible === false || shape.emissive) return;
+    if (modelled(shape)) {
+      const { model, pos, yaw, scale } = shape.skin!;
+      place(model, pos, yaw, scale);
+      return;
+    }
+    range(index, isSlender(shape) ? "light" : "full", () => addShape(b, shape, index, map.decor, solids, cover.hidden(drawn[index]!), detail !== "coarse"));
+  });
+  trim.forEach((shape, i) => range(-1, isSlender(shape) ? "light" : "full", () => addShape(b, shape, 5000 + i, map.decor, solids, cover.hidden(drawn[plain.length + i]!))));
+  for (const [i, s] of patches) range(i, "light", () => addPatch(b, s, i, floorColor(map, plain, s)));
+  for (const m of extra.models) place(m.model, m.pos, m.yaw, m.scale);
+  const glow = buildStaticGeometry({ ...map, shapes }, (s) => s.visible !== false && !!s.emissive);
+  return { chunks: bakeChunks(b, ranges, [...placed.values()], solids, detail), emissive: glow.emissive, groups: glow.groups };
+}
+
+/** Colour of what lies under the middle of a thin shape on a floor. */
+function floorColor(map: MapDefinition, shapes: readonly MapShape[], s: MapShape): THREE.Color {
+  let best = -Infinity, color = map.decor.groundPatches.find((p) => insideRect(p.rect, s.pos[0], s.pos[2]))?.color ?? 0x352b20;
+  for (const o of shapes) {
+    if (o.kind !== "box" || o.visible === false || o.surface === "ground") continue;
+    const top = o.pos[1] + o.size[1] / 2;
+    if (top <= best || top > s.pos[1] + 0.02 || top < s.pos[1] - 0.1 || Math.abs(o.pos[0] - s.pos[0]) > o.size[0] / 2 || Math.abs(o.pos[2] - s.pos[2]) > o.size[2] / 2) continue;
+    best = top;
+    color = o.color;
+  }
+  return new THREE.Color(color);
+}
+
+/** Rails, posts, bars, boards and leaves: nothing for weathering to show on, and there are thousands of them. */
+function isSlender(s: MapShape): boolean {
+  if (s.kind === "cylinder") return s.radius < 0.3 || !!s.slippery; // slippery: tree canopies
+  if (s.kind !== "box") return false;
+  const [a, m] = [...s.size].sort((p, q) => p - q);
+  return a! < 0.35 && m! < 0.45;
 }
 
 const NO_DECOR: DecorDefinition = {
@@ -150,17 +240,22 @@ function transformFor(shape: MapShape): THREE.Matrix4 {
   );
 }
 
-function addShape(b: Builder, shape: MapShape, index: number, decor: DecorDefinition): void {
+/** `solids` is only given for the client's map view: it turns the grain of posts and bevels free edges (`bevel`; without it, the ground is coarser too). */
+function addShape(b: Builder, shape: MapShape, index: number, decor: DecorDefinition, solids?: Occluders, hidden: readonly boolean[] = [], bevel = true): void {
   b.surface = surfaceOf(shape);
+  b.turned = false;
   const m = transformFor(shape);
   const center = new THREE.Vector3(...shape.pos);
   const base = new THREE.Color(shape.color);
   const P = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z).applyMatrix4(m);
 
   if (shape.kind === "box") {
-    addBox(b, shape, index, m, center, base, decor);
+    if (solids && shape.surface !== "ground") chamferedBox(b, shape, index, m, solids, hidden, isRoof(shape), bevel);
+    else addBox(b, shape, index, m, center, base, decor, bevel ? undefined : 1.3);
     return;
   }
+  // Tree trunks and round posts: the grain runs up them.
+  if (solids && shape.kind === "cylinder" && b.surface === "planks" && shape.radius < 0.35) b.turned = true;
 
   const pts = shape.kind === "cylinder" ? cylinderPoints(shape) : shape.kind === "ramp" ? rampPoints(shape) : shape.kind === "hip" ? hipPoints(shape) : prismPoints(shape);
   const v = (i: number) => P(pts[i * 3]!, pts[i * 3 + 1]!, pts[i * 3 + 2]!);
@@ -245,7 +340,7 @@ function addShape(b: Builder, shape: MapShape, index: number, decor: DecorDefini
 
 function addBox(
   b: Builder, shape: BoxShape, index: number, m: THREE.Matrix4, center: THREE.Vector3, base: THREE.Color,
-  decor: DecorDefinition,
+  decor: DecorDefinition, finest?: number,
 ): void {
   const [sx, sy, sz] = shape.size.map((s) => s / 2) as [number, number, number];
   const P = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z).applyMatrix4(m);
@@ -274,45 +369,5 @@ function addBox(
     return;
   }
 
-  // Ground top: subdivided into <= 2 m cells, each triangle coloured by position
-  // (grass variation + dirt paths). Same vertices as the flat face, just more of them.
-  const nx = Math.max(1, Math.ceil((sx * 2) / GROUND_CELL));
-  const nz = Math.max(1, Math.ceil((sz * 2) / GROUND_CELL));
-  for (let i = 0; i < nx; i++) {
-    for (let j = 0; j < nz; j++) {
-      const x0 = -sx + (2 * sx * i) / nx, x1 = -sx + (2 * sx * (i + 1)) / nx;
-      const z0 = -sz + (2 * sz * j) / nz, z1 = -sz + (2 * sz * (j + 1)) / nz;
-      const a = P(x0, sy, z0), bb = P(x1, sy, z0), c = P(x1, sy, z1), d = P(x0, sy, z1);
-      const g1 = groundColor(top, (a.x + bb.x + c.x) / 3, (a.z + bb.z + c.z) / 3, decor);
-      const g2 = groundColor(top, (a.x + c.x + d.x) / 3, (a.z + c.z + d.z) / 3, decor);
-      b.tri(a, bb, c, g1, center, groundSurface(g1, top));
-      b.tri(a, c, d, g2, center, groundSurface(g2, top));
-    }
-  }
-}
-
-function groundColor(grass: THREE.Color, x: number, z: number, decor: DecorDefinition): THREE.Color {
-  const patch = decor.groundPatches.find((p) => x > p.rect.minX && x < p.rect.maxX && z > p.rect.minZ && z < p.rect.maxZ);
-  if (patch) return shade(new THREE.Color(patch.color), hash(x, z), 0.08);
-  const c = shade(grass, hash(x, z), 0.09);
-  let dirt = 0;
-  for (const path of decor.dirtPaths) {
-    for (let i = 0; i < path.points.length - 1; i++) {
-      const [ax, az] = path.points[i]!, [bx, bz] = path.points[i + 1]!;
-      const d = distToSegment(x, z, ax, az, bx, bz);
-      dirt = Math.max(dirt, 1 - THREE.MathUtils.smoothstep(d, path.halfWidth * 0.6, path.halfWidth * 1.4));
-    }
-  }
-  return dirt > 0 ? c.lerp(shade(DIRT, hash(z, x), 0.1), dirt) : c;
-}
-
-function distToSegment(px: number, pz: number, ax: number, az: number, bx: number, bz: number): number {
-  const dx = bx - ax, dz = bz - az;
-  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / (dx * dx + dz * dz || 1)));
-  return Math.hypot(px - (ax + t * dx), pz - (az + t * dz));
-}
-
-/** Grass texture where the ground is green, soil where paths and patches made it brown. */
-function groundSurface(c: THREE.Color, grass: THREE.Color): Surface {
-  return c.g > c.r * 1.05 && Math.abs(c.g - grass.g) < 0.12 ? "grass" : "soil";
+  addGroundTop(b, shape, P, center, top, decor, finest);
 }

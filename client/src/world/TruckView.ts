@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { PLAYER_COLORS, TRUCK, brokenTruck, type TractorPose } from "@niddynight/shared";
+import { modelGeometry } from "../assets/modelLibrary.js";
 import { CharacterRig } from "../player/CharacterRig.js";
 import { buildShapesGeometry } from "./staticGeometry.js";
 
@@ -10,6 +11,21 @@ const DIE_HOOD = 2.35;
 const DIE_SECONDS = 5;
 /** The dead engine smokes heavily for this long, then just smoulders. */
 const HEAVY_SMOKE_SECONDS = 12;
+
+/** Radius of the four modelled wheels (truck_wheel_0..3, in the order of `brokenTruck().wheels`), scaled to each one's own. */
+const WHEEL_MODEL_R = 0.42;
+
+/**
+ * What hangs on by one bolt: jiggles with the engine, flails when the truck hops, and settles again.
+ * `at`: where it hangs in the truck's frame; `rest`, `shake`, `flail`: radians round its axis (at rest,
+ * with the engine running, on a hop); `rate`: how fast it swings (rad/s). Only drawn, like the rest.
+ */
+const LOOSE = [
+  { model: "truck_bumper", at: [-0.62, 0.52, -2.4], axis: "z", rest: -0.1, shake: 0.018, flail: 0.09, rate: 19 },
+  { model: "truck_lamp", at: [0.74, 0.86, -2.27], axis: "z", rest: 0.12, shake: 0.13, flail: 0.75, rate: 8.5 },
+  { model: "truck_door", at: [-0.87, 0.55, -0.79], axis: "y", rest: -0.045, shake: 0.02, flail: 0.2, rate: 13 },
+  { model: "truck_exhaust", at: [0.5, 0.42, 0.9], axis: "x", rest: 0, shake: 0.012, flail: 0.06, rate: 23 },
+] as const;
 
 const PUFFS = 48;
 const UP = new THREE.Vector3(0, 1, 0);
@@ -95,8 +111,11 @@ export class TruckView {
   /** Body, cab, hood and driver: shakes and sags on the wheels. */
   private readonly body = new THREE.Group();
   private readonly hood = new THREE.Group();
+  private readonly loose: Array<{ mesh: THREE.Mesh; part: (typeof LOOSE)[number] }> = [];
+  /** How hard the loose parts still swing from the last hop, 0..1. */
+  private rattle = 0;
   private readonly wheels: Array<{ steer: THREE.Group; lean: THREE.Group; spin: THREE.Mesh; r: number; lean0: number }> = [];
-  private readonly lamp: THREE.Mesh<THREE.BoxGeometry, THREE.MeshBasicMaterial>;
+  private readonly lamp: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   private readonly rigs = new Map<number, CharacterRig>();
   private rig: CharacterRig | null = null;
   private readonly geometries: THREE.BufferGeometry[] = [];
@@ -114,32 +133,46 @@ export class TruckView {
 
   constructor(scene: THREE.Scene, material: THREE.Material) {
     const parts = brokenTruck();
-    const mesh = (shapes: Parameters<typeof buildShapesGeometry>[0], name: string) => {
-      const geometry = buildShapesGeometry(shapes);
-      this.geometries.push(geometry);
+    // Each piece is its model (shared geometry: not ours to dispose), or the shapes in code.
+    const mesh = (model: string, shapes: Parameters<typeof buildShapesGeometry>[0], name: string) => {
+      let geometry = modelGeometry(model);
+      if (!geometry) this.geometries.push((geometry = buildShapesGeometry(shapes)));
       const m = new THREE.Mesh(geometry, material);
       m.receiveShadow = true;
       m.name = name;
       return m;
     };
-    this.body.add(mesh(parts.body, "truck"));
+    this.body.add(mesh("truck_body", parts.body, "truck"));
     this.hood.position.set(...parts.hoodHinge);
-    this.hood.add(mesh(parts.hood, "truck-hood"));
+    this.hood.add(mesh("truck_hood", parts.hood, "truck-hood"));
     this.body.add(this.hood);
-    this.lamp = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.17, 0.03), new THREE.MeshBasicMaterial({ color: 0x6b5a3a }));
+    this.lamp = new THREE.Mesh(modelGeometry("truck_body") ? new THREE.CylinderGeometry(0.105, 0.105, 0.03, 12).rotateX(Math.PI / 2) : new THREE.BoxGeometry(0.2, 0.17, 0.03), new THREE.MeshBasicMaterial({ color: 0x6b5a3a }));
     this.lamp.position.set(...parts.lamp);
     this.body.add(this.lamp);
+    // The shapes in code have their loose parts built in.
+    if (modelGeometry("truck_body")) for (const part of LOOSE) {
+      const geometry = modelGeometry(part.model);
+      if (!geometry) continue;
+      const m = new THREE.Mesh(geometry, material);
+      m.receiveShadow = true;
+      m.name = part.model;
+      m.position.fromArray(part.at);
+      m.rotation[part.axis] = part.rest;
+      this.body.add(m);
+      this.loose.push({ mesh: m, part });
+    }
     this.root.add(this.body);
-    for (const w of parts.wheels) {
+    parts.wheels.forEach((w, i) => {
       const steer = new THREE.Group(), lean = new THREE.Group();
       steer.position.set(...w.at);
       lean.rotation.z = w.lean;
-      const spin = mesh(w.shapes, "truck-wheel");
+      const model = `truck_wheel_${i}`, spin = mesh(model, w.shapes, "truck-wheel");
+      if (modelGeometry(model)) spin.scale.setScalar(w.r / WHEEL_MODEL_R);
       lean.add(spin);
       steer.add(lean);
       this.root.add(steer);
       this.wheels.push({ steer, lean, spin, r: w.r, lean0: w.lean });
-    }
+    });
     this.engine = new THREE.Vector3(...parts.engine);
     this.exhaust = new THREE.Vector3(...parts.exhaust);
     this.root.name = "truck-view";
@@ -230,6 +263,15 @@ export class TruckView {
     const open = dead ? (this.dying > DIE_HOOD ? 1.05 : 0.2) : 0.12 + shake * (0.06 + 0.07 * Math.sin(t * 23)) + up;
     this.hoodUp += (open - this.hoodUp) * Math.min(1, dt * 14);
     this.hood.rotation.x = this.hoodUp;
+    // One-sided swings where the truck is in the way: the door only flaps outwards, the tailpipe mostly up off the ground.
+    this.rattle = Math.max(this.rattle * Math.exp(-dt * 1.6), Math.min(1, this.hop));
+    for (const { mesh, part } of this.loose) {
+      const s = Math.sin(t * part.rate + part.at[0] * 3);
+      const swing = part.axis === "y" ? -Math.abs(s) : part.axis === "x" ? Math.min(s, s * 0.2) : s;
+      // When the body crouches or sags the ground pushes the tailpipe up.
+      const ground = part.axis === "x" ? Math.min(0, this.body.position.y) * 0.5 : 0;
+      mesh.rotation[part.axis] = part.rest + ground + swing * (part.shake * shake + part.flail * this.rattle * (part.axis === "x" ? 1 : 0.4 + 0.6 * this.rattle));
+    }
     // The one headlamp flickers while the engine turns.
     this.lamp.material.color.setHex(running && Math.sin(t * 9) + Math.sin(t * 23) > -1.2 ? 0xffd98a : 0x6b5a3a);
     this.wheels.forEach((w, i) => {

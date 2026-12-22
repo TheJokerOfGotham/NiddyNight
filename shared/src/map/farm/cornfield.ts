@@ -2,6 +2,7 @@ import { block, cylinder, place } from "../builders.js";
 import { C, scarecrow, scarecrowArms } from "../furniture.js";
 import type { MapShape, Rect } from "../types.js";
 import { CORNFIELD } from "./layout.js";
+import { skinnedAt } from "./objectives.js";
 
 /**
  * Cornfield, x -46..-6, z -80..-16 (Milestone 8 doubled it to the north),
@@ -115,10 +116,10 @@ export function buildCornfield(): { shapes: MapShape[]; cornCells: Rect[] } {
   shapes.push(...place([...scarecrow(), ...scarecrowArms().map((a) => ({ ...a, collide: false }))], s.x, 0, s.z, 0));
   // Broken cart in the south-west clearing.
   const k = find("K");
-  shapes.push(
+  shapes.push(...skinnedAt("broken_cart", [k.x, 0, k.z], 0, [
     block(k.x - 1.1, 0.5, k.z - 0.7, k.x + 1.1, 0.9, k.z + 0.7, C.plank),
     cylinder(k.x - 0.6, 0.45, k.z + 0.8, 0.45, 0.12, C.plankDark, { segments: 10, rot: [Math.PI / 2, 0, 0] }),
     block(k.x + 0.6, 0, k.z - 0.85, k.x + 0.8, 0.5, k.z - 0.65, C.plankDark),
-  );
+  ]));
   return { shapes, cornCells };
 }

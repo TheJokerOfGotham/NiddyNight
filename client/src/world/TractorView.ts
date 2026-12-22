@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { PLAYER_COLORS, TRACTOR, drivableTractor, type TractorPose } from "@niddynight/shared";
+import { modelGeometry } from "../assets/modelLibrary.js";
 import { CharacterRig } from "../player/CharacterRig.js";
 import { buildShapesGeometry } from "./staticGeometry.js";
 
@@ -18,9 +19,11 @@ export class TractorView {
   private readonly rigs = new Map<number, CharacterRig>();
   private rig: CharacterRig | null = null;
   private shake = 0;
+  /** The shapes in code, when the model isn't loaded (the model's geometry is shared: not ours to dispose). */
+  private readonly fallback: THREE.BufferGeometry | null = null;
 
   constructor(material: THREE.Material) {
-    this.mesh = new THREE.Mesh(buildShapesGeometry(drivableTractor()), material);
+    this.mesh = new THREE.Mesh(modelGeometry("tractor") ?? (this.fallback = buildShapesGeometry(drivableTractor())), material);
     this.mesh.receiveShadow = true;
     this.mesh.name = "tractor";
     this.root.add(this.mesh);
@@ -66,7 +69,7 @@ export class TractorView {
   }
 
   dispose(): void {
-    this.mesh.geometry.dispose();
+    this.fallback?.dispose();
     for (const r of this.rigs.values()) r.dispose();
     this.root.removeFromParent();
   }

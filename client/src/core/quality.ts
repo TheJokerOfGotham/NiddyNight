@@ -7,18 +7,24 @@
  * Disguise rule: no setting may render a player's copy differently from an
  * original prop. All props share one material and one batch at every level.
  */
+import type { ShadowFilter } from "../render/shadowFilter.js";
+
 export type QualityLevel = "low" | "medium" | "high";
 
 export interface QualitySettings {
   level: QualityLevel;
   /** Max device pixel ratio. */
   pixelRatio: number;
-  /** Moon shadow map size (static shadows for the map at every level). */
+  /** Moon shadow map size (the farm's own shadows, drawn once, at every level). */
   shadowMapSize: number;
-  /** Real-time shadows: none (static map + blob shadows), characters, or everything that moves (props included). */
+  /** How shadow edges are drawn (shadowFilter.ts): cheapest, soft, or sharp at the foot and softer further away. */
+  shadowFilter: ShadowFilter;
+  /** Shadow map size for what moves near the camera. Characters and animals are in it at every level (ShadowRig). */
+  moverShadowSize: number;
+  /** Real-time shadows of props and vehicles: "all", or "none" (a soft blob under everything that moves). */
   dynamicShadows: "none" | "characters" | "all";
-  /** Dynamic shadow refresh rate (Hz). */
-  shadowHz: number;
+  /** Lamps nearest to the camera that throw shadows of furniture and props. */
+  lampShadows: number;
   /** Camera far plane / fog distance scale. */
   viewDistance: number;
   /** Fog: plain exponential, or height fog that hugs the ground. */
@@ -27,8 +33,13 @@ export interface QualitySettings {
   vegetation: number;
   /** Grass is not drawn beyond this distance (m). */
   grassDistance: number;
-  /** Post-processing: none, colour grade + vignette, or bloom + grade + vignette. */
+  /** Post-processing: none (the materials grade themselves, see grade.ts), colour grade + vignette + smoothed edges,
+   *  or ambient occlusion + bloom + grade + vignette. */
   post: "none" | "grade" | "bloom";
+  /** Samples per pixel of the post-processing target (0: no edge antialiasing). Costly on integrated GPUs; see PostFX. */
+  msaa: number;
+  /** How finely contact shading is baked into the map mesh (bake.ts): the same shading, followed with fewer vertices, and square edges on Low. */
+  mapDetail: "coarse" | "medium" | "fine";
   /** Detail texture layer size (px) and anisotropy. */
   textureSize: number;
   anisotropy: number;
@@ -42,28 +53,29 @@ export interface QualitySettings {
   /**
    * Milestone 8: real point lights in the scene (a pool given to the map lights that
    * can light what's in view, nearest first; see LightView). Each costs on every lit pixel.
+   * Keep the number different at every level: it tells the levels' shaders apart (heightFog.ts).
    */
   pointLights: number;
 }
 
 export const QUALITY_PRESETS: Record<QualityLevel, QualitySettings> = {
   low: {
-    level: "low", pixelRatio: 1, shadowMapSize: 1024, dynamicShadows: "none", shadowHz: 0, viewDistance: 0.75,
-    heightFog: false, vegetation: 0.45, grassDistance: 28, post: "none", textureSize: 64, anisotropy: 1,
+    level: "low", pixelRatio: 1, shadowMapSize: 2048, shadowFilter: "light", moverShadowSize: 1024, dynamicShadows: "none", lampShadows: 0, viewDistance: 0.75,
+    heightFog: false, vegetation: 0.45, grassDistance: 28, post: "none", msaa: 0, mapDetail: "coarse", textureSize: 64, anisotropy: 1,
     propDistance: { small: 45, medium: 58, large: 75 },
-    pointLights: 6,
+    pointLights: 5,
   },
   medium: {
-    level: "medium", pixelRatio: 1.25, shadowMapSize: 2048, dynamicShadows: "none", shadowHz: 0, viewDistance: 1,
-    heightFog: true, vegetation: 0.75, grassDistance: 45, post: "grade", textureSize: 128, anisotropy: 4,
+    level: "medium", pixelRatio: 1.25, shadowMapSize: 2048, shadowFilter: "soft", moverShadowSize: 1024, dynamicShadows: "none", lampShadows: 0, viewDistance: 1,
+    heightFog: true, vegetation: 0.75, grassDistance: 45, post: "grade", msaa: 0, mapDetail: "medium", textureSize: 128, anisotropy: 4,
     propDistance: { small: 60, medium: 78, large: 100 },
     pointLights: 8,
   },
   high: {
-    level: "high", pixelRatio: 1.5, shadowMapSize: 2048, dynamicShadows: "all", shadowHz: 15, viewDistance: 1.15,
-    heightFog: true, vegetation: 1, grassDistance: 70, post: "bloom", textureSize: 256, anisotropy: 8,
+    level: "high", pixelRatio: 1.5, shadowMapSize: 4096, shadowFilter: "contact", moverShadowSize: 2048, dynamicShadows: "all", lampShadows: 3, viewDistance: 1.15,
+    heightFog: true, vegetation: 1, grassDistance: 70, post: "bloom", msaa: 4, mapDetail: "fine", textureSize: 256, anisotropy: 8,
     propDistance: { small: 70, medium: 90, large: 115 },
-    pointLights: 10,
+    pointLights: 14,
   },
 };
 

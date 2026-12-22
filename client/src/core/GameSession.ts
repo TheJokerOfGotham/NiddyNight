@@ -101,6 +101,7 @@ import type { PropView } from "../world/PropView.js";
 import { PropFx } from "../world/PropFx.js";
 import { CollisionDebug, type DebugBody } from "../world/CollisionDebug.js";
 import { IdLabels } from "../world/IdLabels.js";
+import { clubInHand } from "../player/clubInHand.js";
 import { CrawlHands } from "../player/CrawlHands.js";
 import { MilkerView } from "../player/milking.js";
 import { RiderView } from "../player/riding.js";
@@ -388,10 +389,7 @@ export class GameSession {
     this.hud.onPauseNav({ back: () => this.padResume() });
 
     // Hunter's club in first person (a child of the camera, so the camera joins the scene).
-    const wood = new THREE.MeshLambertMaterial({ color: 0x4a3524, flatShading: true });
-    const club = new THREE.Group();
-    club.add(new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.55, 0.05).translate(0, 0.27, 0), wood));
-    club.add(new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.16, 0.1).translate(0, 0.55, 0), wood));
+    const club = clubInHand();
     club.rotation.set(-0.5, 0, -0.35);
     this.viewModel.add(club);
     this.viewModel.position.set(0.32, -0.42, -0.55);
@@ -1656,7 +1654,7 @@ export class GameSession {
     const q = this.env.quality;
     const blobs = this.env.blobs;
     blobs.begin();
-    // The vehicles move, so they never cast into the (static) shadow map: always blobs.
+    // The vehicles have a contact blob on every preset; on High they cast a real shadow as well.
     if (this.env.tractor.root.visible) blobs.add(this.tractorPose.x, this.tractorPose.y, this.tractorPose.z, 1.55);
     if (this.env.truck.root.visible) blobs.add(this.truckPose.x, this.truckPose.y, this.truckPose.z, 1.9);
     if (q.dynamicShadows === "none") for (const h of this.env.horses) if (h.root.visible) {
@@ -1823,10 +1821,7 @@ export class GameSession {
     for (const h of horses) h.onSound = (sound, x, y, z, strength) => fx.horse(sound, x, y, z, strength);
     dog.onSound = (sound, x, y, z) => fx.dog(sound, x, y, z);
     dog.onStep = (x, y, z, running) => fx.paws(x, y, z, x > BARN.area.minX && x < BARN.area.maxX && z > BARN.area.minZ && z < BARN.area.maxZ ? "wood" : "grass", running);
-    dog.onPee = (x, y, z, puddle) => {
-      if (puddle) fx.wetPatch(x, 0, z, 0.45);
-      else fx.dogPee(x, y, z);
-    };
+    dog.onPee = (x, z) => fx.wetPatch(x, 0, z, 0.45);
   }
 
   /** The broken pickup: the same, plus its wheels, its backfires and its dead, smoking engine. */

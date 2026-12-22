@@ -8,6 +8,7 @@ import { el } from "./ui/dom.js";
 import { Hud } from "./ui/Hud.js";
 import { Lobby } from "./ui/Lobby.js";
 import { Tutorial } from "./ui/Tutorial.js";
+import { loadModels } from "./assets/modelLibrary.js";
 import { buildEnvironment } from "./world/Environment.js";
 import { QUALITY_PRESETS, loadQuality, saveQuality, type QualityLevel } from "./core/quality.js";
 import { readAudioPrefs, writeAudioPrefs } from "./fx/Effects.js";
@@ -26,7 +27,7 @@ import { applyUiPrefs } from "./ui/uiSettings.js";
  */
 async function main(): Promise<void> {
   applyUiPrefs(); // interface size, skill-check size, reduced motion
-  await initPhysics();
+  await Promise.all([initPhysics(), loadModels()]);
 
   const renderer = new Renderer(el("app"));
   const env = buildEnvironment(renderer.scene, renderer.renderer, FARM_MAP);
@@ -133,6 +134,7 @@ async function main(): Promise<void> {
     },
   }, clientConfig.serverUrl);
   lobby.attachNav(nav, osk, () => { showAudioPrefs(); hud.openSettings(); });
+  window.dispatchEvent(new Event("game-ready")); // index.html repeats a menu button pressed too early
   lobby.show();
 
   // Best effort: tell the server we're leaving on purpose so our avatar is
@@ -159,12 +161,12 @@ async function main(): Promise<void> {
         /** Weather: the shared rain intensity (a function of the server tick), the indoor fade, what is drawn. */
         weather: () => env.rain.state,
         /** Tests: pause rain (pixel comparisons must not see streaks move between captures). */
-        setRain: (on: boolean) => { env.rain.enabled = on; },
+        setRain: (on: boolean) => { env.rain.enabled = on; env.windy = on; },
         /** Instanced vegetation drawn right now, by mesh name (quality thins it out). */
         decor: () => {
           const out: Record<string, number> = {};
-          // Corn is drawn in chunks (corn-0, corn-1, ...): reported as one total.
-          for (const o of renderer.scene.children) if (o.userData.decor) { const k = o.name.startsWith("corn") ? "corn" : o.name; out[k] = (out[k] ?? 0) + (o as THREE.InstancedMesh).count; }
+          // Corn comes in chunks (corn-0, corn-1, ...) and pines in several models (trees-0, ...): one total each.
+          for (const o of renderer.scene.children) if (o.userData.decor) { const k = o.name.replace(/-\d+$/, ""); out[k] = (out[k] ?? 0) + (o as THREE.InstancedMesh).count; }
           return out;
         },
         /** Decorative asset loading: requested / loaded / failed / fallbacks, once settled. */

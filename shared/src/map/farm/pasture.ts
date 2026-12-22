@@ -4,6 +4,7 @@ import { rect } from "../geometry.js";
 import type { MapLight, MapShape } from "../types.js";
 import { bracedPanel, cornerTrim, foundation, type WallRef } from "../details.js";
 import { MACHINE_SHED, STABLE } from "./layout.js";
+import { skinnedAt } from "./objectives.js";
 
 /**
  * East pasture, x 44..88, z -84..24 (Milestone 8).
@@ -31,20 +32,21 @@ export function buildPasture(): { shapes: MapShape[]; lights: MapLight[] } {
 
   // Water tower: four splayed legs (collide), cross braces and the tank (visual only, high up).
   const W = WATER_TOWER;
+  const tower = (...shapes: MapShape[]) => out.push(...skinnedAt("water_tower", [W.x, 0, W.z], 0, shapes));
   for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
-    out.push(cylinder(W.x + sx * W.legs, W.tankY / 2, W.z + sz * W.legs, 0.14, W.tankY, C.plankDark, { segments: 6 }));
+    tower(cylinder(W.x + sx * W.legs, W.tankY / 2, W.z + sz * W.legs, 0.14, W.tankY, C.plankDark, { segments: 6 }));
   }
   for (const y of [2.2, 4.8]) {
-    out.push(box(W.x, y, W.z - W.legs, 2 * W.legs, 0.1, 0.08, C.plankDark, { collide: false }), box(W.x, y, W.z + W.legs, 2 * W.legs, 0.1, 0.08, C.plankDark, { collide: false }));
-    out.push(box(W.x - W.legs, y, W.z, 0.08, 0.1, 2 * W.legs, C.plankDark, { collide: false }), box(W.x + W.legs, y, W.z, 0.08, 0.1, 2 * W.legs, C.plankDark, { collide: false }));
+    tower(box(W.x, y, W.z - W.legs, 2 * W.legs, 0.1, 0.08, C.plankDark, { collide: false }), box(W.x, y, W.z + W.legs, 2 * W.legs, 0.1, 0.08, C.plankDark, { collide: false }));
+    tower(box(W.x - W.legs, y, W.z, 0.08, 0.1, 2 * W.legs, C.plankDark, { collide: false }), box(W.x + W.legs, y, W.z, 0.08, 0.1, 2 * W.legs, C.plankDark, { collide: false }));
   }
-  out.push(cylinder(W.x, W.tankY + 1.6, W.z, 2.6, 3.2, C.barrelWood, { segments: 12, collide: false }));
-  out.push(cylinder(W.x, W.tankY + 3.6, W.z, 2.8, 0.9, C.roof, { segments: 12, radiusTop: 0.2, collide: false }));
-  out.push(cylinder(W.x, W.tankY + 0.1, W.z, 2.8, 0.2, C.plankDark, { segments: 12, collide: false }));
-  out.push(block(W.x + W.legs + 0.1, 0, W.z - 0.25, W.x + W.legs + 0.16, W.tankY, W.z + 0.25, C.dark, { collide: false })); // ladder
+  tower(cylinder(W.x, W.tankY + 1.6, W.z, 2.6, 3.2, C.barrelWood, { segments: 12, collide: false }));
+  tower(cylinder(W.x, W.tankY + 3.6, W.z, 2.8, 0.9, C.roof, { segments: 12, radiusTop: 0.2, collide: false }));
+  tower(cylinder(W.x, W.tankY + 0.1, W.z, 2.8, 0.2, C.plankDark, { segments: 12, collide: false }));
+  tower(block(W.x + W.legs + 0.1, 0, W.z - 0.25, W.x + W.legs + 0.16, W.tankY, W.z + 0.25, C.dark, { collide: false })); // ladder
   out.push(box(W.x, W.tankY + 4.15, W.z, 0.16, 0.16, 0.16, 0xff3a2a, { emissive: true, collide: false })); // red beacon
   // A trough under the tower, hay by the fence.
-  out.push(block(76.6, 0, -20.4, 79.4, 0.6, -19.6, C.metal));
+  out.push(...skinnedAt("trough", [78, 0, -20], 0, [block(76.6, 0, -20.4, 79.4, 0.6, -19.6, C.metal)]));
   out.push(...place(hayBale(), 84.5, 0, -12, Math.PI / 2), ...place(hayBale(), 84.5, 0, -9.9, Math.PI / 2), ...place(hayBale(), 84.5, 1, -11, Math.PI / 2));
 
   // Paddock fences (solid, 1 m: jumpable), with gaps of 4 m or more.
@@ -54,7 +56,7 @@ export function buildPasture(): { shapes: MapShape[]; lights: MapLight[] } {
   fence(48, 18, 8); fence(62, 18, 8); // south paddock (gaps)
   // Log pile and a feed bin between the stable and the shed.
   for (let k = 0; k < 4; k++) out.push(cylinder(47.5, 0.22 + (k % 2) * 0.38, -36 + (k < 2 ? 0 : 0.0) + k * 0.44, 0.22, 3.2, C.plankDark, { segments: 7, rot: [0, 0, Math.PI / 2] }));
-  out.push(block(46.2, 0, -46.5, 48.6, 1.3, -44.5, C.plank));
+  out.push(...skinnedAt("feed_bin", [47.4, 0, -45.5], 0, [block(46.2, 0, -46.5, 48.6, 1.3, -44.5, C.plank)]));
   out.push(...place(barrel(), 49.5, 0, -45.6), ...place(tire(), 50.5, 0, -45.2, 0.4));
   return { shapes: out, lights };
 }
@@ -125,13 +127,14 @@ function buildMachineShed(out: MapShape[], lights: MapLight[]): void {
 
 function buildCoop(out: MapShape[]): void {
   const c = COOP;
+  const hut = (...shapes: MapShape[]) => out.push(...skinnedAt("coop_hut", [c.minX, 0, c.minZ], 0, shapes));
   // Raised hut on stilts with a ramp; a low wire run (0.9 m, jumpable) around the south side.
   for (const [x, z] of [[c.minX + 0.2, c.minZ + 0.2], [c.minX + 3.0, c.minZ + 0.2], [c.minX + 0.2, c.minZ + 2.4], [c.minX + 3.0, c.minZ + 2.4]] as const) {
-    out.push(block(x - 0.08, 0, z - 0.08, x + 0.08, 0.7, z + 0.08, C.plankDark));
+    hut(block(x - 0.08, 0, z - 0.08, x + 0.08, 0.7, z + 0.08, C.plankDark));
   }
-  out.push(block(c.minX, 0.7, c.minZ, c.minX + 3.2, 2.1, c.minZ + 2.6, C.plank));
-  out.push({ kind: "box", pos: [c.minX + 1.6, 2.25, c.minZ + 1.3], size: [3.6, 0.1, 3.0], rot: [0.12, 0, 0], color: C.roof });
-  out.push({ kind: "box", pos: [c.minX + 3.9, 0.38, c.minZ + 1.3], size: [1.6, 0.06, 0.5], rot: [0, 0, 0.45], color: C.plankDark });
+  hut(block(c.minX, 0.7, c.minZ, c.minX + 3.2, 2.1, c.minZ + 2.6, C.plank));
+  hut({ kind: "box", pos: [c.minX + 1.6, 2.25, c.minZ + 1.3], size: [3.6, 0.1, 3.0], rot: [0.12, 0, 0], color: C.roof });
+  hut({ kind: "box", pos: [c.minX + 3.9, 0.38, c.minZ + 1.3], size: [1.6, 0.06, 0.5], rot: [0, 0, 0.45], color: C.plankDark });
   // Wire run: thin posts and a see-through mesh (visual), with a solid low rail so it blocks walking.
   for (const x of [c.minX, c.maxX]) out.push(block(x - 0.05, 0, c.minZ + 2.8, x + 0.05, 0.95, c.maxZ, C.plankDark));
   out.push(block(c.minX, 0, c.maxZ - 0.04, c.maxX - 1.6, 0.9, c.maxZ + 0.04, C.fence));

@@ -1,4 +1,4 @@
-import { box, cylinder } from "./builders.js";
+import { box, cylinder, skinned } from "./builders.js";
 import type { MapShape } from "./types.js";
 
 /** Shared palette: low-saturation night colours, with a few warm accents. */
@@ -50,31 +50,31 @@ export const C = {
  * Pieces may use a Z rotation, but not X (see place()).
  */
 
-export const bed = (): MapShape[] => [
+export const bed = (): MapShape[] => skinned("bed", [
   box(0, 0.25, 0, 1.5, 0.5, 2.1, C.plankDark),
   box(0, 0.6, 0.1, 1.4, 0.2, 1.9, C.bedding),
   box(0, 0.55, -1.0, 1.5, 1.1, 0.1, C.plankDark), // headboard
-];
+]);
 
-export const sofa = (): MapShape[] => [
+export const sofa = (): MapShape[] => skinned("sofa", [
   box(0, 0.25, 0, 2.2, 0.5, 0.9, C.fabric),
   box(0, 0.6, 0.35, 2.2, 0.7, 0.2, C.fabric), // back
   box(-1.0, 0.4, 0, 0.2, 0.8, 0.9, C.fabric),
   box(1.0, 0.4, 0, 0.2, 0.8, 0.9, C.fabric),
-];
+]);
 
-export const armchair = (): MapShape[] => [
+export const armchair = (): MapShape[] => skinned("armchair", [
   box(0, 0.25, 0, 0.9, 0.5, 0.9, C.fabricRed),
   box(0, 0.65, 0.35, 0.9, 0.8, 0.2, C.fabricRed),
-];
+]);
 
-export const table = (w = 1.4, d = 0.9, h = 0.78): MapShape[] => [
+export const table = (w = 1.4, d = 0.9, h = 0.78): MapShape[] => skinned(`table_${Math.round(w * 100)}x${Math.round(d * 100)}x${Math.round(h * 100)}`, [
   box(0, h - 0.03, 0, w, 0.06, d, C.plank),
   box(-w / 2 + 0.06, (h - 0.06) / 2, -d / 2 + 0.06, 0.08, h - 0.06, 0.08, C.plankDark),
   box(w / 2 - 0.06, (h - 0.06) / 2, -d / 2 + 0.06, 0.08, h - 0.06, 0.08, C.plankDark),
   box(-w / 2 + 0.06, (h - 0.06) / 2, d / 2 - 0.06, 0.08, h - 0.06, 0.08, C.plankDark),
   box(w / 2 - 0.06, (h - 0.06) / 2, d / 2 - 0.06, 0.08, h - 0.06, 0.08, C.plankDark),
-];
+]);
 
 export const chair = (): MapShape[] => [
   box(0, 0.45, 0, 0.45, 0.06, 0.45, C.plank),
@@ -82,36 +82,36 @@ export const chair = (): MapShape[] => [
   box(0, 0.75, 0.2, 0.45, 0.6, 0.06, C.plank),
 ];
 
-export const counter = (len: number): MapShape[] => [
+export const counter = (len: number): MapShape[] => skinned(`counter_${Math.round(len * 100)}`, [
   box(0, 0.45, 0, len, 0.9, 0.6, C.sidingDark),
   box(0, 0.92, 0, len + 0.04, 0.04, 0.64, C.trim),
-];
+]);
 
-export const fridge = (): MapShape[] => [box(0, 0.9, 0, 0.8, 1.8, 0.7, C.trim)];
-export const stove = (): MapShape[] => [box(0, 0.45, 0, 0.8, 0.9, 0.65, C.metal), box(0, 0.93, 0.25, 0.8, 0.06, 0.1, C.dark)];
+export const fridge = (): MapShape[] => skinned("fridge", [box(0, 0.9, 0, 0.8, 1.8, 0.7, C.trim)]);
+export const stove = (): MapShape[] => skinned("stove", [box(0, 0.45, 0, 0.8, 0.9, 0.65, C.metal), box(0, 0.93, 0.25, 0.8, 0.06, 0.1, C.dark)]);
 
-export const wardrobe = (): MapShape[] => [box(0, 1.0, 0, 1.2, 2.0, 0.6, C.plankDark)];
-export const dresser = (): MapShape[] => [box(0, 0.45, 0, 1.1, 0.9, 0.5, C.plank)];
-export const nightstand = (): MapShape[] => [box(0, 0.3, 0, 0.45, 0.6, 0.45, C.plank)];
-export const bookshelf = (): MapShape[] => [box(0, 1.0, 0, 1.2, 2.0, 0.4, C.plankDark), box(0, 1.0, -0.15, 1.0, 1.7, 0.12, C.fabricRed, { collide: false })];
+export const wardrobe = (): MapShape[] => skinned("wardrobe", [box(0, 1.0, 0, 1.2, 2.0, 0.6, C.plankDark)]);
+export const dresser = (): MapShape[] => skinned("dresser", [box(0, 0.45, 0, 1.1, 0.9, 0.5, C.plank)]);
+export const nightstand = (): MapShape[] => skinned("nightstand", [box(0, 0.3, 0, 0.45, 0.6, 0.45, C.plank)]);
+export const bookshelf = (): MapShape[] => skinned("bookshelf", [box(0, 1.0, 0, 1.2, 2.0, 0.4, C.plankDark), box(0, 1.0, -0.15, 1.0, 1.7, 0.12, C.fabricRed, { collide: false })]);
 
-export const fireplace = (): MapShape[] => [
+export const fireplace = (): MapShape[] => skinned("fireplace", [
   box(0, 0.7, 0.1, 1.8, 1.4, 0.6, C.stone),
   box(0, 0.35, -0.15, 0.8, 0.5, 0.12, 0xff7a2a, { emissive: true, collide: false }), // embers
   box(0, 2.0, 0.25, 1.0, 1.2, 0.3, C.stone),
-];
+]);
 
-export const bathtub = (): MapShape[] => [box(0, 0.3, 0, 0.8, 0.6, 1.7, C.trim)];
-export const toilet = (): MapShape[] => [box(0, 0.22, 0, 0.4, 0.44, 0.55, C.trim), box(0, 0.6, 0.25, 0.42, 0.4, 0.18, C.trim)];
-export const sink = (): MapShape[] => [box(0, 0.4, 0, 0.6, 0.8, 0.45, C.trim)];
+export const bathtub = (): MapShape[] => skinned("bathtub", [box(0, 0.3, 0, 0.8, 0.6, 1.7, C.trim)]);
+export const toilet = (): MapShape[] => skinned("toilet", [box(0, 0.22, 0, 0.4, 0.44, 0.55, C.trim), box(0, 0.6, 0.25, 0.42, 0.4, 0.18, C.trim)]);
+export const sink = (): MapShape[] => skinned("sink", [box(0, 0.4, 0, 0.6, 0.8, 0.45, C.trim)]);
 
 export const rug = (w: number, d: number, color: number): MapShape[] => [box(0, 0.01, 0, w, 0.02, d, color, { collide: false })];
 
 /** Floor lamp: emissive shade (visual), thin collidable pole. */
-export const floorLamp = (): MapShape[] => [
+export const floorLamp = (): MapShape[] => skinned("floor_lamp", [
   cylinder(0, 0.75, 0, 0.05, 1.5, C.dark, { segments: 6 }),
   cylinder(0, 1.55, 0, 0.25, 0.3, C.lampWarm, { segments: 8, radiusTop: 0.15, emissive: true, collide: false }),
-];
+]);
 
 /**
  * A slatted crate: a body inset 2 cm with corner posts and top/bottom rims at
@@ -126,32 +126,32 @@ export const crate = (s = 1): MapShape[] => {
     out.push(box(0, y, (s - t) / 2, s - t * 2, t, t, C.plankDark, { collide: false }), box(0, y, -(s - t) / 2, s - t * 2, t, t, C.plankDark, { collide: false }));
     out.push(box((s - t) / 2, y, 0, t, t, s - t * 2, C.plankDark, { collide: false }), box(-(s - t) / 2, y, 0, t, t, s - t * 2, C.plankDark, { collide: false }));
   }
-  return out;
+  return skinned("crate", out, s / 0.7);
 };
-export const hayBale = (): MapShape[] => [box(0, 0.5, 0, 1.8, 1.0, 1.0, C.hay)];
+export const hayBale = (): MapShape[] => skinned("hay_block", [box(0, 0.5, 0, 1.8, 1.0, 1.0, C.hay)]);
 /** Wooden barrel with iron hoops. The hoops (r 0.42) are the outermost surface. */
-export const barrel = (): MapShape[] => [
+export const barrel = (): MapShape[] => skinned("barrel", [
   cylinder(0, 0.6, 0, 0.4, 1.2, C.barrelWood, { segments: 10 }),
   cylinder(0, 0.2, 0, 0.42, 0.07, C.hoop, { segments: 10 }),
   cylinder(0, 0.6, 0, 0.42, 0.07, C.hoop, { segments: 10 }),
   cylinder(0, 1.0, 0, 0.42, 0.07, C.hoop, { segments: 10 }),
-];
-export const pallet = (): MapShape[] => [box(0, 0.08, 0, 1.2, 0.16, 1.0, C.plank)];
+]);
+export const pallet = (): MapShape[] => skinned("pallet_flat", [box(0, 0.08, 0, 1.2, 0.16, 1.0, C.plank)]);
 
-export const shelf = (len = 2): MapShape[] => [
+export const shelf = (len = 2): MapShape[] => skinned(`shelf_${Math.round(len * 100)}`, [
   box(0, 1.0, 0, len, 2.0, 0.08, C.plankDark), // back
   box(0, 0.4, 0.25, len, 0.05, 0.5, C.plank),
   box(0, 1.1, 0.25, len, 0.05, 0.5, C.plank),
   box(0, 1.8, 0.25, len, 0.05, 0.5, C.plank),
   box(-len / 2, 1.0, 0.25, 0.06, 2.0, 0.5, C.plankDark),
   box(len / 2, 1.0, 0.25, 0.06, 2.0, 0.5, C.plankDark),
-];
+]);
 
 /** Boxy old tractor; wheels are cylinders turned on their side. */
 export const tractor = (): MapShape[] => {
   const wheel = (x: number, z: number, r: number) =>
     cylinder(x, r, z, r, 0.35, C.dark, { segments: 10, rot: [0, 0, Math.PI / 2] });
-  return [
+  return skinned("tractor_old", [
     box(0, 1.0, -0.6, 1.0, 0.8, 2.2, C.tractor), // hood
     box(0, 1.6, 0.9, 1.2, 1.6, 1.0, C.tractor), // cab
     box(0, 2.45, 0.9, 1.3, 0.1, 1.1, C.dark),
@@ -159,7 +159,7 @@ export const tractor = (): MapShape[] => {
     wheel(0.85, 1.0, 0.75),
     wheel(-0.7, -1.3, 0.45),
     wheel(0.7, -1.3, 0.45),
-  ];
+  ]);
 };
 
 /**
@@ -254,17 +254,17 @@ export const stool = (): MapShape[] => {
 };
 
 /** Tractor tyre lying flat; the dark disc on top reads as the hole. */
-export const tire = (): MapShape[] => [
+export const tire = (): MapShape[] => skinned("tire", [
   cylinder(0, 0.16, 0, 0.58, 0.32, C.dark, { segments: 12 }),
   cylinder(0, 0.325, 0, 0.32, 0.01, 0x141210, { segments: 12 }),
-];
+]);
 
-export const metalDrum = (): MapShape[] => [
+export const metalDrum = (): MapShape[] => skinned("drum", [
   cylinder(0, 0.44, 0, 0.29, 0.88, C.drum, { segments: 10 }),
   cylinder(0, 0.3, 0, 0.3, 0.03, C.hoop, { segments: 10 }),
   cylinder(0, 0.6, 0, 0.3, 0.03, C.hoop, { segments: 10 }),
   cylinder(0, 0.885, 0, 0.26, 0.01, C.metal, { segments: 10 }),
-];
+]);
 
 /** Wheel at the front (-Z), handles toward +Z. */
 export const wheelbarrow = (): MapShape[] => [
@@ -424,7 +424,7 @@ const BRASS = 0xb08d3a;
 const PUMPKIN = 0xd2691e;
 
 /** Scarecrow on a staked cross foot: pole, sack shirt, pumpkin head, hat. Arms are a part (they sway). */
-export const scarecrow = (): MapShape[] => [
+export const scarecrow = (): MapShape[] => skinned("scarecrow", [
   box(0, 0.03, 0, 0.6, 0.06, 0.08, C.plankDark), box(0, 0.03, 0, 0.08, 0.06, 0.6, C.plankDark), // foot
   cylinder(0, 1.0, 0, 0.05, 1.9, C.plankDark, { segments: 6 }), // pole
   box(0, 1.33, 0, 0.46, 0.66, 0.26, C.fabricRed), // shirt
@@ -433,13 +433,13 @@ export const scarecrow = (): MapShape[] => [
   cylinder(0, 1.86, 0, 0.19, 0.32, PUMPKIN, { segments: 8 }), // head
   cylinder(0, 2.04, 0, 0.27, 0.03, C.dark, { segments: 8 }), // hat brim
   cylinder(0, 2.13, 0, 0.14, 0.16, C.dark, { segments: 8, radiusTop: 0.12 }), // hat crown
-];
+]);
 /** Scarecrow arms: crossbar, sleeves and straw hands; pivot at the pole (0, 1.6, 0). */
-export const scarecrowArms = (): MapShape[] => [
+export const scarecrowArms = (): MapShape[] => skinned("scarecrow.arms", [
   box(0, 1.6, 0, 1.06, 0.06, 0.06, C.plankDark),
   box(-0.36, 1.6, 0, 0.3, 0.15, 0.15, C.fabricRed), box(0.36, 1.6, 0, 0.3, 0.15, 0.15, C.fabricRed),
   box(-0.55, 1.6, 0, 0.08, 0.1, 0.1, STRAW), box(0.55, 1.6, 0, 0.08, 0.1, 0.1, STRAW),
-];
+]);
 
 /** Small two-door cupboard on short feet. The body is open at the front (shelf inside); the doors are parts. */
 export const cupboard = (): MapShape[] => [

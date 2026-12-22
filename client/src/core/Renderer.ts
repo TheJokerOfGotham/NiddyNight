@@ -43,6 +43,7 @@ export class Renderer {
   /** Pixel ratio and post-processing from the quality preset. */
   applyQuality(q: QualitySettings): void {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, q.pixelRatio));
+    // Far past the fog on purpose: trees and roofs in full fog still stand out against the sky, and a nearer plane saves next to nothing from the ground.
     this.camera.far = 400 * q.viewDistance;
     this.camera.updateProjectionMatrix();
     this.resize();

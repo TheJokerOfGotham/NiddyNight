@@ -37,10 +37,19 @@ No gloss, normal maps, transparency or per-object materials.
 
 ## Light and air
 
-- The moon is the only shadow caster. Its direction reads on every roof and tree.
+- The moon casts the shadows; its direction reads on every roof and tree. On High the three nearest lamps
+  throw furniture shadows too, but never a character's: a shadow round a corner would exist on High only.
 - Each building has a few warm lamps; the light falls off before the corners, so there is somewhere to hide.
+- Every graphics setting is equally dark (mean brightness within about 10%), because hiding depends on it.
 - Fog closes the distance in the horizon colour. Tree line, silos and roofs read as silhouettes.
 - Bloom only on lamps, lit windows and the moon.
+
+## Characters
+
+- **Survivors are cowboys:** creased tan hat, neckerchief, waistcoat, jeans, tooled boots, a friendly face, no
+  weapon. The player's colour is on the shirt, neckerchief, hat band and the back of the waistcoat.
+- **The hunter** is the dark opposite: long coat, black hat, ember eyes, a spiked club.
+- The pickup is a joke and has to look like one: four odd wheels, loose parts that flap, repairs with whatever was lying about.
 
 ## What gameplay needs from the art
 

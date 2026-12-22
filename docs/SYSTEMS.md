@@ -196,7 +196,7 @@ Read the one section you need. Behaviour is described at length in the linked RE
 ## Rendering and audio
 
 - **Code:** `client/src/core/Renderer.ts`, `client/src/world/`, `client/src/render/`, `client/src/fx/`
-- **Constraints:** visuals are procedural and sounds are recordings with credits ([ASSETS](ASSETS.md)); quality-dependent work reads
+- **Constraints:** visuals are self-made, from code and Blender scripts ([ASSET_PIPELINE](ASSET_PIPELINE.md)), and sounds are recordings with credits ([ASSETS](ASSETS.md)); characters cast the same moon shadow on every setting (`client/src/world/ShadowRig.ts`), so none gives a player away more than another; quality-dependent work reads
   `QUALITY_PRESETS`; avoid per-frame allocations and new draw calls. A sound's level is set only in `client/src/fx/mix.ts` (LUFS), never as a
   gain where it is played; `npm run audio:levels` after changing a recording.
 - **Tests:** `test:browser-visual`; `test:perf-m7` for performance-sensitive work

@@ -51,6 +51,10 @@ classes and tokens are specified in [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) and are
 | First-person hands (downed, crawling) | `CrawlHands` | `client/src/player/CrawlHands.ts` |
 | Convert filtered state to client shapes | `seenPlayer`, `makeMe`, `entityAsPlayer` | `client/src/networking/views.ts` |
 | Current server tick | `ServerClock` | `client/src/networking/ServerClock.ts` |
+| Get a modelled geometry (null: draw the code-built shapes) | `modelGeometry` | `client/src/assets/modelLibrary.ts` |
+| Make something cast or stay out of shadows | `ShadowRig.addFarm`, `addSolid` | `client/src/world/ShadowRig.ts` |
+| Keep an animal's feet on the ground | `Legs` | `client/src/world/gait.ts` |
+| Make a plant sway | `WIND_GLSL` | `client/src/render/wind.ts` |
 | Quality-dependent rendering | `QUALITY_PRESETS` | `client/src/core/quality.ts` |
 | Load an optional model with a fallback | `AssetLoader` | `client/src/assets/AssetLoader.ts` |
 

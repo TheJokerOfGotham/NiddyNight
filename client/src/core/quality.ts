@@ -15,6 +15,8 @@ export interface QualitySettings {
   pixelRatio: number;
   /** Moon shadow map size (static shadows for the map at every level). */
   shadowMapSize: number;
+  /** Softness of its shadow edges (shadow map texels). */
+  shadowRadius: number;
   /** Real-time shadows: none (static map + blob shadows), characters, or everything that moves (props included). */
   dynamicShadows: "none" | "characters" | "all";
   /** Dynamic shadow refresh rate (Hz). */
@@ -29,6 +31,10 @@ export interface QualitySettings {
   grassDistance: number;
   /** Post-processing: none, colour grade + vignette, or bloom + grade + vignette. */
   post: "none" | "grade" | "bloom";
+  /** Samples per pixel of the post-processing target (0: no edge antialiasing). Costly on integrated GPUs; see PostFX. */
+  msaa: number;
+  /** How finely contact shading is baked into the map mesh (bake.ts): the same shading, followed with fewer vertices, and square edges on Low. */
+  mapDetail: "coarse" | "medium" | "fine";
   /** Detail texture layer size (px) and anisotropy. */
   textureSize: number;
   anisotropy: number;
@@ -48,22 +54,22 @@ export interface QualitySettings {
 
 export const QUALITY_PRESETS: Record<QualityLevel, QualitySettings> = {
   low: {
-    level: "low", pixelRatio: 1, shadowMapSize: 1024, dynamicShadows: "none", shadowHz: 0, viewDistance: 0.75,
-    heightFog: false, vegetation: 0.45, grassDistance: 28, post: "none", textureSize: 64, anisotropy: 1,
+    level: "low", pixelRatio: 1, shadowMapSize: 1024, shadowRadius: 1, dynamicShadows: "none", shadowHz: 0, viewDistance: 0.75,
+    heightFog: false, vegetation: 0.45, grassDistance: 28, post: "none", msaa: 0, mapDetail: "coarse", textureSize: 64, anisotropy: 1,
     propDistance: { small: 45, medium: 58, large: 75 },
     pointLights: 6,
   },
   medium: {
-    level: "medium", pixelRatio: 1.25, shadowMapSize: 2048, dynamicShadows: "none", shadowHz: 0, viewDistance: 1,
-    heightFog: true, vegetation: 0.75, grassDistance: 45, post: "grade", textureSize: 128, anisotropy: 4,
+    level: "medium", pixelRatio: 1.25, shadowMapSize: 2048, shadowRadius: 1.3, dynamicShadows: "none", shadowHz: 0, viewDistance: 1,
+    heightFog: true, vegetation: 0.75, grassDistance: 45, post: "grade", msaa: 0, mapDetail: "medium", textureSize: 128, anisotropy: 4,
     propDistance: { small: 60, medium: 78, large: 100 },
     pointLights: 8,
   },
   high: {
-    level: "high", pixelRatio: 1.5, shadowMapSize: 2048, dynamicShadows: "all", shadowHz: 15, viewDistance: 1.15,
-    heightFog: true, vegetation: 1, grassDistance: 70, post: "bloom", textureSize: 256, anisotropy: 8,
+    level: "high", pixelRatio: 1.5, shadowMapSize: 4096, shadowRadius: 2.6, dynamicShadows: "all", shadowHz: 15, viewDistance: 1.15,
+    heightFog: true, vegetation: 1, grassDistance: 70, post: "bloom", msaa: 4, mapDetail: "fine", textureSize: 256, anisotropy: 8,
     propDistance: { small: 70, medium: 90, large: 115 },
-    pointLights: 10,
+    pointLights: 14,
   },
 };
 

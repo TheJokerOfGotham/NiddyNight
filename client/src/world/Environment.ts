@@ -3,7 +3,9 @@ import { COWS, HORSES, type MapDefinition } from "@niddynight/shared";
 import { buildDecor } from "./decor.js";
 import { PropView } from "./PropView.js";
 import { RoundView } from "./RoundView.js";
-import { buildShapesGeometry, buildStaticGeometry } from "./staticGeometry.js";
+import { buildMapView, buildShapesGeometry } from "./staticGeometry.js";
+import { buildSky } from "./sky.js";
+import type { MapDetail } from "./bake.js";
 import { TractorView } from "./TractorView.js";
 import { TruckView } from "./TruckView.js";
 import { DogView } from "./DogView.js";
@@ -16,7 +18,7 @@ import { LightView } from "./LightView.js";
 import { BlobShadows } from "./BlobShadows.js";
 import { applyDetail, buildDetailTexture, detailUniforms } from "../render/detailTextures.js";
 import { setHeightFog } from "../render/heightFog.js";
-import type { QualitySettings } from "../core/quality.js";
+import { loadQuality, type QualitySettings } from "../core/quality.js";
 import { modelGeometry } from "../assets/modelLibrary.js";
 import { AssetLoader } from "../assets/AssetLoader.js";
 import { KITS } from "../assets/kits.js";
@@ -65,7 +67,7 @@ export interface EnvironmentViews {
  *  - glowing windows/lamps are unlit (emissive) geometry, not lights.
  */
 export function buildEnvironment(scene: THREE.Scene, renderer: THREE.WebGLRenderer, map: MapDefinition): EnvironmentViews {
-  // Night sky: a gradient dome (zenith to a lighter, hazier horizon) with a soft glow around the moon.
+  // Night sky (sky.ts): from the zenith to a lighter, hazier horizon.
   // Fog uses the horizon colour, so distant silhouettes dissolve into the sky instead of a flat band.
   const ZENITH = new THREE.Color(0x0b1430), HORIZON = new THREE.Color(0x222c48);
   scene.background = ZENITH;
@@ -75,10 +77,11 @@ export function buildEnvironment(scene: THREE.Scene, renderer: THREE.WebGLRender
   scene.add(hemi);
   scene.add(new THREE.AmbientLight(0x384468, 0.95));
 
-  const moon = new THREE.DirectionalLight(0xbccdff, 1.45);
+  const moon = new THREE.DirectionalLight(0xbccdff, 1.5);
   const b = map.bounds;
   const cx = (b.minX + b.maxX) / 2, cz = (b.minZ + b.maxZ) / 2;
-  moon.position.set(cx - 40, 60, cz + 25);
+  // From the south-west, 45 degrees up: walls facing it stand out from the ground and from the walls beside them.
+  moon.position.set(cx - 46, 56, cz + 30);
   moon.target.position.set(cx, 0, cz);
   moon.castShadow = true;
   moon.shadow.mapSize.set(2048, 2048);
@@ -93,45 +96,14 @@ export function buildEnvironment(scene: THREE.Scene, renderer: THREE.WebGLRender
   renderer.shadowMap.needsUpdate = true;
 
   const moonDir = moon.position.clone().sub(moon.target.position).normalize();
-  const skyDome = new THREE.Mesh(
-    new THREE.SphereGeometry(300, 24, 12),
-    new THREE.ShaderMaterial({
-      side: THREE.BackSide, depthWrite: false, fog: false,
-      uniforms: { zenith: { value: ZENITH }, horizon: { value: HORIZON }, moonDir: { value: moonDir }, glow: { value: new THREE.Color(0x56628c) } },
-      vertexShader: "varying vec3 vDir; void main() { vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
-      fragmentShader: `uniform vec3 zenith; uniform vec3 horizon; uniform vec3 moonDir; uniform vec3 glow; varying vec3 vDir;
-        void main() {
-          float h = clamp(vDir.y, 0.0, 1.0);
-          vec3 c = mix(horizon, zenith, pow(h, 0.45));
-          float m = max(dot(normalize(vDir), moonDir), 0.0);
-          c += glow * (pow(m, 40.0) * 0.9 + pow(m, 6.0) * 0.18);
-          gl_FragColor = vec4(c, 1.0);
-          #include <colorspace_fragment>
-        }`,
-    }),
-  );
-  skyDome.name = "sky";
-  skyDome.renderOrder = -10;
-  skyDome.frustumCulled = false;
-  skyDome.onBeforeRender = (_r, _s, cam) => { skyDome.position.copy(cam.position); };
-  scene.add(skyDome);
-  const moonDisc = new THREE.Mesh(new THREE.CircleGeometry(7, 24), new THREE.MeshBasicMaterial({ color: 0xe9eeff, fog: false }));
-  moonDisc.position.copy(moon.position).sub(moon.target.position).normalize().multiplyScalar(260);
-  moonDisc.lookAt(0, 0, 0);
-  scene.add(moonDisc);
-  scene.add(createStars(1400, 320));
+  scene.add(buildSky(renderer, ZENITH, HORIZON, moonDir));
 
-  // Static map geometry: one lit mesh + one emissive mesh.
-  const geo = buildStaticGeometry(map, undefined, modelGeometry);
   // One material description for the whole static map AND every prop (originals, copies, decoys): identical look by construction.
   const material = new THREE.MeshLambertMaterial({ vertexColors: true });
   applyDetail(material);
-  const world = new THREE.Mesh(geo.opaque, material);
-  world.castShadow = true;
-  world.receiveShadow = true;
-  world.matrixAutoUpdate = false;
-  world.name = "map-static";
+  const world = new MapMesh(material);
   scene.add(world);
+  const geo = world.build(map, loadQuality().mapDetail);
   const glow = new THREE.Mesh(geo.emissive, new THREE.MeshBasicMaterial({ vertexColors: true }));
   glow.matrixAutoUpdate = false;
   glow.name = "map-emissive";
@@ -212,7 +184,8 @@ export function buildEnvironment(scene: THREE.Scene, renderer: THREE.WebGLRender
     }),
     assets.load("environment/weathervane.glb", () => fromKit(KITS["environment/weathervane.glb"])).then(({ object }) => {
       prepare(object);
-      object.position.set(16, 9.05, -6);
+      // On the barn's ventilator (architecture.ts), or on the ridge if that model is missing.
+      object.position.set(16, modelGeometry("cupola") ? 11.9 : 9.05, -6);
       object.rotation.y = 0.9;
       decor.add(object);
     }),
@@ -247,18 +220,20 @@ export function buildEnvironment(scene: THREE.Scene, renderer: THREE.WebGLRender
       detailUniforms.detailMap.value?.dispose();
       detailUniforms.detailMap.value = buildDetailTexture(q.textureSize, Math.min(q.anisotropy, renderer.capabilities.getMaxAnisotropy()));
     }
+    if (q.mapDetail !== world.detail) world.build(map, q.mapDetail);
     setHeightFog(q.heightFog, scene);
     (scene.fog as THREE.FogExp2).density = baseFog / q.viewDistance;
     for (const m of decorMeshes) {
       const full = m.userData.fullCount as number;
       // Corn is gameplay cover: always full. Grass, weeds and trees thin out on lower settings.
-      m.count = m.name.startsWith("corn") ? full : Math.max(1, Math.round(full * q.vegetation));
+      m.count = m.name.startsWith("corn") ? full : Math.min(m.instanceMatrix.count, Math.max(1, Math.round(full * q.vegetation)));
     }
     if (moon.shadow.mapSize.x !== q.shadowMapSize) {
       moon.shadow.mapSize.set(q.shadowMapSize, q.shadowMapSize);
       moon.shadow.map?.dispose();
       moon.shadow.map = null;
     }
+    moon.shadow.radius = q.shadowRadius;
     // Props cast real shadows only when everything does (originals and copies alike); otherwise blob shadows.
     props.mesh.castShadow = q.dynamicShadows === "all";
     rain.enabled = q.level !== "low";
@@ -268,17 +243,36 @@ export function buildEnvironment(scene: THREE.Scene, renderer: THREE.WebGLRender
   return views;
 }
 
-function createStars(count: number, radius: number): THREE.Points {
-  const positions = new Float32Array(count * 3);
-  let seed = 42;
-  const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  for (let i = 0; i < count; i++) {
-    const theta = rand() * Math.PI * 2;
-    const y = 0.08 + rand() * 0.92;
-    const r = Math.sqrt(1 - y * y);
-    positions.set([Math.cos(theta) * r * radius, y * radius, Math.sin(theta) * r * radius], i * 3);
+/**
+ * The static map ("map-static"): a few chunks of one lit surface, so what is outside the view isn't
+ * drawn (shadows still see all of it). Rays cast at this object test every chunk.
+ */
+class MapMesh extends THREE.Group {
+  detail: MapDetail | null = null;
+
+  constructor(private readonly material: THREE.Material) {
+    super();
+    this.name = "map-static";
+    this.matrixAutoUpdate = false;
   }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-  return new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xffffff, size: 1.2, sizeAttenuation: false, fog: false }));
+
+  build(map: MapDefinition, detail: MapDetail): ReturnType<typeof buildMapView> {
+    this.detail = detail;
+    for (const c of this.children) (c as THREE.Mesh).geometry.dispose();
+    this.clear();
+    const view = buildMapView(map, modelGeometry, detail);
+    view.chunks.forEach((g, i) => {
+      const m = new THREE.Mesh(g, this.material);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      m.matrixAutoUpdate = false;
+      m.name = `map-chunk-${i}`;
+      this.add(m);
+    });
+    return view;
+  }
+
+  override raycast(raycaster: THREE.Raycaster, hits: THREE.Intersection[]): void {
+    for (const c of this.children) c.raycast(raycaster, hits);
+  }
 }

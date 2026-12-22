@@ -19,6 +19,7 @@ const BY_COLOR: Record<number, Surface> = {
   0xc9a245: "hay", 0x8c8a3a: "hay",
   0x8a6c4a: "bark", 0x6e4a2c: "boards",
   0x77746e: "concrete", 0x9a5236: "concrete",
+  0xa39a8a: "boards", 0x6e4634: "corrugated",
   0x8f9294: "corrugated", 0x3e6a34: "fabric", 0xa49c8e: "planks",
 };
 

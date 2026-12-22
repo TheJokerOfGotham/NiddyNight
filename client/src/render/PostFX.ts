@@ -43,6 +43,8 @@ const GradeShader = {
       col = col * gain + lift * (1.0 - l);
       vec2 d = vUv - 0.5;
       col *= 1.0 - vignette * smoothstep(0.35, 0.85, length(d * vec2(1.15, 1.0)));
+      // Half a step of noise: the night sky and the fog are too dark and smooth for 8 bits, and would show bands.
+      col += (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.0;
       gl_FragColor = vec4(max(col, 0.0), c.a);
     }`,
 };
@@ -51,6 +53,7 @@ export class PostFX {
   private composer: EffectComposer | null = null;
   private bloom: UnrealBloomPass | null = null;
   private mode: "none" | "grade" | "bloom" = "none";
+  private samples = 0;
 
   constructor(
     private readonly renderer: THREE.WebGLRenderer,
@@ -58,17 +61,19 @@ export class PostFX {
     private readonly camera: THREE.Camera,
   ) {}
 
-  setMode(mode: "none" | "grade" | "bloom"): void {
-    if (mode === this.mode && (mode === "none" || this.composer)) return;
+  setMode(mode: "none" | "grade" | "bloom", samples = 0): void {
+    if (mode === this.mode && samples === this.samples && (mode === "none" || this.composer)) return;
     this.mode = mode;
+    this.samples = samples;
     this.composer?.dispose();
     this.composer = null;
     this.bloom = null;
     if (mode === "none") return;
     const size = this.renderer.getSize(new THREE.Vector2());
-    // HDR target without multisampling: 4x MSAA on a half-float target cost 13-25 ms per frame on
-    // the reference integrated GPU (measured), so post-processed levels have no edge antialiasing.
-    const composer = new EffectComposer(this.renderer);
+    // HDR target. 4x MSAA on it cost 13-25 ms per frame on the reference integrated GPU (measured), so only
+    // High asks for samples; Medium has no edge antialiasing.
+    const ratio = this.renderer.getPixelRatio();
+    const composer = new EffectComposer(this.renderer, new THREE.WebGLRenderTarget(size.x * ratio, size.y * ratio, { type: THREE.HalfFloatType, samples }));
     composer.addPass(new RenderPass(this.scene, this.camera));
     if (mode === "bloom") {
       // Half resolution, high threshold: only genuinely bright things glow.

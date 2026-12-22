@@ -5,9 +5,12 @@
  */
 export const wind = { value: 0 };
 
+/** Seconds after which every wave below (0.45, 1.3 and 2.6 rad/s, all multiples of 0.05) is back where it began: no jump when the clock wraps. */
+const PERIOD = (2 * Math.PI) / 0.05;
+
 /** Moves the wind. Call once per frame. */
 export function updateWind(dt: number): void {
-  wind.value = (wind.value + dt) % 3600;
+  wind.value = (wind.value + dt) % PERIOD;
 }
 
 /** `windAt(position, phase)`: how far (0..1, x and z) things lean at a world position; `phase` sets neighbours apart. */

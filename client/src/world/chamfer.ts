@@ -17,9 +17,9 @@ const SIDES = [[1, -1, 1], [2, 1, 2], [2, -1, 3], [0, 1, 4], [0, -1, 5], [1, 1, 
 /**
  * A box of the map as the client draws it: faces buried in another solid are left out, edges that
  * stand free are cut off at 45 degrees (into the box, never out of it), and wood grain runs along
- * the longest side of a post or beam.
+ * the longest side of a post or beam. `hidden`: sides nobody can see (Cover.hidden()).
  */
-export function chamferedBox(b: Builder, shape: BoxShape, index: number, m: THREE.Matrix4, solids: Occluders, roof: boolean, bevel: boolean): void {
+export function chamferedBox(b: Builder, shape: BoxShape, index: number, m: THREE.Matrix4, solids: Occluders, hidden: readonly boolean[], roof: boolean, bevel: boolean): void {
   const h = shape.size.map((v) => v / 2) as [number, number, number];
   const [least, middle, most] = [...shape.size].sort((p, q) => p - q) as [number, number, number];
   const own = index < 5000 ? index : -1;
@@ -31,6 +31,7 @@ export function chamferedBox(b: Builder, shape: BoxShape, index: number, m: THRE
   // The box as a list of faces; every cut clips them all.
   let faces: Face[] = [];
   for (const [axis, sign, seed] of SIDES) {
+    if (hidden[axis * 2 + (sign > 0 ? 1 : 0)]) continue;
     const u = (axis + 1) % 3, w = (axis + 2) % 3;
     const corner = (su: number, sw: number, out = 0) => {
       const c = [0, 0, 0];

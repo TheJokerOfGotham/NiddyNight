@@ -227,6 +227,37 @@ class Model:
                 cols[i] *= cache[key]
         return self
 
+    def drop_hidden(self, ground=False, rays=36, least=1):
+        """Drops faces buried in other parts: from points spread over each, fewer than `least` rays get out. ground: it always
+        stands on the floor (a fixture); leave it off for anything that can be picked up or tipped over."""
+        rng = random.Random(3)
+        dirs = [Vector([rng.gauss(0, 1) for _ in range(3)]).normalized() for _ in range(rays)]
+        verts, polys = [], []
+        for f in self.faces:
+            polys.append(tuple(range(len(verts), len(verts) + len(f[0]))))
+            verts += f[0]
+        if ground:
+            polys.append(tuple(range(len(verts), len(verts) + 4)))
+            verts += [Vector((x, -0.002, z)) for x, z in ((-50, -50), (-50, 50), (50, 50), (50, -50))]
+        tree = BVHTree.FromPolygons(verts, polys)
+
+        def seen(f):
+            mid = sum(f[0], Vector()) / len(f[0])
+            out = 0
+            for v in [mid] + [v.lerp(mid, t) for t in (0.08, 0.4, 0.7) for v in f[0]]:
+                for d in dirs:
+                    d = d if d.dot(f[5]) > 0 else -d
+                    hit = tree.ray_cast(v + f[5] * 0.0005, d, 20)
+                    # Room to look up from under it counts as seen: players crawl.
+                    if hit[0] is None or (hit[2] == len(self.faces) and hit[3] > 0.3):
+                        out += 1
+                        if out >= least:
+                            return True
+            return False
+
+        self.faces = [f for f in self.faces if seen(f)]
+        return self
+
     def arrays(self):
         """Indexed, de-duplicated vertex streams."""
         index, seen, verts = [], {}, []

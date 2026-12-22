@@ -7,7 +7,9 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import * as THREE from "three";
 import { FARM_MAP, PROP_TYPES, type MapShape } from "@niddynight/shared";
 import { SURFACES, SURFACE_TILE } from "../client/src/render/detailTextures.js";
-import { buildShapesGeometry } from "../client/src/world/staticGeometry.js";
+import { buildMapView, buildShapesGeometry } from "../client/src/world/staticGeometry.js";
+import { Faces, visible } from "./support/coplanar.js";
+import { bundleModels } from "./support/glb.js";
 
 let failures = 0;
 const check = (name: string, ok: boolean, detail = "") => {
@@ -91,6 +93,31 @@ for (const [key, shapes] of placed) {
 check("every skinned kit in the map has a model", noModel.size === 0, [...noModel].join(", "));
 check("fixture models fit their collision shapes (8 cm)", bad.size === 0, [...bad].join(", "));
 check("placed fixtures stay under 90k triangles", fixtureTris < 90_000, `${placed.size} placed, ${fixtureTris} triangles`);
+
+// ---- no flickering: two surfaces that look different must not share a plane where they can be seen
+/** Older models that still do, to be fixed at their source. Take a name off when it is clean; never add one. */
+const FLICKER = new Set(["tractor", "tractor_old", "truck_body", "station_water_pump", "station_fuel_pump", "station_press", "station_generator", "station_auger",
+  "prison_cage", "gate_frame", "gate_leaf", "water_tower", "outhouse", "coop_hut", "broken_cart", "horse.head"]);
+const geometry = new Map<string, THREE.BufferGeometry>();
+const flicker: string[] = [];
+for (const path of new Set([...models.values()].map((m) => m.bundle))) for (const [name, g] of bundleModels(`${ROOT}/${path}`)) {
+  geometry.set(name, g);
+  if (FLICKER.has(name)) continue;
+  const faces = new Faces().add(g), clashes = visible(faces.clashes(0.0004, 0.0001), faces);
+  if (clashes.length) flicker.push(`${name} ${clashes.length} at ${clashes[0]!.at.map((v) => v.toFixed(3)).join()}`);
+}
+check("no model has two surfaces in one plane", flicker.length === 0, flicker.join("; "));
+{
+  // The whole map as drawn (the plainest level: the others only cut the same faces finer), those models left out.
+  const shapes = FARM_MAP.shapes.map((s) => (s.skin && FLICKER.has(s.skin.model) ? { ...s, visible: false } : s));
+  const view = buildMapView({ ...FARM_MAP, shapes }, (name) => geometry.get(name) ?? null, "coarse");
+  const faces = new Faces();
+  for (const g of [...view.chunks, view.emissive, ...view.groups.values()]) faces.add(g);
+  const clashes = visible(faces.clashes(0.0004, 0.0008), faces), area = clashes.reduce((t, c) => t + c.area, 0);
+  const worst = clashes.sort((a, b) => b.area - a.area)[0];
+  // A few square centimetres remain inside walls, where the pieces of the map meet.
+  check("the map has no two surfaces in one plane", area < 0.2 && (worst?.area ?? 0) < 0.02, `${(area * 1e4).toFixed(0)} cm² in ${clashes.length} places${worst ? `, largest ${(worst.area * 1e4).toFixed(0)} at ${worst.at.map((v) => v.toFixed(2)).join()}` : ""}`);
+}
 
 // ---- the Blender side uses the same surfaces
 const py = readFileSync("blender/scripts/niddy.py", "utf8");

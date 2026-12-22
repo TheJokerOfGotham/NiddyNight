@@ -164,8 +164,8 @@ async function main(): Promise<void> {
         /** Instanced vegetation drawn right now, by mesh name (quality thins it out). */
         decor: () => {
           const out: Record<string, number> = {};
-          // Corn is drawn in chunks (corn-0, corn-1, ...): reported as one total.
-          for (const o of renderer.scene.children) if (o.userData.decor) { const k = o.name.startsWith("corn") ? "corn" : o.name; out[k] = (out[k] ?? 0) + (o as THREE.InstancedMesh).count; }
+          // Corn comes in chunks (corn-0, corn-1, ...) and pines in several models (trees-0, ...): one total each.
+          for (const o of renderer.scene.children) if (o.userData.decor) { const k = o.name.replace(/-\d+$/, ""); out[k] = (out[k] ?? 0) + (o as THREE.InstancedMesh).count; }
           return out;
         },
         /** Decorative asset loading: requested / loaded / failed / fallbacks, once settled. */

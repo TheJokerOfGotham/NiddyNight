@@ -17,7 +17,7 @@ import { bareness, dryness } from "./ground.js";
 export function buildDecor(map: MapDefinition): THREE.InstancedMesh[] {
   const blockers = groundBlockers(map);
   return [
-    ...buildCorn(map, mulberry32(0x5eed)), buildGrass(map, mulberry32(0x6a55), blockers), buildFlowers(map, mulberry32(0xf10e), blockers),
+    ...buildCorn(map, mulberry32(0x5eed)), ...buildGrass(map, mulberry32(0x6a55), blockers), ...buildFlowers(map, mulberry32(0xf10e), blockers),
     buildWeeds(map, mulberry32(0x3eed), blockers), buildFenceGrass(map, mulberry32(0xfe9ce), blockers),
     ...buildTrees(map, mulberry32(0x73ee)), buildDeadTrees(map, mulberry32(0xdead)),
   ].filter((o): o is THREE.InstancedMesh => o !== null);
@@ -25,10 +25,10 @@ export function buildDecor(map: MapDefinition): THREE.InstancedMesh[] {
 
 /** Instances of a decor mesh to draw at a quality level. Corn is cover: always all of it. */
 export function vegetationCount(mesh: THREE.InstancedMesh, q: QualitySettings): number {
-  const { fullCount, highCount } = mesh.userData as { fullCount: number; highCount?: number };
+  const { fullCount } = mesh.userData as { fullCount: number };
   if (mesh.name.startsWith("corn")) return fullCount;
-  // The extra tufts of the fullest meadow come after the regular ones.
-  return q.vegetation >= 1 ? highCount ?? fullCount : Math.max(1, Math.round(fullCount * q.vegetation));
+  if (mesh.name.endsWith("-extra")) return q.vegetation >= 1 ? fullCount : 0;
+  return Math.max(1, Math.round(fullCount * q.vegetation));
 }
 
 // ------------------------------------------------------------------ wind
@@ -270,20 +270,18 @@ function instanced(name: string, geometry: THREE.BufferGeometry, material: THREE
   return mesh;
 }
 
-/** Bounds from everything placed; draws `full` of it unless the setting asks for all. */
-function finish(mesh: THREE.InstancedMesh, full = mesh.count): THREE.InstancedMesh {
+/** Bounds from everything placed. */
+function finish(mesh: THREE.InstancedMesh): THREE.InstancedMesh {
   mesh.computeBoundingSphere();
-  mesh.userData.highCount = mesh.count;
-  mesh.count = Math.min(full, mesh.count);
   return mesh;
 }
 
 /** Share of the meadow's plants that are wildflowers, not grass. */
 const FLOWERS = 0.07;
 
-function buildGrass(map: MapDefinition, rng: () => number, ground: GroundInfo): THREE.InstancedMesh | null {
+function buildGrass(map: MapDefinition, rng: () => number, ground: GroundInfo): THREE.InstancedMesh[] {
   const { grassAreas, grassCount } = map.decor;
-  if (grassCount === 0) return null;
+  if (grassCount === 0) return [];
   // A tuft of two curved and three straight blades (9 triangles).
   const l = new Leaves();
   grassBlade(l, 0.3, 0.42, 0.16, 0.06, GRASS_ROOT, GRASS_TIP);
@@ -293,22 +291,28 @@ function buildGrass(map: MapDefinition, rng: () => number, ground: GroundInfo): 
   grassBlade(l, 3.6, 0.19, 0.12, 0.052, GRASS_ROOT, 0x6f7d40, 0.08, true);
   const full = Math.round(grassCount * (1 - FLOWERS));
   // The fullest meadow has as many again, but only short ones: they fill the ground and hide nobody.
-  const mesh = instanced("grass", l.toGeometry(), plantMaterial({ still: 0, height: 0.5, reach: 0.08 }, true), full * 2);
+  const [regular, extra] = withExtra("grass", l.toGeometry(), full);
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3();
   const tint = new THREE.Color();
-  for (let attempt = 0; attempt < full * 24 && mesh.count < full * 2; attempt++) {
+  for (let attempt = 0; attempt < full * 24 && extra.count < full; attempt++) {
     const area = grassAreas[Math.floor(rng() * grassAreas.length)]!;
     const x = lerp(area.minX, area.maxX, rng()), z = lerp(area.minZ, area.maxZ, rng());
     const thick = clumping(x, z);
     if (rng() > 0.3 + 0.7 * thick) continue;
     if (!plantable(map, ground, x, z, 0.3) || rng() < bareness(x, z, map.decor) * 1.15) continue;
-    const short = mesh.count >= full;
+    const short = regular.count >= full, mesh = short ? extra : regular;
     const k = short ? 0.55 + rng() * 0.45 : 0.75 + thick * 0.35 + rng() * 0.5;
     q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, rng() * Math.PI * 2);
     mesh.setMatrixAt(mesh.count, m.compose(p.set(x, 0, z), q, s.set(k, k * (short ? 0.7 + rng() * 0.4 : 0.8 + rng() * 0.6), k)));
     mesh.setColorAt(mesh.count++, plantTint(tint, x, z, rng));
   }
-  return finish(mesh, full);
+  return [finish(regular), finish(extra)];
+}
+
+/** `full` plants of a kind, and as many again (`-extra`) that only the fullest meadow (High) draws. */
+function withExtra(name: string, geometry: THREE.BufferGeometry, full: number): [THREE.InstancedMesh, THREE.InstancedMesh] {
+  const material = plantMaterial({ still: 0, height: 0.5, reach: 0.08 }, true);
+  return [instanced(name, geometry, material, full), instanced(`${name}-extra`, geometry, material, full)];
 }
 
 /** Where the meadow grows thick (1) or thin (0): patches a few metres wide. */
@@ -317,10 +321,10 @@ function clumping(x: number, z: number): number {
 }
 
 /** Wildflowers in loose drifts: three stems with small pale heads (15 triangles). */
-function buildFlowers(map: MapDefinition, rng: () => number, ground: GroundInfo): THREE.InstancedMesh | null {
+function buildFlowers(map: MapDefinition, rng: () => number, ground: GroundInfo): THREE.InstancedMesh[] {
   const { grassAreas, grassCount } = map.decor;
   const full = Math.round(grassCount * FLOWERS);
-  if (full === 0) return null;
+  if (full === 0) return [];
   const l = new Leaves();
   for (let i = 0; i < 3; i++) {
     const yaw = i * 2.3, h = 0.42 - i * 0.07, c = Math.cos(yaw), s = Math.sin(yaw), d = 0.09 + i * 0.02;
@@ -330,21 +334,22 @@ function buildFlowers(map: MapDefinition, rng: () => number, ground: GroundInfo)
       l.blade([[c * d, h - 0.03, s * d], [c * d, h + 0.015, s * d], [c * d, h + 0.035, s * d]], [0, 0.062, 0], [0x57552f, 0x8f8a70, 0x9a957c], [Math.cos(a), Math.sin(a)]);
     }
   }
-  const mesh = instanced("flowers", l.toGeometry(), plantMaterial({ still: 0, height: 0.5, reach: 0.08 }, true), full * 2);
+  const [regular, extra] = withExtra("flowers", l.toGeometry(), full);
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3();
   const tints = [0xf2ead8, 0xe0b860, 0xa792bd].map((c) => new THREE.Color(c)); // ox-eye, buttercup, scabious: all faded
-  for (let attempt = 0; attempt < full * 60 && mesh.count < full * 2; attempt++) {
+  for (let attempt = 0; attempt < full * 60 && extra.count < full; attempt++) {
     const area = grassAreas[Math.floor(rng() * grassAreas.length)]!;
     const x = lerp(area.minX, area.maxX, rng()), z = lerp(area.minZ, area.maxZ, rng());
     const drift = dryness(x * 1.7 - 33, z * 1.7 + 58);
     if (drift < 0.25 || !plantable(map, ground, x, z, 0.3) || bareness(x, z, map.decor) > 0.1) continue;
+    const mesh = regular.count >= full ? extra : regular;
     const k = 0.75 + rng() * 0.45;
     q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, rng() * Math.PI * 2);
     mesh.setMatrixAt(mesh.count, m.compose(p.set(x, 0, z), q, s.set(k, k, k)));
     // Mostly one kind to a drift.
     mesh.setColorAt(mesh.count++, tints[rng() < 0.8 ? (dryness(x * 0.4 + 7, z * 0.4) > 0 ? 1 : 0) : 2]!);
   }
-  return finish(mesh, full);
+  return [finish(regular), finish(extra)];
 }
 
 /** The Blender model of a tree without the map material's extra attributes, or the shapes it had in code. */

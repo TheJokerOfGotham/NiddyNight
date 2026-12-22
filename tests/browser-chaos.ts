@@ -5,7 +5,7 @@
  * A six-player round: the hunter and a survivor in browser pages (real keys:
  * Q, F, E, M, W) plus four SDK bots, short test timings and thunder every
  * 10 s. Checks what only the real client shows: the decoy drawn exactly like
- * a copy, the scan radar and pulse, the slam's danger ring, burst, door
+ * a copy, the scan radar and pulse, the slam's shockwave, burst, door
  * prompts and swinging leaves, lights going dark (measured in pixels),
  * the bell, thunder heard by everyone at once, the camping meter and the
  * survivors' alert, the volume slider and mute. Screenshots go to
@@ -185,15 +185,16 @@ check("the survivor sees the pulse and is warned they were picked up", pulseSeen
 await surv.page.screenshot({ path: `${OUT}/04-survivor-sees-scan-pulse.png` });
 await sleep((AB.scan.resultSeconds + 0.3) * 1000);
 check("the radar disappears after a few seconds (no lasting marker)", await hunter.page.isHidden("#scan"));
-// Slam: the survivor sees the danger ring during the wind-up.
+// Slam: instant, and the survivor sees the shockwave.
+const waveSeen = surv.page.waitForFunction(() => (window as any).__niddy.snapshot().fx.wave, undefined, { polling: "raf", timeout: 1500 }).then(() => true, () => false);
 await hunter.page.keyboard.press("KeyF");
 const slamAnim = waitFor(async () => (await snap(surv.page)).remotes[hunterId]?.anim === "slam", 1500);
-const ring = await waitFor(async () => (await snap(surv.page)).fx.danger, 1500);
-await surv.page.screenshot({ path: `${OUT}/05-survivor-sees-slam-danger-ring.png` });
+const wave = await waveSeen;
+await surv.page.screenshot({ path: `${OUT}/05-survivor-sees-slam-shockwave.png` });
 const hurt = await waitFor(async () => (await snap(surv.page)).me.health === 100 - AB.slam.damage, 3000);
 await sleep(150);
 await hunter.page.screenshot({ path: `${OUT}/06-hunter-slam-impact.png` });
-check("F: everyone sees the slam's danger ring during the wind-up", ring);
+check("F: everyone sees the slam's shockwave", wave);
 check("animation: the survivor's screen plays the hunter's scan and slam animations", scanAnim && (await slamAnim));
 check("the shockwave hits the survivor in range (a little damage, knocked back)", hurt && (await surv.page.getAttribute("#health", "aria-valuenow")) === "90");
 

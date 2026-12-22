@@ -2,7 +2,7 @@
  * Milestone 6 mechanics, unit-tested in the real farm physics (no server):  npm run test:chaos
  *
  *  Hunter:    Prop Scan (who counts, quarters, cooldown, roles, phase, mid-slam),
- *             Ground Slam (held during wind-up, radius, walls, damage floor, evadable,
+ *             Ground Slam (held during the recovery, radius, walls, damage floor, evadable,
  *             protection, human form, decoys, cooldown, air).
  *  Survivor:  Decoy (disguise needed, placement beside you, keep-out areas, limits,
  *             expiry, hits like a player, capture reveals it, never escapes),
@@ -122,12 +122,12 @@ section("Ground Slam");
   const s0 = { ...w.bodies.get("H")!.state };
   w.step("H", Button.Ability2 | Button.Forward);
   const startTicks = w.bodies.get("H")!.state.skillTicks;
-  for (let i = 0; i < 20; i++) w.step("H", Button.Forward | Button.Jump | Button.Sprint);
+  for (let i = 0; i < SLAM_SKILL.ticks - 2; i++) w.step("H", Button.Forward | Button.Jump | Button.Sprint);
   const s1 = w.bodies.get("H")!.state;
-  check("F starts the slam: the hunter is held in place during the wind-up (no walking, no jumping)", startTicks === SLAM_SKILL.ticks && Math.hypot(s1.x - s0.x, s1.z - s0.z) < 0.02 && s1.y - s0.y < 0.01, `moved ${Math.hypot(s1.x - s0.x, s1.z - s0.z).toFixed(3)} m`);
+  check("F starts the slam: the hunter is held in place while recovering (no walking, no jumping)", startTicks === SLAM_SKILL.ticks && Math.hypot(s1.x - s0.x, s1.z - s0.z) < 0.02 && s1.y - s0.y < 0.01, `moved ${Math.hypot(s1.x - s0.x, s1.z - s0.z).toFixed(3)} m`);
   for (let i = 0; i < SLAM_SKILL.ticks; i++) w.step("H", Button.Forward);
   const moved = Math.hypot(w.bodies.get("H")!.state.x - s0.x, w.bodies.get("H")!.state.z - s0.z);
-  check("after wind-up and recovery the hunter moves again", moved > 0.3 && w.bodies.get("H")!.state.skillTicks === 0, `${moved.toFixed(2)} m`);
+  check("after the recovery the hunter moves again", moved > 0.3 && w.bodies.get("H")!.state.skillTicks === 0, `${moved.toFixed(2)} m`);
   w.step("H", Button.Ability2);
   check("the slam has a cooldown", w.bodies.get("H")!.state.skillTicks === 0 && w.bodies.get("H")!.state.skillCd > 0, `${(w.bodies.get("H")!.state.skillCd / 60).toFixed(1)} s left`);
   // In the air: no slam.
@@ -144,7 +144,7 @@ section("Ground Slam");
   const near = v.add("N", "survivor", off(YARD, 2.5, 0), BARREL);
   const low = v.add("L", "survivor", off(YARD, -2.5, 0), BUCKET);
   low.health = 5;
-  v.add("F", "survivor", off(YARD, 0, -5.4), BUCKET); // outside the radius
+  v.add("F", "survivor", off(YARD, 0, -(AB.slam.radius + 0.9)), BUCKET); // outside the radius
   v.add("U", "survivor", off(YARD, 0, 2.5)); // human form
   const prot = v.add("P", "survivor", off(YARD, 1.8, 1.8), firstOf("crate"));
   prot.protectedUntil = v.tick + 100;
@@ -199,15 +199,6 @@ section("Ground Slam");
   const hy = lf.bodies.get("H")!.state, sy = lf.bodies.get("S")!.state;
   const apart = Math.hypot(sy.x - hy.x, sy.y - hy.y, sy.z - hy.z);
   check("a floor between the slam and a survivor shields them", apart > 2 && apart < AB.slam.radius && lf.abilities.slam("H", lf.tick, lf.actors()).length === 0, `${apart.toFixed(2)} m apart`);
-  // Evading: a large prop 3.2 m away that moves away when the wind-up starts gets clear.
-  const ev = world();
-  ev.add("H", "hunter", YARD);
-  ev.add("S", "survivor", off(YARD, 3.2, 0), HAY);
-  ev.step("H", Button.Ability2);
-  for (let i = 0; i < AB.slam.windupTicks; i++) { ev.step("H", 0); ev.step("S", Button.Forward, -Math.PI / 2); }
-  const eh = ev.abilities.slam("H", ev.tick, ev.actors());
-  const dist = Math.hypot(ev.bodies.get("S")!.state.x - ev.bodies.get("H")!.state.x, ev.bodies.get("S")!.state.z - ev.bodies.get("H")!.state.z);
-  check("the wind-up gives time to get away: even a large prop 3.2 m out escapes the radius", eh.length === 0, `${dist.toFixed(2)} m when it lands (radius ${AB.slam.radius})`);
   // Decoys are hit like players.
   const dc = world();
   dc.add("H", "hunter", YARD);

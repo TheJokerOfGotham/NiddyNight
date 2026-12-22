@@ -89,13 +89,13 @@ export const STAMINA = (() => {
 /**
  * A movement skill, simulated in the shared step (predicted like walking).
  *  - burst: for `ticks`, the target speed is `speed` along the input (or facing) direction;
- *  - slam: for `ticks` (wind-up + recovery) the body is held in place; the server
- *    resolves the shockwave when the wind-up ends.
+ *  - slam: the server resolves the shockwave on the tick it starts; for `ticks`
+ *    (the recovery) the body is held in place.
  * Both start only on the ground and only when the cooldown is over.
  */
 export type SkillParams =
   | { kind: "burst"; ticks: number; cooldownTicks: number; speed: number; accel: number }
-  | { kind: "slam"; ticks: number; cooldownTicks: number; windupTicks: number };
+  | { kind: "slam"; ticks: number; cooldownTicks: number };
 
 /** A prop's burst, scaled from its walk speed (same feel for every size class). */
 export function burstSkill(walkSpeed: number): SkillParams {
@@ -105,12 +105,11 @@ export function burstSkill(walkSpeed: number): SkillParams {
 
 export const SLAM_SKILL: SkillParams = {
   kind: "slam",
-  ticks: BALANCE.abilities.slam.windupTicks + BALANCE.abilities.slam.recoveryTicks,
-  windupTicks: BALANCE.abilities.slam.windupTicks,
+  ticks: BALANCE.abilities.slam.recoveryTicks,
   cooldownTicks: BALANCE.abilities.slam.cooldownTicks,
 };
 
-/** Testing branch: the slam with the "Short timers" room switch on (same wind-up and recovery). */
+/** Testing branch: the slam with the "Short timers" room switch on (same recovery). */
 export const SLAM_SKILL_QUICK: SkillParams = { ...SLAM_SKILL, cooldownTicks: TESTING_SHORT_TIMERS.slamCooldownTicks };
 
 /**

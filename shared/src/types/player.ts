@@ -83,7 +83,7 @@ export interface MoveState {
   tiltVZ: number;
   /**
    * Movement skill (F): ticks until it can be used again, and ticks left of
-   * the one in progress (prop burst, or the hunter's slam wind-up + recovery).
+   * the one in progress (prop burst, or the hunter's slam recovery).
    * Integers; part of the shared step so prediction matches the server.
    */
   skillCd: number;

@@ -118,10 +118,6 @@ tick_1.mp3
   "Harp glockenspiel ui interface click button 2.wav" by ryusa is licensed under CC BY 4.0. To view a copy of this license, visit https://creativecommons.org/licenses/by/4.0/.
   https://freesound.org/people/ryusa/sounds/531122
 
-windup_1.mp3
-  "Short riser, note G" by copyc4t is licensed under CC BY 4.0. To view a copy of this license, visit https://creativecommons.org/licenses/by/4.0/.
-  https://freesound.org/people/copyc4t/sounds/458011
-
 door_close_1.mp3
   "Wooden Door Close 3.aif" by MWLANDI is licensed under CC BY 3.0. To view a copy of this license, visit https://creativecommons.org/licenses/by/3.0/.
   https://freesound.org/people/MWLANDI/sounds/85889

@@ -288,7 +288,7 @@ export class CharacterRig {
 
   /** One-shot actions (attack swing, slam, scan, a hit). */
   play(kind: RigAction): void {
-    const dur = { swing: 0.34, slam: 1.4, scan: 1.0, flinch: 0.35, thrown: 1.5 }[kind];
+    const dur = { swing: 0.34, slam: 0.6, scan: 1.0, flinch: 0.35, thrown: 1.5 }[kind];
     this.action = { kind, t: 0, dur };
   }
 
@@ -472,14 +472,13 @@ export class CharacterRig {
         chestY = k < 0.3 ? 0.3 * (k / 0.3) : 0.3 - ((k - 0.3) / 0.7) * 0.7;
         chestX = -this.lean - (k > 0.3 ? 0.2 * Math.sin(Math.PI * (k - 0.3) / 0.7) : 0);
       } else if (a.kind === "slam") {
-        // Wind-up (both arms overhead, leaning back), strike down at ~43% (bent forward,
-        // knees giving), hold, recover.
-        const up = k < 0.43 ? k / 0.43 : 0;
-        const down = k >= 0.43 ? Math.min(1, (k - 0.43) / 0.08) : 0;
-        const rec = k > 0.75 ? (k - 0.75) / 0.25 : 0;
-        armL = armR = -2.9 * up + (-2.9 + 3.6 * down) * (up === 0 ? 1 : 0) * (1 - rec);
+        // No wind-up: both arms strike down from overhead at once (bent forward, knees
+        // giving), hold, recover.
+        const down = Math.min(1, k / 0.15);
+        const rec = k > 0.6 ? (k - 0.6) / 0.4 : 0;
+        armL = armR = (-2.9 + 3.6 * down) * (1 - rec);
         elbowL = elbowR = 0.4;
-        chestX = -this.lean + (up * 0.15 - down * 0.5) * (1 - rec);
+        chestX = -this.lean - down * 0.5 * (1 - rec);
         hipsY = -0.12 * down * (1 - rec);
         kneeL = kneeR = -0.4 * down * (1 - rec);
       } else if (a.kind === "scan") {

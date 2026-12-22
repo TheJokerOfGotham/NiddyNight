@@ -143,19 +143,27 @@ try {
   check("scan: the cooldown holds over the network (no second result)", H.scans.length === 1);
 
   // ---- Ground Slam
-  await Promise.all([tp(S1, YARD, 2.5, 0), tp(S2, YARD, 0, 5.5)]);
+  await Promise.all([tp(S1, YARD, 2.5, 0), tp(S2, YARD, 0, AB.slam.radius + 1)]);
   const s1Before = { x: S1.server.x, z: S1.server.z }, s2Before = { x: S2.server.x, z: S2.server.z };
   H.maxCorrection = 0;
+  let stayed = 0;
+  const pressedAt = Date.now();
+  const landed = waitFor(() => S1.hurts.some((h) => h.damage === AB.slam.damage), 3000).then((ok) => (ok ? Date.now() - pressedAt : Infinity));
   await H.tick(Button.Ability2, 0);
-  const windup = H.state.skillTicks;
-  for (let i = 0; i < 40; i++) await H.tick(Button.Forward, 0); // held: can't walk during wind-up/recovery
+  const heldTicks = H.state.skillTicks, from = { x: H.state.x, z: H.state.z };
+  for (let i = 0; i < 40; i++) {
+    await H.tick(Button.Forward, 0); // can't walk during the recovery
+    if (H.state.skillTicks > 0) stayed = Math.max(stayed, dist2(H.state, from));
+  }
   const hit = await waitFor(() => S1.hurts.some((h) => h.damage === AB.slam.damage), 3000);
   await sleep(300);
   // (a bot tick is two frames: the slam started on the first)
-  check("slam: the hunter's client predicts the wind-up lock exactly", windup === SLAM_SKILL.ticks - 1 && H.maxCorrection < 0.01, `max correction ${(H.maxCorrection * 1000).toFixed(1)} mm`);
+  check("slam: the hunter's client predicts the recovery lock exactly", heldTicks === SLAM_SKILL.ticks - 1 && stayed < 0.05 && H.maxCorrection < 0.01, `max correction ${(H.maxCorrection * 1000).toFixed(1)} mm`);
   check("slam: a disguised survivor in range is hurt a little and pushed (everyone sees it)", hit && survivors.every((b) => b.seen(S1.id)!.health === 100 - AB.slam.damage) && H.seen(S1.id)!.health === undefined && dist2(S1.server, s1Before) > 0.6, `pushed ${dist2(S1.server, s1Before).toFixed(2)} m`);
+  const ms = await landed;
+  check("slam: instant, it lands before the recovery is even over (no wind-up to run from)", ms < (SLAM_SKILL.ticks / 60) * 1000, `${ms} ms after the press`);
   check("slam: a survivor outside the radius is untouched", !S2.hurts.length && dist2(S2.server, s2Before) < 0.05);
-  check("slam: those near the hunter saw its skill state (drives the danger ring)", [H, S1, S2].every((b) => (b.seen(H.id)!.skillCd ?? 0) > 0));
+  check("slam: those near the hunter saw its skill state (drives the shockwave)", [H, S1, S2].every((b) => (b.seen(H.id)!.skillCd ?? 0) > 0));
 
   // ---- Burst
   await tp(S2, YARD, 0, 2);

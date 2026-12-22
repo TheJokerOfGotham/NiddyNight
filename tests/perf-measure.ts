@@ -190,7 +190,7 @@ if (process.env.CHAOS !== "0") {
     (async () => { while (go) await cb[3]!.tick(0, 0); })(),
   ];
   await page3.waitForTimeout(1500);
-  // The hunter scans and slams while we measure (pulse, danger ring, shockwave, dust, shake).
+  // The hunter scans and slams while we measure (pulse, shockwave, dust, shake).
   await page3.keyboard.press("KeyQ");
   await page3.keyboard.press("KeyF");
   await page3.waitForTimeout(250);

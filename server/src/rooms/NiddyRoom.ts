@@ -64,7 +64,6 @@ import {
   type RoundEventMessage,
   type SurvivorStatus,
   type ScanResultMessage,
-  SLAM_SKILL,
   type TractorPose,
 } from "@niddynight/shared";
 import { AbilitySystem, type DecoyRecord } from "../systems/AbilitySystem.js";
@@ -1275,9 +1274,8 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
   private stepBody(id: string, input: { buttons: number; yaw: number; pitch: number }): MoveState | undefined {
     const before = this.bodies.get(id)?.state.skillTicks ?? 0;
     const move = this.bodies.step(id, input, FIXED_DT, this.players.get(id)?.status === "downed");
-    // The slam's wind-up just ended: resolve the shockwave (the movement step owns the timing).
-    const impactAt = SLAM_SKILL.ticks - (SLAM_SKILL as { windupTicks: number }).windupTicks;
-    if (move && this.bodies.get(id)?.form.params.skill?.kind === "slam" && before === impactAt + 1 && move.skillTicks === impactAt) this.slam(id);
+    // A slam just started: resolve the shockwave at once (the movement step owns the cooldown and the recovery).
+    if (move && this.bodies.get(id)?.form.params.skill?.kind === "slam" && before === 0 && move.skillTicks > 0) this.slam(id);
     // Safety net: anyone who somehow leaves the world goes back to spawn (a prop goes back to its own spot).
     if (move && move.y < this.bodies.map.killY) {
       this.propSystem.forceRelease(id, this.state.tick);

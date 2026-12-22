@@ -156,9 +156,8 @@ const RESULT_REASON: Record<string, string> = {
 };
 /** What is being done while the ring fills, for screen readers. */
 const ACTION_TEXT: Record<string, string> = { objective: "Repairing", capture: "Picking up", imprison: "Locking up", rescue: "Rescuing", gate: "Opening the gate", escape: "Escaping" };
-/** Hunter slam: skill ticks left at the moment of impact (wind-up over). */
-const SLAM_IMPACT_AT = SLAM_SKILL.ticks - (SLAM_SKILL as { windupTicks: number }).windupTicks;
-const SLAM_WINDUP = (SLAM_SKILL as { windupTicks: number }).windupTicks;
+/** A hunter's slam seen with fewer skill ticks left than this started a while ago (they just came into view): no late blast. */
+const SLAM_FRESH_TICKS = SLAM_SKILL.ticks / 2;
 /** How long the skill check's outcome stays on the ring. */
 const SKILL_RESULT_MS = 600;
 const AB = BALANCE.abilities;
@@ -1678,7 +1677,7 @@ export class GameSession {
 
   /**
    * Milestone 6 world: light groups (switches, flicker, thunder), doors,
-   * distraction devices, ability visuals (scan pulse, slam sphere and shockwave,
+   * distraction devices, ability visuals (scan pulse, slam shockwave,
    * burst puffs) and machinery hum. Effects fire on transitions of the synced
    * (or, for ourselves, predicted) skill state, so they line up with movement.
    */
@@ -1697,23 +1696,16 @@ export class GameSession {
     this.env.devices.update(devices, tick, this.renderPos);
 
     // Ability visuals.
-    let windup: { x: number; y: number; z: number } | null = null;
-    let windupProgress = 0;
     const listener = this.renderer.camera.position;
     const hunterSkill = (st: number, prev: number, at: { x: number; y: number; z: number }) => {
+      if (prev !== 0 || st < SLAM_FRESH_TICKS) return;
       const feet = { x: at.x, y: at.y - PLAYER_CENTER_HEIGHT, z: at.z };
-      if (st > SLAM_IMPACT_AT) {
-        windup = feet;
-        windupProgress = (SLAM_SKILL.ticks - st) / SLAM_WINDUP;
-        if (prev <= SLAM_IMPACT_AT) this.effects.slamWindup(feet.x, feet.y, feet.z);
-      } else if (prev > SLAM_IMPACT_AT && st <= SLAM_IMPACT_AT && st > 0) {
-        this.abilityFx.impact(feet.x, feet.y, feet.z);
-        this.effects.slamImpact(feet.x, feet.y, feet.z);
-        const d = Math.hypot(listener.x - feet.x, listener.z - feet.z);
-        if (d < 10) {
-          this.shakeT = 0;
-          this.shakeAmp = 0.06 * (1 - d / 10);
-        }
+      this.abilityFx.impact(feet.x, feet.y, feet.z);
+      this.effects.slamImpact(feet.x, feet.y, feet.z);
+      const d = Math.hypot(listener.x - feet.x, listener.z - feet.z);
+      if (d < 10) {
+        this.shakeT = 0;
+        this.shakeAmp = 0.06 * (1 - d / 10);
       }
     };
     for (const [id, r] of this.remotes) {
@@ -1756,7 +1748,6 @@ export class GameSession {
         this.myDecoysLeft = me.decoysLeft;
       }
     }
-    this.abilityFx.windup(windup, windupProgress);
     this.abilityFx.update(dt);
 
     // Machinery hum at the finished generator (1) and auger (2).
@@ -2024,19 +2015,13 @@ export class GameSession {
   /** Hunter's first-person club: shown only for the hunter in play; swings on attack. */
   private updateViewModel(dt: number): void {
     this.viewModel.visible = this.role === "hunter" && this.inPlay && !this.rider.visible && !this.milker.visible;
-    // Ground Slam in first person: the club rises over the head during the wind-up, then drives down.
+    // Ground Slam in first person: the club drives down at once and stays low for the recovery.
     const st = this.local?.state.skillTicks ?? 0;
     const club = this.viewModel.children[0]!;
     if (this.role === "hunter" && st > 0) {
-      if (st > SLAM_IMPACT_AT) {
-        const k = (SLAM_SKILL.ticks - st) / SLAM_WINDUP;
-        club.rotation.set(-0.5 + k * 1.6, 0, -0.35 + k * 0.3);
-        this.viewModel.position.y = -0.42 + k * 0.22;
-      } else {
-        const k = 1 - st / SLAM_IMPACT_AT;
-        club.rotation.set(Math.max(-1.4, 1.1 - k * 8), 0, -0.05);
-        this.viewModel.position.y = -0.2 - Math.min(1, k * 6) * 0.3;
-      }
+      const k = 1 - st / SLAM_SKILL.ticks;
+      club.rotation.set(Math.max(-1.4, 1.1 - k * 10), 0, -0.05);
+      this.viewModel.position.y = -0.2 - Math.min(1, k * 6) * 0.3;
       return;
     }
     if (this.viewModel.position.y !== -0.42 && this.viewSwingT < 0) {
@@ -2391,7 +2376,7 @@ export class GameSession {
     }
     if (this.role === "hunter") {
       if (this.room?.phase !== "active") return;
-      // No swinging during the slam's wind-up and recovery (the server refuses it too).
+      // No swinging during the slam's recovery (the server refuses it too).
       if ((this.local?.state.skillTicks ?? 0) > 0 || (this.local?.state.stun ?? 0) > 0) return;
       const now = performance.now();
       if (now - this.lastSwingAt < SWING_COOLDOWN_MS) return;
@@ -2646,7 +2631,7 @@ export class GameSession {
       skillResult: this.skillResult?.ok ?? null,
       bangMark: this.bangMark && performance.now() < this.bangMark.until ? this.bangMark.objective : -1,
       scan: this.lastScan,
-      fx: { scan: this.abilityFx.scanVisible, danger: this.abilityFx.dangerVisible },
+      fx: { scan: this.abilityFx.scanVisible, wave: this.abilityFx.waveVisible },
       volume: { volume: this.effects.volume, muted: this.effects.muted, ambient: this.effects.ambientVolume, effects: this.effects.effectsVolume },
       voices: this.effects.voiceCount,
       soundsLoaded: this.effects.soundsLoaded,

@@ -39,8 +39,6 @@ export class ShadowRig {
   readonly moon = new THREE.DirectionalLight(0xbccdff, 1.5);
   /** Lends the moon its map of what moves, and is never shaded itself: its colour says where the map lies (shadowFilter.ts). */
   private readonly movers = new THREE.DirectionalLight(0x000000, 1);
-  /** Half the size of the farm's map (m), across and up. */
-  private readonly half = new THREE.Vector2();
   private readonly right = new THREE.Vector3();
   private readonly up = new THREE.Vector3();
   private readonly toMoon = new THREE.Vector3();
@@ -71,7 +69,6 @@ export class ShadowRig {
       w = Math.max(w, Math.abs(p.dot(this.right)));
       h = Math.max(h, Math.abs(p.dot(this.up)));
     }
-    this.half.set(w, h);
     Object.assign(moon.shadow.camera, { left: -w, right: w, top: h, bottom: -h, near: NEAR, far: FAR });
     moon.shadow.camera.layers.set(FARM);
     Object.assign(movers.shadow.camera, { left: -REACH, right: REACH, top: REACH, bottom: -REACH, near: NEAR, far: FAR });

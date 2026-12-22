@@ -1654,7 +1654,7 @@ export class GameSession {
     const q = this.env.quality;
     const blobs = this.env.blobs;
     blobs.begin();
-    // The vehicles move, so they never cast into the (static) shadow map: always blobs.
+    // The vehicles have a contact blob on every preset; on High they cast a real shadow as well.
     if (this.env.tractor.root.visible) blobs.add(this.tractorPose.x, this.tractorPose.y, this.tractorPose.z, 1.55);
     if (this.env.truck.root.visible) blobs.add(this.truckPose.x, this.truckPose.y, this.truckPose.z, 1.9);
     if (q.dynamicShadows === "none") for (const h of this.env.horses) if (h.root.visible) {

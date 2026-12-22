@@ -1,4 +1,4 @@
-import { block, box, cylinder, gableRoof, place, prism, wall } from "../builders.js";
+import { block, box, cylinder, gableRoof, place, prism, skinned, wall } from "../builders.js";
 import { C, barrel, crate, pallet, table, wheelbarrow } from "../furniture.js";
 import { rect } from "../geometry.js";
 import type { MapLight, MapShape } from "../types.js";
@@ -44,12 +44,15 @@ export function buildOrchard(): { shapes: MapShape[]; lights: MapLight[] } {
   // (no hiding on a trunk inside the leaves); they start at 1.9 m or more, over a 1.8 m player's head,
   // and only 0.1 m above the trunk top, too little for any prop. Nobody stays on top: they are slippery.
   ORCHARD_TREES.forEach(([x, z], i) => {
-    const h = 1.8 + ((i * 37) % 5) * 0.08;
-    out.push(cylinder(x, h / 2, z, 0.17, h, C.plankDark, { segments: 6 }));
-    out.push(cylinder(x + 0.25, h + 0.3, z - 0.1, 0.08, 0.8, C.plankDark, { segments: 5, rot: [0, 0, -0.5], collide: false }));
+    const size = (i * 37) % 5, h = 1.8 + size * 0.08;
+    const tree: MapShape[] = [];
+    tree.push(cylinder(x, h / 2, z, 0.17, h, C.plankDark, { segments: 6 }));
+    tree.push(cylinder(x + 0.25, h + 0.3, z - 0.1, 0.08, 0.8, C.plankDark, { segments: 5, rot: [0, 0, -0.5], collide: false }));
     const leaf = i % 3 === 0 ? 0x2f3d24 : i % 3 === 1 ? 0x34452a : 0x2b3a22;
-    out.push(cylinder(x, h + 0.9, z, 1.6, 1.6, leaf, { segments: 7, radiusTop: 0.9, slippery: true }));
-    out.push(cylinder(x, h + 2.1, z, 1.0, 1.1, leaf, { segments: 7, radiusTop: 0, slippery: true }));
+    tree.push(cylinder(x, h + 0.9, z, 1.6, 1.6, leaf, { segments: 7, radiusTop: 0.9, slippery: true }));
+    tree.push(cylinder(x, h + 2.1, z, 1.0, 1.1, leaf, { segments: 7, radiusTop: 0, slippery: true }));
+    // Drawn by a model for each trunk height, turned so that no two neighbours look alike.
+    out.push(...skinned(`apple_tree_${180 + size * 8}`, tree).map((s) => ({ ...s, skin: { ...s.skin!, pos: [x, 0, z] as [number, number, number], yaw: (i * Math.PI) / 2 } })));
     // Windfall apples under some trees (tiny, visual).
     if (i % 4 === 0) out.push(box(x + 0.6, 0.05, z + 0.4, 0.1, 0.1, 0.1, 0x7a2a1e, { collide: false }));
   });

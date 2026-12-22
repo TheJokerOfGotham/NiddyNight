@@ -263,11 +263,11 @@ export class TruckView {
     const open = dead ? (this.dying > DIE_HOOD ? 1.05 : 0.2) : 0.12 + shake * (0.06 + 0.07 * Math.sin(t * 23)) + up;
     this.hoodUp += (open - this.hoodUp) * Math.min(1, dt * 14);
     this.hood.rotation.x = this.hoodUp;
-    // One-sided swings where the truck is in the way: the door only flaps outwards, the bumper never digs in.
+    // One-sided swings where the truck is in the way: the door only flaps outwards, the tailpipe mostly up off the ground.
     this.rattle = Math.max(this.rattle * Math.exp(-dt * 1.6), Math.min(1, this.hop));
     for (const { mesh, part } of this.loose) {
       const s = Math.sin(t * part.rate + part.at[0] * 3);
-      const swing = part.axis === "y" ? -Math.abs(s) : s;
+      const swing = part.axis === "y" ? -Math.abs(s) : part.axis === "x" ? Math.min(s, s * 0.2) : s;
       mesh.rotation[part.axis] = part.rest + swing * (part.shake * shake + part.flail * this.rattle * (part.axis === "x" ? 1 : 0.4 + 0.6 * this.rattle));
     }
     // The one headlamp flickers while the engine turns.

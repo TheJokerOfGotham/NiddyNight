@@ -247,7 +247,9 @@ class Model:
             for v in [mid] + [v.lerp(mid, t) for t in (0.08, 0.4, 0.7) for v in f[0]]:
                 for d in dirs:
                     d = d if d.dot(f[5]) > 0 else -d
-                    if tree.ray_cast(v + f[5] * 0.0005, d, 20)[0] is None:
+                    hit = tree.ray_cast(v + f[5] * 0.0005, d, 20)
+                    # Room to look up from under it counts as seen: players crawl.
+                    if hit[0] is None or (hit[2] == len(self.faces) and hit[3] > 0.3):
                         out += 1
                         if out >= least:
                             return True

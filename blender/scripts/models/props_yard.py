@@ -393,7 +393,7 @@ def tire():
     turn(m, [(.075, .18), (.07, .235), (.04, .245)], [r, (rim, "metal", 1.2)], 8, None, (DARK, "metal"), angle=30)
     for i in range(5):  # wheel nuts
         a = TAU * i / 5 + .3
-        turn(m, [(.018, .18), (.014, .207)], [(HOOP, "metal", 1.4)], 4, None, (HOOP, "metal", 1.6), pos=(math.cos(a) * .15, 0, math.sin(a) * .15))
+        turn(m, [(.02, .18), (0, .21)], [(HOOP, "metal", 1.5)], 4, None, None, pos=(math.cos(a) * .15, 0, math.sin(a) * .15))
     # Tractor lugs: slanted bars reaching in from alternate shoulders
     k = 12
     for i in range(2 * k):

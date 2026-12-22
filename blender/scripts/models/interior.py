@@ -507,7 +507,7 @@ def wardrobe():
         panel(m, x, 1.31, z - 0.012, 0.52, 0.98, wood, rail=0.075, depth=0.03, inner=inner)
         panel(m, x, 0.52, z - 0.012, 0.52, 0.56, wood, rail=0.075, depth=0.03, inner=inner)
         for y in (0.42, 1.55):
-            m.cyl((s * 0.55, y, z - 0.03), 0.013, 0.09, BRASS, "metal", 6)
+            m.cyl((s * 0.55, y, z - 0.03), 0.013, 0.09, BRASS, "metal", 4)
         knob(m, s * 0.05, 1.0, z - 0.042, r=0.022)
         # Panelled sides.
         for y, h in ((1.36, 0.82), (0.55, 0.6)):
@@ -627,8 +627,8 @@ def sink():
 def hay_block():
     m = Model("hay_block")
     r = m.rng
-    # A bale is pressed in flakes: five uneven slices held by two twines.
-    n, x = 5, -0.9
+    # A bale is pressed in flakes: four uneven slices held by two twines.
+    n, x = 4, -0.9
     for i in range(n):
         w = 1.8 / n
         s = r.uniform(0, 0.03)
@@ -639,7 +639,7 @@ def hay_block():
         for pos, size in (((x, 1.0, 0), (0.03, 0.016, 1.0)), ((x, 0.5, -0.5), (0.03, 1.0, 0.016)), ((x, 0.5, 0.5), (0.03, 1.0, 0.016))):
             m.box(pos, size, TWINE, "flat", bevel=0)
     # Loose straws, three-sided so they need no double-sided material.
-    for i in range(10):
+    for i in range(6):
         f = r.choice((0, 0, 1, 2, 2, 3))
         a, b = r.uniform(-0.85, 0.85), r.uniform(0.06, 0.94)
         p, d = ((Vector((a, b, -0.49)), Vector((0, 0, -1))), (Vector((a, 0.985, b - 0.5)), Vector((0, 1, 0))), (Vector((a, b, 0.49)), Vector((0, 0, 1))), (Vector((r.choice((-0.88, 0.88)), b, a * 0.5)), None))[f]
@@ -696,8 +696,8 @@ def shelf(length):
                     break
                 h, rad = r.uniform(0.09, 0.12), r.uniform(0.032, 0.038)
                 glass = r.choice((0x6a4a2a, 0x5e6b4c, 0x7a4436))
-                m.lathe((x, 1.825, 0.085), [(rad, 0), (rad, h * 0.72), (rad * 0.75, h * 0.84)], glass, "flat", 6, caps=False)
-                m.lathe((x, 1.825 + h * 0.82, 0.085), [(rad * 0.95, 0), (rad * 0.85, h * 0.18), (0, h * 0.2)], r.choice((LINEN, BRICK, METAL)), "flat", 6, caps=False)
+                m.lathe((x, 1.825, 0.085), [(rad, 0), (rad, h * 0.72), (rad * 0.75, h * 0.84)], glass, "flat", 5, caps=False)
+                m.lathe((x, 1.825 + h * 0.82, 0.085), [(rad * 0.95, 0), (rad * 0.85, h * 0.18), (0, h * 0.2)], r.choice((LINEN, BRICK, METAL)), "flat", 5, caps=False)
                 x += 0.085
         x += r.uniform(0.12, 0.4)
     return cull(m, on_floor, lambda c, n: n.z < -0.9 and c.z < -0.03)

@@ -73,18 +73,19 @@ def block(m, pos, size, color, surface="flat", **k):
 
 def plate(m, pos, n, w, h, depth, color, surface="flat", b=0.008, ends=True, **k):
     """A board nailed to a face: front and chamfered edges only. pos: centre of its front; n: +x -x +y +z -z;
-    w runs along the horizontal of that face (x for +y), h along its other axis. ends=False: no chamfer on the w ends."""
+    w runs along the horizontal of that face (x for +y), h along its other axis. ends=False: no chamfer on the w ends;
+    ends=None: only on the upper long edge."""
     nrm = dict(x=Vector((1, 0, 0)), y=Vector((0, 1, 0)), z=Vector((0, 0, 1)))[n[1]] * (1 if n[0] == "+" else -1)
     U = Vector((0, 0, 1)) if n[1] == "x" else Vector((1, 0, 0))
     V = Vector((0, 0, 1)) if n[1] == "y" else Vector((0, 1, 0))
     p, e = Vector(pos), b if ends else 0
-    f = [p + U * s * (w / 2 - e) + V * t * (h / 2 - b) for s, t in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+    f = [p + U * s * (w / 2 - e) + V * t * (h / 2 - (b if t > 0 or ends is not None else 0)) for s, t in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
     g = [p - nrm * depth + U * s * w / 2 + V * t * h / 2 for s, t in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
     bm = bmesh.new()
     wear = bm.faces.layers.int.new("wear")
     F, G = [bm.verts.new(q) for q in f], [bm.verts.new(q) for q in g]
     bm.faces.new(F)
-    for i in ((0, 1, 2, 3) if ends else (0, 2)):
+    for i in ((0, 1, 2, 3) if ends else (2,) if ends is None else (0, 2)):
         bm.faces.new((F[i], F[(i + 1) % 4], G[(i + 1) % 4], G[i]))[wear] = 1
     bm.normal_update()
     inside = p - nrm * (w + h)
@@ -384,13 +385,13 @@ def crate():
         for i in range(4):
             y = f + 0.072 + i * 0.144
             p = (0, y, s * (h - 0.018)) if n[1] == "z" else (s * (h - 0.018), y, 0)
-            plate(m, p, n, 0.6, 0.132, 0.02, tones[(i + (n[1] == "x")) % 4], "planks", b=0.008, ends=False)
+            plate(m, p, n, 0.6, 0.132, 0.02, tones[(i + (n[1] == "x")) % 4], "planks", b=0.01, ends=None)
         a = math.atan2(0.57, 0.57)
         p = (0, 0.35, s * (h - 0.012)) if n[1] == "z" else (s * (h - 0.012), 0.35, 0)
         r = (0, 0, s * a) if n[1] == "z" else (s * a, 0, 0)
         bar(m, p, (0.78, 0.07, 0.022) if n[1] == "z" else (0.022, 0.07, 0.78), DARK, "planks", axis="x" if n[1] == "z" else "z", caps=(False, False), rot=r, worn=())
     for i in range(4):
-        plate(m, (0, 0.688, -0.216 + i * 0.144), "+y", 0.6, 0.132, 0.02, tones[(i + 1) % 4], "planks", b=0.008, ends=False)
+        plate(m, (0, 0.688, -0.216 + i * 0.144), "+y", 0.6, 0.132, 0.02, tones[(i + 1) % 4], "planks", b=0.01, ends=None)
     for x in (-1, 1):
         for z in (-1, 1):
             bar(m, (x * (h - f / 2), 0.35, z * (h - f / 2)), (f, 0.7, f), DARK, "bark", axis="y", b=0.014, worn=((x, z),))

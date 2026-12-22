@@ -33,7 +33,7 @@ export type MapDetail = keyof typeof DETAIL;
 interface Vert { x: number; y: number; z: number; u: number; v: number; r: number; g: number; b: number; light: number; /** Its number in the chunk, once written. */ id: number; face: number }
 
 /** Chunk borders on the ground plane: they follow the gaps between the farm's areas. */
-const SPLIT_X = [-4, 43], SPLIT_Z = [-48, -17];
+const SPLIT_X = [-4, 28, 44], SPLIT_Z = [-52, -17];
 
 /**
  * Turns the plain triangles of the map into what the client draws: contact shading and weathering in
@@ -44,7 +44,12 @@ const SPLIT_X = [-4, 43], SPLIT_Z = [-48, -17];
 export function bakeChunks(b: Builder, ranges: readonly BakeRange[], placed: readonly Placed[], solids: Occluders, detail: MapDetail): THREE.BufferGeometry[] {
   const { shortest, bend, reach, spread } = DETAIL[detail];
   const chunks = Array.from({ length: (SPLIT_X.length + 1) * (SPLIT_Z.length + 1) }, () => new ChunkWriter());
-  const chunkAt = (x: number, z: number) => chunks[(x > SPLIT_X[0]! ? 1 : 0) + (x > SPLIT_X[1]! ? 1 : 0) + ((z > SPLIT_Z[0]! ? 1 : 0) + (z > SPLIT_Z[1]! ? 1 : 0)) * (SPLIT_X.length + 1)]!;
+  const chunkAt = (x: number, z: number) => {
+    let i = 0, k = 0;
+    while (i < SPLIT_X.length && x > SPLIT_X[i]!) i++;
+    while (k < SPLIT_Z.length && z > SPLIT_Z[k]!) k++;
+    return chunks[i + k * (SPLIT_X.length + 1)]!;
+  };
   for (const p of placed) chunkAt(p.pos[0], p.pos[2]).place(p);
   const { pos, nrm, col, uv, layer } = b;
   let surface: Surface = "flat", own = -1, maxEdge = 9, light = false, nx = 0, ny = 0, nz = 0, layerId = 0;

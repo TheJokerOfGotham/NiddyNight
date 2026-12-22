@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { COW } from "@niddynight/shared";
 import { BUCKET, TEAT, bucketPose, pull, type MilkPose } from "./milkPose.js";
 import { bakeSkinned, type Binder } from "./bakeSkinned.js";
+import { HELD, HELD_AT } from "./clubInHand.js";
 import { eyes, limb, part, type PartOptions } from "./figure.js";
 
 /**
@@ -275,13 +276,13 @@ export class CharacterRig {
         add(p.x < 0 ? armL : armR, k); add(chest, 1 - k);
       } }));
       // The club in the right hand, angled forward: wooden haft, heavy head, an iron band and studs, hanging angled forward.
-      this.club = pivot(0, -0.08, -0.02, ...part("hunter.club", () => [
+      this.club = pivot(HELD.x, HELD.y, HELD.z, ...part("hunter.club", () => [
         mesh(box(0.07, 0.78, 0.07, 0, -0.39), WOOD),
         mesh(box(0.14, 0.24, 0.14, 0, -0.78), WOOD),
         mesh(box(0.155, 0.045, 0.155, 0, -0.69), IRON),
         mesh(box(0.17, 0.03, 0.03, 0, -0.8), IRON),
         mesh(box(0.03, 0.03, 0.17, 0, -0.86), IRON)]));
-      this.club.rotation.x = 0.55;
+      this.club.rotation.x = HELD_AT;
       ar.hand.add(this.club);
     } else hips.add(...part("survivor.pelvis", () => [mesh(box(0.36, 0.12, 0.2, 0, -0.03), DENIM)]));
     this.root.add(this.hips);

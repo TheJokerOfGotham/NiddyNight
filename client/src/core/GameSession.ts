@@ -101,6 +101,7 @@ import type { PropView } from "../world/PropView.js";
 import { PropFx } from "../world/PropFx.js";
 import { CollisionDebug, type DebugBody } from "../world/CollisionDebug.js";
 import { IdLabels } from "../world/IdLabels.js";
+import { clubInHand } from "../player/clubInHand.js";
 import { CrawlHands } from "../player/CrawlHands.js";
 import { MilkerView } from "../player/milking.js";
 import { RiderView } from "../player/riding.js";
@@ -388,10 +389,7 @@ export class GameSession {
     this.hud.onPauseNav({ back: () => this.padResume() });
 
     // Hunter's club in first person (a child of the camera, so the camera joins the scene).
-    const wood = new THREE.MeshLambertMaterial({ color: 0x4a3524, flatShading: true });
-    const club = new THREE.Group();
-    club.add(new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.55, 0.05).translate(0, 0.27, 0), wood));
-    club.add(new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.16, 0.1).translate(0, 0.55, 0), wood));
+    const club = clubInHand();
     club.rotation.set(-0.5, 0, -0.35);
     this.viewModel.add(club);
     this.viewModel.position.set(0.32, -0.42, -0.55);

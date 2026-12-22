@@ -1,5 +1,7 @@
 import * as THREE from "three";
 import type { MapDefinition, NetObjective } from "@niddynight/shared";
+import { modelGeometry } from "../assets/modelLibrary.js";
+import { applyDetail } from "../render/detailTextures.js";
 
 const RED = new THREE.Color(0xff3b28);
 const AMBER = new THREE.Color(0xffb22e);
@@ -47,9 +49,13 @@ export class RoundView {
     this.lamps.name = "round-lamps";
 
     const len = sites.escapes[0]?.leafLength ?? 2.15;
-    const leafGeo = new THREE.BoxGeometry(0.08, 1.7, len).translate(0, 0.95, len / 2);
+    // The modelled leaf (2.15 m, hinge at its origin, along +Z like the plain one) in the map's kind of material.
+    const model = modelGeometry("gate_leaf");
+    const leafGeo = model ?? new THREE.BoxGeometry(0.08, 1.7, len).translate(0, 0.95, len / 2);
+    const leafMat = new THREE.MeshLambertMaterial(model ? { vertexColors: true } : { color: 0x6a4a2e, flatShading: true });
+    if (model) applyDetail(leafMat);
     const nLeaves = sites.escapes.reduce((n, e) => n + e.hinges.length, 0);
-    this.leaves = new THREE.InstancedMesh(leafGeo, new THREE.MeshLambertMaterial({ color: 0x6a4a2e, flatShading: true }), Math.max(1, nLeaves));
+    this.leaves = new THREE.InstancedMesh(leafGeo, leafMat, Math.max(1, nLeaves));
     this.leaves.count = nLeaves;
     this.leaves.name = "escape-gate";
     this.writeLeaves();

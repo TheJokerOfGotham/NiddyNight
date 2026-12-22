@@ -3,7 +3,7 @@ import { C, crate, fenceSegment } from "../furniture.js";
 import type { MapShape } from "../types.js";
 import { DOG } from "../../dog.js";
 import { BOUNDS } from "./layout.js";
-import { escapeFenceGaps } from "./objectives.js";
+import { escapeFenceGaps, skinnedAt } from "./objectives.js";
 
 /** The farm dog's kennel: plank box on a sill, pitched roof, open toward -z, a water bowl beside it. */
 function kennel(x: number, z: number): MapShape[] {
@@ -28,17 +28,17 @@ export function buildYard(): MapShape[] {
   const out: MapShape[] = [];
 
   // Stone well, north-west of the yard.
-  out.push(cylinder(-6, 0.45, -17, 0.95, 0.9, C.stone, { segments: 10 }));
-  out.push(block(-7.0, 0.9, -17.1, -6.85, 2.4, -16.9, C.plankDark), block(-5.15, 0.9, -17.1, -5.0, 2.4, -16.9, C.plankDark));
-  out.push({ kind: "box", pos: [-6, 2.5, -17], size: [2.4, 0.1, 1.4], rot: [0, 0, 0], color: C.roof });
+  out.push(...skinnedAt("well", [-6, 0, -17], 0, [cylinder(-6, 0.45, -17, 0.95, 0.9, C.stone, { segments: 10 })]));
+  out.push(...skinnedAt("well", [-6, 0, -17], 0, [block(-7.0, 0.9, -17.1, -6.85, 2.4, -16.9, C.plankDark), block(-5.15, 0.9, -17.1, -5.0, 2.4, -16.9, C.plankDark)]));
+  out.push(...skinnedAt("well", [-6, 0, -17], 0, [{ kind: "box", pos: [-6, 2.5, -17], size: [2.4, 0.1, 1.4], rot: [0, 0, 0], color: C.roof }]));
 
   // (The old pickup by the backyard is drivable: drawn and simulated as a movable object, see physics/truck.ts.)
 
   // Woodpile against the farmhouse east side.
-  out.push(block(-7.6, 0, 9.5, -6.8, 1.0, 12.5, C.plankDark));
+  out.push(...skinnedAt("woodpile", [-7.2, 0, 11], 0, [block(-7.6, 0, 9.5, -6.8, 1.0, 12.5, C.plankDark)]));
 
   // Backyard: outhouse, clothesline, garden beds.
-  out.push(block(-13.2, 0, 19.3, -11.8, 2.3, 20.7, C.plankDark), block(-13.3, 2.3, 19.2, -11.7, 2.45, 20.8, C.roof));
+  out.push(...skinnedAt("outhouse", [-12.5, 0, 20], 0, [block(-13.2, 0, 19.3, -11.8, 2.3, 20.7, C.plankDark), block(-13.3, 2.3, 19.2, -11.7, 2.45, 20.8, C.roof)]));
   for (const x of [-22, -17]) out.push(cylinder(x, 1.1, 19.5, 0.06, 2.2, C.plankDark, { segments: 6 }));
   out.push(box(-19.5, 2.1, 19.5, 5, 0.02, 0.02, C.trim, { collide: false }));
   out.push(box(-20.5, 1.5, 19.5, 0.9, 1.1, 0.04, C.bedding, { collide: false }));

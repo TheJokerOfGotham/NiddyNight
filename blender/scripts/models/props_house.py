@@ -43,21 +43,27 @@ def loft(m, rings, color, surface="flat", caps=(True, True), smooth=True, worn=(
     return m.add(bm, color, surface, smooth=smooth, fix_normals=False, **k)
 
 
-def bar(m, pos, size, color, surface="flat", axis="x", b=0.01, caps=(True, True), rot=(0, 0, 0), taper=1.0, **k):
-    """Squared timber with its four long edges chamfered. taper scales the section at the + end."""
+def bar(m, pos, size, color, surface="flat", axis="x", b=0.01, caps=(True, True), rot=(0, 0, 0), taper=1.0, worn=None, **k):
+    """Squared timber with its four long edges chamfered. taper scales the section at the + end.
+    worn: only these edges are, as (sign, sign) on the other two axes."""
     ax = "xyz".index(axis)
     u, v = [i for i in range(3) if i != ax]
     b = min(b, size[u] * 0.45, size[v] * 0.45)
-    rings = []
+    rings, cut = [], []
     for s in (-1, 1):
         t = taper if s > 0 else 1.0
-        hu, hv, ring = size[u] / 2 * t, size[v] / 2 * t, []
-        for x, y in ((-hu + b, -hv), (hu - b, -hv), (hu, -hv + b), (hu, hv - b), (hu - b, hv), (-hu + b, hv), (-hu, hv - b), (-hu, -hv + b)):
-            p = [0, 0, 0]
-            p[ax], p[u], p[v] = s * size[ax] / 2, x, y
-            ring.append(Vector(p))
+        hu, hv, ring, cut = size[u] / 2 * t, size[v] / 2 * t, [], []
+        for x, y in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+            corner = [(x * hu, y * hv)]
+            if worn is None or (x, y) in worn:
+                cut.append(len(ring))
+                corner = [(x * hu, y * (hv - b)), (x * (hu - b), y * hv)][::x * y]
+            for q in corner:
+                p = [0, 0, 0]
+                p[ax], p[u], p[v] = s * size[ax] / 2, *q
+                ring.append(Vector(p))
         rings.append(ring)
-    return loft(m, rings, color, surface, caps, smooth=False, worn=(1, 3, 5, 7), pos=pos, rot=rot, **k)
+    return loft(m, rings, color, surface, caps, smooth=False, worn=cut, pos=pos, rot=rot, **k)
 
 
 def block(m, pos, size, color, surface="flat", **k):
@@ -382,18 +388,18 @@ def crate():
         a = math.atan2(0.57, 0.57)
         p = (0, 0.35, s * (h - 0.012)) if n[1] == "z" else (s * (h - 0.012), 0.35, 0)
         r = (0, 0, s * a) if n[1] == "z" else (s * a, 0, 0)
-        bar(m, p, (0.78, 0.07, 0.022) if n[1] == "z" else (0.022, 0.07, 0.78), DARK, "planks", axis="x" if n[1] == "z" else "z", b=0.007, caps=(False, False), rot=r)
+        bar(m, p, (0.78, 0.07, 0.022) if n[1] == "z" else (0.022, 0.07, 0.78), DARK, "planks", axis="x" if n[1] == "z" else "z", caps=(False, False), rot=r, worn=())
     for i in range(4):
         plate(m, (0, 0.688, -0.216 + i * 0.144), "+y", 0.6, 0.132, 0.02, tones[(i + 1) % 4], "planks", b=0.008, ends=False)
     for x in (-1, 1):
         for z in (-1, 1):
-            bar(m, (x * (h - f / 2), 0.35, z * (h - f / 2)), (f, 0.7, f), DARK, "bark", axis="y", b=0.012)
+            bar(m, (x * (h - f / 2), 0.35, z * (h - f / 2)), (f, 0.7, f), DARK, "bark", axis="y", b=0.014, worn=((x, z),))
     # Rails a hair behind the posts, so the two never share a plane.
     g = 0.0025
-    for y in (f / 2 + g, 0.7 - f / 2 - g):
+    for up, y in ((-1, f / 2 + g), (1, 0.7 - f / 2 - g)):
         for s in (-1, 1):
-            bar(m, (0, y, s * (h - f / 2 - g)), (0.724 - 2 * f, f, f), DARK, "planks", b=0.012, caps=(False, False))
-            bar(m, (s * (h - f / 2 - g), y, 0), (f, f, 0.724 - 2 * f), DARK, "bark", axis="z", b=0.012, caps=(False, False))
+            bar(m, (0, y, s * (h - f / 2 - g)), (0.724 - 2 * f, f, f), DARK, "planks", b=0.014, caps=(False, False), worn=((up, s),))
+            bar(m, (s * (h - f / 2 - g), y, 0), (f, f, 0.724 - 2 * f), DARK, "bark", axis="z", b=0.014, caps=(False, False), worn=((s, up),))
     return m
 
 

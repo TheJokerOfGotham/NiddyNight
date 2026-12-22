@@ -12,15 +12,15 @@ const DRY_GRASS = new THREE.Color(0x555a2e), DEEP_GRASS = new THREE.Color(0x2440
 /**
  * Ground top: the same plane as the flat face it replaces (it is the collision), coloured per vertex.
  * Cells are split only where bare earth meets grass, and the vertices there slide along the plane onto
- * the wobbling edge, so paths read as worn, not as triangles.
+ * the wobbling edge, so paths read as worn, not as triangles. `finest`: size of the smallest cells (m).
  */
 export function addGroundTop(
   b: Builder, shape: BoxShape, P: (x: number, y: number, z: number) => THREE.Vector3, _center: THREE.Vector3, top: THREE.Color,
-  decor: DecorDefinition,
+  decor: DecorDefinition, finest = FINE_CELL,
 ): void {
   const [sx, sy, sz] = shape.size.map((s) => s / 2) as [number, number, number];
   const cell = shape.collide === false ? FAR_CELL : CELL;
-  const levels = Math.ceil(Math.log2(cell / FINE_CELL)), L = 1 << levels; // finest steps along one cell
+  const levels = Math.ceil(Math.log2(cell / finest)), L = 1 << levels; // finest steps along one cell
   const nx = Math.max(1, Math.ceil((sx * 2) / cell)), nz = Math.max(1, Math.ceil((sz * 2) / cell));
   const maxI = nx * L, maxJ = nz * L;
   const at = (i: number, j: number) => P(-sx + (2 * sx * i) / maxI, sy, -sz + (2 * sz * j) / maxJ);
@@ -100,7 +100,7 @@ function wobble(x: number, z: number): number {
   return (noise(x / 2.3, z / 2.3, 3) - 0.5) * 1.1 + (noise(x / 0.9, z / 0.9, 4) - 0.5) * 0.45;
 }
 
-/** One straight piece of a path as plain numbers (a, b - a, 1 / length², bounds, half width): asked for a hundred thousand times. */
+/** One straight piece of a path as plain numbers (a, b - a, 1 / lengthÂ², bounds, half width): asked for a hundred thousand times. */
 const SEGMENT = 10;
 const segments = new WeakMap<DecorDefinition, Float64Array>();
 function segmentsOf(decor: DecorDefinition): Float64Array {

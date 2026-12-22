@@ -223,7 +223,7 @@ function transformFor(shape: MapShape): THREE.Matrix4 {
   );
 }
 
-/** `solids` is only given for the client's map view: it turns the grain of posts and bevels free edges. */
+/** `solids` is only given for the client's map view: it turns the grain of posts and bevels free edges (`bevel`; without it, the ground is coarser too). */
 function addShape(b: Builder, shape: MapShape, index: number, decor: DecorDefinition, solids?: Occluders, hidden: readonly boolean[] = [], bevel = true): void {
   b.surface = surfaceOf(shape);
   b.turned = false;
@@ -234,7 +234,7 @@ function addShape(b: Builder, shape: MapShape, index: number, decor: DecorDefini
 
   if (shape.kind === "box") {
     if (solids && shape.surface !== "ground") chamferedBox(b, shape, index, m, solids, hidden, isRoof(shape), bevel);
-    else addBox(b, shape, index, m, center, base, decor);
+    else addBox(b, shape, index, m, center, base, decor, bevel ? undefined : 1.3);
     return;
   }
   // Tree trunks and round posts: the grain runs up them.
@@ -323,7 +323,7 @@ function addShape(b: Builder, shape: MapShape, index: number, decor: DecorDefini
 
 function addBox(
   b: Builder, shape: BoxShape, index: number, m: THREE.Matrix4, center: THREE.Vector3, base: THREE.Color,
-  decor: DecorDefinition,
+  decor: DecorDefinition, finest?: number,
 ): void {
   const [sx, sy, sz] = shape.size.map((s) => s / 2) as [number, number, number];
   const P = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z).applyMatrix4(m);
@@ -352,5 +352,5 @@ function addBox(
     return;
   }
 
-  addGroundTop(b, shape, P, center, top, decor);
+  addGroundTop(b, shape, P, center, top, decor, finest);
 }

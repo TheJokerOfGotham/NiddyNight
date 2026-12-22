@@ -234,7 +234,7 @@ def cask(m, length, end_r, belly, hoops, n, wood, seed, hoop_w, **k):
 
 def barrel():
     m = Model("barrel")
-    cask(m, 1.2, .35, .402, (.14, .42, .78, 1.06), 14, BARREL, 5, .06)
+    cask(m, 1.2, .35, .402, (.14, .42, .78, 1.06), 13, BARREL, 5, .06)
     # Bung in the belly
     turn(m, [(.036, 0), (.03, .022)], [(CUT, "bark")], 7, None, (CUT, "bark", 1.1), pos=(0, .6, -.388), rot=(-math.pi / 2, 0, 0))
     return m
@@ -383,12 +383,12 @@ def tire():
     n, rub = 16, 0x2e2a28
     rim, rim_dk = 0x8a7038, mix(0x8a7038, RUST, .55)
     t, side = (rub, "flat"), (mix(rub, 0x5d5a55, .22), "flat")
-    prof = [(.31, .045), (.35, .02), (.47, 0), (.535, .045), (.55, .1), (.55, .23), (.535, .285), (.47, .33), (.35, .31), (.31, .285),
+    prof = [(.31, .04), (.47, 0), (.535, .045), (.553, .1), (.553, .23), (.535, .285), (.47, .33), (.31, .29),
             (.295, .285), (.27, .2), (.12, .185)]
     # Closed shell: tyre, then a dished wheel with a hub; the underside mirrors it.
     prof = [(.12, .145), (.27, .13), (.295, .045)] + prof
     d, r = (rim_dk, "metal"), (rim, "metal")
-    bands = [r, d, (rim, "metal", 1.2), side, side, t, t, t, t, t, side, side, (rim, "metal", 1.2), d, r]
+    bands = [r, d, (rim, "metal", 1.2), side, t, t, t, t, t, side, (rim, "metal", 1.2), d, r]
     turn(m, prof, bands, n, (HOOP, "metal"), (HOOP, "metal"), angle=40)
     turn(m, [(.075, .18), (.07, .235), (.04, .245)], [r, (rim, "metal", 1.2)], 8, None, (DARK, "metal"), angle=30)
     for i in range(5):  # wheel nuts

@@ -227,9 +227,9 @@ class Model:
                 cols[i] *= cache[key]
         return self
 
-    def drop_hidden(self, ground=False, rays=36):
-        """Drops faces buried in other parts: from points spread over each, no ray gets out. ground: it always stands
-        on the floor (a fixture); leave it off for anything that can be picked up or tipped over."""
+    def drop_hidden(self, ground=False, rays=36, least=1):
+        """Drops faces buried in other parts: from points spread over each, fewer than `least` rays get out. ground: it always
+        stands on the floor (a fixture); leave it off for anything that can be picked up or tipped over."""
         rng = random.Random(3)
         dirs = [Vector([rng.gauss(0, 1) for _ in range(3)]).normalized() for _ in range(rays)]
         verts, polys = [], []
@@ -243,11 +243,14 @@ class Model:
 
         def seen(f):
             mid = sum(f[0], Vector()) / len(f[0])
+            out = 0
             for v in [mid] + [v.lerp(mid, t) for t in (0.08, 0.4, 0.7) for v in f[0]]:
                 for d in dirs:
                     d = d if d.dot(f[5]) > 0 else -d
                     if tree.ray_cast(v + f[5] * 0.0005, d, 20)[0] is None:
-                        return True
+                        out += 1
+                        if out >= least:
+                            return True
             return False
 
         self.faces = [f for f in self.faces if seen(f)]

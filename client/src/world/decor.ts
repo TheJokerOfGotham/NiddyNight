@@ -353,7 +353,35 @@ function treeGeometry(model: string, fallback: () => THREE.BufferGeometry): THRE
   if (!g) return fallback();
   g.deleteAttribute("detailUv");
   g.deleteAttribute("detailLayer");
-  return g;
+  return welded(g);
+}
+
+/**
+ * The same flat-shaded model with corners shared again (the library keeps them apart): fewer than half the vertices to
+ * sway. Corners in one place whose baked colours can't be told apart become one.
+ */
+export function welded(g: THREE.BufferGeometry): THREE.BufferGeometry {
+  const p = g.getAttribute("position"), c = g.getAttribute("color"), pos: number[] = [], col: number[] = [], index: number[] = [];
+  const at = new Map<string, number[]>();
+  for (let i = 0; i < p.count; i++) {
+    const key = `${p.getX(i).toFixed(4)},${p.getY(i).toFixed(4)},${p.getZ(i).toFixed(4)}`, r = c.getX(i), gr = c.getY(i), b = c.getZ(i);
+    let here = at.get(key);
+    if (!here) at.set(key, (here = []));
+    const near = (j: number, v: number) => Math.abs(col[j]! - v) < 0.004 + v * 0.12;
+    let v = here.find((j) => near(j * 3, r) && near(j * 3 + 1, gr) && near(j * 3 + 2, b));
+    if (v === undefined) {
+      here.push((v = pos.length / 3));
+      pos.push(p.getX(i), p.getY(i), p.getZ(i));
+      col.push(r, gr, b);
+    }
+    index.push(v);
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  out.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+  out.setIndex(index);
+  out.computeVertexNormals(); // not used for light: these materials are flat-shaded
+  return out;
 }
 
 /** The tree line outside the fence: three kinds of pine, one draw call each. */

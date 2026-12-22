@@ -73,8 +73,9 @@ def horse():
         head.blob((s * 0.058, -0.004, -0.478), (0.026, 0.032, 0.036), NOSTRIL, "flat", 1, 0, (0, 0, 0), smooth=True, jitter=0)
         head.loft([ring(0.074, -0.115, 0.014, 0.01, 2, FWD, x=s * 0.098), ring(0.078, -0.07, 0.022, 0.016, 2, FWD, x=s * 0.1), ring(0.07, -0.025, 0.012, 0.01, 2, FWD, x=s * 0.1)], LIT, COAT, 5)
     # Forelock.
-    for x, d, l in ((0.0, 0.0, 0.2), (0.028, 0.01, 0.15), (-0.03, 0.012, 0.16)):
-        lock(head, [(x * 0.4, 0.13, 0.085), (x, 0.155, 0.02), (x * 1.3, 0.138, -l * 0.55), (x * 1.5, 0.116, -l)], 0.05, 0.022, LIT if x == 0 else MID, HAIR, (1, 0, 0))
+    # `under`: each lies a little below the one before, so no two share a plane.
+    for x, under, l in ((0.0, 0.0, 0.2), (0.028, 0.007, 0.15), (-0.03, 0.014, 0.16)):
+        lock(head, [(x * 0.4, 0.13 - under, 0.085 - under), (x, 0.155 - under, 0.02 - under), (x * 1.3, 0.138, -l * 0.55), (x * 1.5, 0.116, -l)], 0.05, 0.022, LIT if x == 0 else MID, HAIR, (1, 0, 0))
     ear = Part("horse.ear")
     ear.loft([ring(-0.02, 0, 0.024, 0.02), ring(0.035, 0, 0.034, 0.024), ring(0.09, -0.004, 0.026, 0.016), ring(0.145, -0.014, 0.004, 0.004, x=-0.012)], lambda i, j: LOW if j in (0, 5) else LIT, COAT, 6, half=True)
     # Tail: a dock of hair, then a long tapering fall with split ends.

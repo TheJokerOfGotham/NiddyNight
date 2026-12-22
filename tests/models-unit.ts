@@ -97,7 +97,7 @@ check("placed fixtures stay under 90k triangles", fixtureTris < 90_000, `${place
 // ---- no flickering: two surfaces that look different must not share a plane where they can be seen
 /** Older models that still do, to be fixed at their source. Take a name off when it is clean; never add one. */
 const FLICKER = new Set(["tractor", "tractor_old", "truck_body", "station_water_pump", "station_fuel_pump", "station_press", "station_generator", "station_auger",
-  "prison_cage", "gate_frame", "gate_leaf", "water_tower", "outhouse", "coop_hut", "broken_cart", "horse.head"]);
+  "prison_cage", "gate_frame", "gate_leaf", "water_tower", "outhouse", "coop_hut", "broken_cart"]);
 const geometry = new Map<string, THREE.BufferGeometry>();
 const flicker: string[] = [];
 for (const path of new Set([...models.values()].map((m) => m.bundle))) for (const [name, g] of bundleModels(`${ROOT}/${path}`)) {

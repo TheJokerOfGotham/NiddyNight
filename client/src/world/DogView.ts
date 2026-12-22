@@ -76,8 +76,8 @@ export class DogView {
   readonly root = new THREE.Group();
   onSound: ((sound: DogSound, x: number, y: number, z: number) => void) | null = null;
   onStep: ((x: number, y: number, z: number, running: boolean) => void) | null = null;
-  /** What it leaves on the ground (the stream itself is drawn here). `puddle` is always true. */
-  onPee: ((x: number, y: number, z: number, puddle: boolean) => void) | null = null;
+  /** What it leaves on the ground (the stream itself is drawn here). */
+  onPee: ((x: number, z: number) => void) | null = null;
 
   private readonly body: THREE.Group;
   private readonly neck: THREE.Group;
@@ -256,7 +256,7 @@ export class DogView {
       // From between the hind legs, to its left.
       const h = this.root.rotation.y, p = this.root.position;
       const at = (side: number, back: number) => [p.x - Math.cos(h) * side + Math.sin(h) * back, p.z + Math.sin(h) * side + Math.cos(h) * back] as const;
-      if (this.modeTime - dt <= 1.2 && this.modeTime > 1.2) { const [x, z] = at(0.42, 0.2); this.onPee?.(x, p.y, z, true); }
+      if (this.modeTime - dt <= 1.2 && this.modeTime > 1.2) { const [x, z] = at(0.42, 0.2); this.onPee?.(x, z); }
     }
     if (this.noiseIn > 0) return;
     const again = { [DogMode.Sniff]: 1.9, [DogMode.Alert]: 1.5, [DogMode.Chase]: 2.4, [DogMode.Return]: 3.2, [DogMode.Pee]: 99 } as Record<number, number>;

@@ -1823,10 +1823,7 @@ export class GameSession {
     for (const h of horses) h.onSound = (sound, x, y, z, strength) => fx.horse(sound, x, y, z, strength);
     dog.onSound = (sound, x, y, z) => fx.dog(sound, x, y, z);
     dog.onStep = (x, y, z, running) => fx.paws(x, y, z, x > BARN.area.minX && x < BARN.area.maxX && z > BARN.area.minZ && z < BARN.area.maxZ ? "wood" : "grass", running);
-    dog.onPee = (x, y, z, puddle) => {
-      if (puddle) fx.wetPatch(x, 0, z, 0.45);
-      else fx.dogPee(x, y, z);
-    };
+    dog.onPee = (x, z) => fx.wetPatch(x, 0, z, 0.45);
   }
 
   /** The broken pickup: the same, plus its wheels, its backfires and its dead, smoking engine. */

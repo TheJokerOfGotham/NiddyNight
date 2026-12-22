@@ -40,6 +40,8 @@ export function isRoof(s: MapShape): boolean {
 export function redrawn(shapes: readonly MapShape[]): MapShape[] {
   return shapes.map((s, i) => {
     if (milkTank(s)) return { ...s, segments: 24 };
+    // Silo bands: flush at the foot. Their undersides, black and thinner than a pixel, broke up into crawling dots.
+    if (s.kind === "cylinder" && s.collide === false && s.height < 0.1 && s.radius > 2) return { ...s, radius: s.radius - 0.045, radiusTop: s.radius };
     if (s.kind !== "box" || s.visible === false || s.emissive || s.skin || s.rot?.some((v) => v !== 0)) return s;
     // Painted damp streaks: weathering does that now, without an edge. (The dark patch is a missing board: it stays.)
     if (s.collide === false && s.detail === "concrete" && Math.min(...s.size) < 0.013 && s.color !== 0x3a3026) return { ...s, visible: false };

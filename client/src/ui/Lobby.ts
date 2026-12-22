@@ -24,7 +24,8 @@ export class Lobby {
 
   constructor(private readonly actions: LobbyActions, private readonly serverUrl = "") {
     void this.probe();
-    this.nameInput.value = safeStorageGet(NAME_KEY) ?? "";
+    // Not over a name typed while the game was still loading.
+    this.nameInput.value ||= safeStorageGet(NAME_KEY) ?? "";
     // Support invite links: ?room=CODE prefills the code field.
     const invited = new URLSearchParams(window.location.search).get("room");
     if (invited) this.codeInput.value = normalizeRoomCode(invited);

@@ -27,6 +27,7 @@ import { applyUiPrefs } from "./ui/uiSettings.js";
  */
 async function main(): Promise<void> {
   applyUiPrefs(); // interface size, skill-check size, reduced motion
+  const replay = keepEarlyClick();
   await Promise.all([initPhysics(), loadModels()]);
 
   const renderer = new Renderer(el("app"));
@@ -134,6 +135,7 @@ async function main(): Promise<void> {
     },
   }, clientConfig.serverUrl);
   lobby.attachNav(nav, osk, () => { showAudioPrefs(); hud.openSettings(); });
+  replay();
   lobby.show();
 
   // Best effort: tell the server we're leaving on purpose so our avatar is
@@ -328,6 +330,25 @@ async function main(): Promise<void> {
     else renderer.render();
   };
   requestAnimationFrame(loop);
+}
+
+/**
+ * The title screen is on the page before the game has loaded and its buttons do anything. The last
+ * one pressed in that time says "Loading…" and is pressed again when the returned function is called.
+ */
+function keepEarlyClick(): () => void {
+  let pressed: HTMLElement | null = null;
+  const status = el("lobby-status");
+  const note = (e: Event) => {
+    pressed = (e.target as Element).closest<HTMLElement>("button");
+    if (pressed) status.textContent = "Loading…";
+  };
+  el("lobby").addEventListener("click", note);
+  return () => {
+    el("lobby").removeEventListener("click", note);
+    if (status.textContent === "Loading…") status.textContent = "";
+    pressed?.click();
+  };
 }
 
 function debugQuery(sep = "?"): string {

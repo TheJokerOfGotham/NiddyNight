@@ -109,7 +109,8 @@ export function architecture(shapes: readonly MapShape[], solids: Occluders): Ar
   const add = (...s: MapShape[]) => { trim.push(...s); };
   const boxes = shapes.filter((s): s is BoxShape => s.kind === "box" && s.visible !== false && !s.emissive && !s.skin);
   const holes = findHoles(boxes);
-  for (const h of holes) casing(h, solids, add);
+  const panes = shapes.filter((s): s is BoxShape => s.kind === "box" && !!s.emissive && s.collide !== false);
+  for (const h of holes) casing(h, solids, panes, add);
   for (const s of boxes) if (isRoof(s)) roof(s, solids, add);
   for (const s of boxes) if (parapet(s)) rail(s, add);
   for (const s of shapes) if (milkTank(s)) tank(s, add);
@@ -162,7 +163,7 @@ function cornerBoard(s: BoxShape): BoxShape | null {
   return { ...s, pos: [x - (sx * cut) / 2, y, z - (sz * cut) / 2], size: [w - cut, h, d - cut] };
 }
 
-function casing(h: Hole, solids: Occluders, add: (...s: MapShape[]) => void): void {
+function casing(h: Hole, solids: Occluders, panes: readonly BoxShape[], add: (...s: MapShape[]) => void): void {
   const window = h.bottom > h.base + 0.1, half = h.thick / 2, mid = (h.from + h.to) / 2;
   const big = h.to - h.from > 2.4;
   const colours = WALL_COLOURS[h.color]!;
@@ -194,11 +195,14 @@ function casing(h: Hole, solids: Occluders, add: (...s: MapShape[]) => void): vo
     if (window) add(board(h, h.from, h.to, h.bottom, h.bottom + t, a, b, lining));
   }
   if (!window) return;
-  // The sash: a frame and a cross, thin enough to look through.
+  // The sash: a frame, and a cross only over a (solid) pane. The other windows are open holes that
+  // small props jump through: a cross would make them look shut.
   const s0 = h.at - 0.045, s1 = h.at + 0.045, f = 0.045, c = 0.02, y = h.bottom + (h.top - h.bottom) * 0.55;
   const sash = h.color === 0x7e2f26 || h.color === 0x8d7d6a ? PAINT : colours.casing;
   add(board(h, h.from, h.from + f, h.bottom, h.top, s0, s1, sash), board(h, h.to - f, h.to, h.bottom, h.top, s0, s1, sash));
   add(board(h, h.from, h.to, h.bottom, h.bottom + f, s0 - EDGE, s1 + EDGE, sash), board(h, h.from, h.to, h.top - f, h.top, s0 - EDGE, s1 + EDGE, sash));
+  const centre = h.axis === "x" ? [mid, y, h.at] : [h.at, y, mid];
+  if (!panes.some((p) => centre.every((v, k) => Math.abs(v - p.pos[k]!) < p.size[k]! / 2))) return;
   add(board(h, mid - c, mid + c, h.bottom, h.top, s0 + 0.008, s1 - 0.008, sash), board(h, h.from, h.to, y - c, y + c, s0 + 0.004, s1 - 0.004, sash));
 }
 

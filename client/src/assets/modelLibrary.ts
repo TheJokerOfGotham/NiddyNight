@@ -14,7 +14,8 @@ const BUNDLES = [
   "environment/interior.glb", "environment/machinery.glb", "environment/nature.glb", "environment/buildings.glb",
   "characters/animals.glb", "characters/people.glb",
 ];
-const TIMEOUT_MS = 8000;
+/** Give up on a bundle after this long without a single byte: a slow line gets its time, a dead one doesn't hold the game up. */
+const STALLED_MS = 8000;
 
 const models = new Map<string, THREE.BufferGeometry>();
 
@@ -22,20 +23,41 @@ const models = new Map<string, THREE.BufferGeometry>();
 export async function loadModels(base = "/assets/"): Promise<void> {
   const loader = new GLTFLoader();
   await Promise.all(BUNDLES.map(async (path) => {
-    let timer = 0;
     try {
-      const late = new Promise<never>((_, reject) => { timer = window.setTimeout(() => reject(new Error("timed out")), TIMEOUT_MS); });
-      const gltf = await Promise.race([loader.loadAsync(base + path), late]);
+      const gltf = await loader.parseAsync(await download(base + path), "");
       gltf.scene.traverse((o) => {
         // The loader strips dots from names ("wheelbarrow.wheel") and keeps the original in userData.
         if ((o as THREE.Mesh).isMesh) models.set((o.userData.name as string | undefined) ?? o.name, normalise((o as THREE.Mesh).geometry));
       });
     } catch (err) {
       console.warn(`[models] ${path} not loaded, using the shapes in code`, err);
-    } finally {
-      window.clearTimeout(timer);
     }
   }));
+}
+
+/** Production builds gzip the bundles (vite.config.ts). Hosts don't agree on whether to unpack such a file on the way, so its first bytes decide. */
+async function download(url: string): Promise<ArrayBuffer> {
+  const abort = new AbortController();
+  let timer = 0;
+  const alive = () => { clearTimeout(timer); timer = window.setTimeout(() => abort.abort(new Error("stalled")), STALLED_MS); };
+  alive();
+  try {
+    const res = await fetch(url, { signal: abort.signal });
+    if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
+    const chunks: Uint8Array<ArrayBuffer>[] = [];
+    const reader = res.body.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value as Uint8Array<ArrayBuffer>);
+      alive();
+    }
+    const file = new Blob(chunks), head = new Uint8Array(await file.slice(0, 2).arrayBuffer());
+    if (head[0] !== 0x1f || head[1] !== 0x8b) return await file.arrayBuffer();
+    return await new Response(file.stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** A model's geometry by name: non-indexed; position, normal, color, detailUv, detailLayer. Shared: clone before changing it. */

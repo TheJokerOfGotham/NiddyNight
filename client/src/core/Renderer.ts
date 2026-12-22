@@ -12,9 +12,8 @@ export class Renderer {
   readonly scene = new THREE.Scene();
   readonly camera: THREE.PerspectiveCamera;
   readonly post: PostFX;
-  /** Real-time shadow refresh rate (Hz); 0 = the static shadow map only. */
-  private shadowHz = 0;
-  private lastShadow = 0;
+  /** The settings changed: build every shader before the next picture, not when something first comes into view. */
+  private cold = true;
 
   constructor(container: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
@@ -41,25 +40,20 @@ export class Renderer {
     return this.renderer.domElement;
   }
 
-  /** Pixel ratio, post-processing and shadow refresh from the quality preset. */
+  /** Pixel ratio and post-processing from the quality preset. */
   applyQuality(q: QualitySettings): void {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, q.pixelRatio));
-    this.shadowHz = q.dynamicShadows === "none" ? 0 : q.shadowHz;
     this.camera.far = 400 * q.viewDistance;
     this.camera.updateProjectionMatrix();
     this.resize();
     this.post.setMode(q.post, q.msaa);
-    this.renderer.shadowMap.needsUpdate = true;
+    this.cold = true;
   }
 
   render(): void {
-    // Real-time shadows are refreshed at a fixed rate, not every frame (cost on integrated GPUs).
-    if (this.shadowHz > 0) {
-      const now = performance.now();
-      if (now - this.lastShadow >= 1000 / this.shadowHz) {
-        this.lastShadow = now;
-        this.renderer.shadowMap.needsUpdate = true;
-      }
+    if (this.cold) {
+      this.cold = false;
+      this.post.compile();
     }
     this.renderer.info.reset();
     this.post.render();

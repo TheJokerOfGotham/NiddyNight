@@ -5,13 +5,15 @@ import * as THREE from "three";
  * everything that moves or could move: every prop (originals, players' copies
  * and decoys alike: identical blob for identical type and pose), and every
  * character. One InstancedMesh, one draw call, no allocations per frame.
- * Used where real-time shadows are off (Low; props on Medium).
+ * Used where props and vehicles throw no real shadows (Low, Medium).
  */
 /** Room for every original prop (143 since the prop-variety pass), every copy and decoy, and the characters. */
 const MAX = 224;
 
 export class BlobShadows {
   readonly mesh: THREE.InstancedMesh;
+  /** Off where everything that moves throws a real shadow (High). */
+  enabled = true;
   private n = 0;
   private readonly m = new THREE.Matrix4();
   private readonly q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
@@ -46,7 +48,7 @@ export class BlobShadows {
 
   /** A blob of `radius` under a base point (x, y = the surface it stands on, z). */
   add(x: number, y: number, z: number, radius: number): void {
-    if (this.n >= MAX) return;
+    if (this.n >= MAX || !this.enabled) return;
     // Two identical blobs in the same place (a copy still standing on its original) are drawn once,
     // or the shadow would darken and give the copy away.
     for (let i = 0; i < this.n; i++) {

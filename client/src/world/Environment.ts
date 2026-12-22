@@ -17,8 +17,10 @@ import { DeviceView } from "./DeviceView.js";
 import { DoorView } from "./DoorView.js";
 import { LightView } from "./LightView.js";
 import { BlobShadows } from "./BlobShadows.js";
+import { ShadowRig } from "./ShadowRig.js";
 import { applyDetail, buildDetailTexture, detailUniforms } from "../render/detailTextures.js";
-import { setHeightFog } from "../render/heightFog.js";
+import { recompile, setAir } from "../render/heightFog.js";
+import { setShadowFilter } from "../render/shadowFilter.js";
 import { loadQuality, type QualitySettings } from "../core/quality.js";
 import { modelGeometry } from "../assets/modelLibrary.js";
 import { AssetLoader } from "../assets/AssetLoader.js";
@@ -48,7 +50,7 @@ export interface EnvironmentViews {
   readonly assets: AssetLoader;
   /** Resolves once the decorative assets are in the scene (loaded or fallen back). */
   readonly assetsReady: Promise<void>;
-  /** Off: plants hold still (tests that compare pictures). */
+  /** Off: plants and flames hold still (tests that compare pictures). */
   windy: boolean;
   /** Per-frame animation of environment details (the wind pump's rotor, plants in the wind). */
   update(dt: number): void;
@@ -64,9 +66,9 @@ export interface EnvironmentViews {
  *
  * Lighting budget (cheap by design):
  *  - one directional moonlight whose shadow map is rendered ONCE (the level is
- *    static), so shadows cost nothing per frame;
+ *    static), and a small one per frame for what moves (ShadowRig.ts);
  *  - hemisphere + ambient fill so unlit areas stay readable;
- *  - a handful of unshadowed point lights for warm interiors and spill;
+ *  - a handful of point lights for warm interiors and spill, the nearest with shadows on High;
  *  - glowing windows/lamps are unlit (emissive) geometry, not lights.
  */
 export function buildEnvironment(scene: THREE.Scene, renderer: THREE.WebGLRenderer, map: MapDefinition): EnvironmentViews {
@@ -80,26 +82,8 @@ export function buildEnvironment(scene: THREE.Scene, renderer: THREE.WebGLRender
   scene.add(hemi);
   scene.add(new THREE.AmbientLight(0x384468, 0.95));
 
-  const moon = new THREE.DirectionalLight(0xbccdff, 1.5);
-  const b = map.bounds;
-  const cx = (b.minX + b.maxX) / 2, cz = (b.minZ + b.maxZ) / 2;
-  // From the south-west, 45 degrees up: walls facing it stand out from the ground and from the walls beside them.
-  moon.position.set(cx - 46, 56, cz + 30);
-  moon.target.position.set(cx, 0, cz);
-  moon.castShadow = true;
-  moon.shadow.mapSize.set(2048, 2048);
-  const half = Math.max(b.maxX - b.minX, b.maxZ - b.minZ) / 2 + 6;
-  Object.assign(moon.shadow.camera, { left: -half, right: half, top: half, bottom: -half, near: 10, far: 160 });
-  moon.shadow.bias = -0.0006;
-  moon.shadow.normalBias = 0.03;
-  scene.add(moon, moon.target);
-
-  // Static shadows: the map never changes, so render the shadow map once.
-  renderer.shadowMap.autoUpdate = false;
-  renderer.shadowMap.needsUpdate = true;
-
-  const moonDir = moon.position.clone().sub(moon.target.position).normalize();
-  scene.add(buildSky(renderer, ZENITH, HORIZON, moonDir));
+  const shadows = new ShadowRig(scene, renderer, map);
+  scene.add(buildSky(renderer, ZENITH, HORIZON, shadows.direction));
 
   // One material description for the whole static map AND every prop (originals, copies, decoys): identical look by construction.
   const material = new THREE.MeshLambertMaterial({ vertexColors: true });
@@ -107,6 +91,7 @@ export function buildEnvironment(scene: THREE.Scene, renderer: THREE.WebGLRender
   const world = new MapMesh(material);
   scene.add(world);
   const geo = world.build(map, loadQuality().mapDetail);
+  shadows.addFarm(world);
   const glow = new THREE.Mesh(geo.emissive, new THREE.MeshBasicMaterial({ vertexColors: true }));
   glow.matrixAutoUpdate = false;
   glow.name = "map-emissive";
@@ -117,6 +102,7 @@ export function buildEnvironment(scene: THREE.Scene, renderer: THREE.WebGLRender
     obj.userData.decor = true;
     obj.userData.fullCount = (obj as THREE.InstancedMesh).count;
     scene.add(obj);
+    shadows.addFarm(obj);
   }
 
   // Props: one batched draw call with an identical copy of the map material. (A separate material
@@ -127,6 +113,7 @@ export function buildEnvironment(scene: THREE.Scene, renderer: THREE.WebGLRender
   applyDetail(propMaterial);
   const props = new PropView(map, propMaterial);
   scene.add(props.mesh);
+  shadows.addSolid(props.mesh, true);
 
   // Point lights (switchable groups dim together with their lamps and lit windows).
   const lights = new LightView(scene, map, geo.groups, hemi);
@@ -152,6 +139,7 @@ export function buildEnvironment(scene: THREE.Scene, renderer: THREE.WebGLRender
   const decor = new THREE.Group();
   decor.name = "decor-assets";
   scene.add(decor);
+  shadows.addFarm(decor);
   let rotor: THREE.Object3D | null = null;
   const fromKit = (parts: Record<string, () => import("@niddynight/shared").MapShape[]>) => {
     const g = new THREE.Group();
@@ -192,19 +180,27 @@ export function buildEnvironment(scene: THREE.Scene, renderer: THREE.WebGLRender
       object.rotation.y = 0.9;
       decor.add(object);
     }),
-  ]).then(() => { renderer.shadowMap.needsUpdate = true; });
+  ]).then(() => shadows.addFarm(decor));
 
   // The drivable barn tractor (moves, so not part of the static map).
   const tractor = new TractorView(material);
   scene.add(tractor.root);
   // The broken pickup by the backyard (the same, with smoke).
   const truck = new TruckView(scene, material);
+  shadows.addSolid(tractor.root);
+  shadows.addSolid(truck.root);
   const dog = new DogView(scene);
   const droppings = new Droppings(scene);
   const horses = HORSES.home.map((_, i) => new HorseView(scene, i, droppings));
 
   const cows = COWS.map((_, i) => new CowView(scene, i));
   const milking = COWS.map((_, i) => new MilkingSet(scene, i));
+
+  // Right before every picture: which lamps are lit, and which shadow maps are out of date.
+  scene.onBeforeRender = (_r, _s, camera) => {
+    const now = performance.now() / 1000;
+    shadows.update(camera, now, lights.assign(camera, now));
+  };
 
   const views = {
     props, round, lights, doors, devices, blobs, assets, assetsReady, rain, tractor, truck, dog, horses, cows, milking, droppings,
@@ -217,7 +213,9 @@ export function buildEnvironment(scene: THREE.Scene, renderer: THREE.WebGLRender
     windy: true,
     update: (dt: number) => {
       if (rotor) rotor.rotation.z += dt * 0.7;
-      if (views.windy) updateWind(dt);
+      if (!views.windy) return;
+      updateWind(dt);
+      lights.flicker(dt);
     },
   };
   const applyQuality = (q: QualitySettings) => {
@@ -227,24 +225,23 @@ export function buildEnvironment(scene: THREE.Scene, renderer: THREE.WebGLRender
       detailUniforms.detailMap.value?.dispose();
       detailUniforms.detailMap.value = buildDetailTexture(q.textureSize, Math.min(q.anisotropy, renderer.capabilities.getMaxAnisotropy()));
     }
-    if (q.mapDetail !== world.detail) world.build(map, q.mapDetail);
-    setHeightFog(q.heightFog, scene);
+    if (q.mapDetail !== world.detail) {
+      world.build(map, q.mapDetail);
+      shadows.addFarm(world);
+    }
+    setAir(q.heightFog, q.post === "none", scene);
+    setShadowFilter(q.shadowFilter);
     (scene.fog as THREE.FogExp2).density = baseFog / q.viewDistance;
     for (const m of decorMeshes) {
       // Corn is gameplay cover: always full. Grass, weeds and trees thin out on lower settings.
       m.count = vegetationCount(m, q);
     }
-    if (moon.shadow.mapSize.x !== q.shadowMapSize) {
-      moon.shadow.mapSize.set(q.shadowMapSize, q.shadowMapSize);
-      moon.shadow.map?.dispose();
-      moon.shadow.map = null;
-    }
-    moon.shadow.radius = q.shadowRadius;
-    // Props cast real shadows only when everything does (originals and copies alike); otherwise blob shadows.
-    props.mesh.castShadow = q.dynamicShadows === "all";
+    // Props and vehicles cast real shadows only when everything does (originals and copies alike); otherwise blob shadows.
+    blobs.enabled = q.dynamicShadows !== "all";
     rain.enabled = q.level !== "low";
-    lights.setPoolSize(q.pointLights);
-    renderer.shadowMap.needsUpdate = true;
+    lights.setPoolSize(q.pointLights, q.lampShadows);
+    shadows.applyQuality(q);
+    recompile(scene);
   };
   return views;
 }

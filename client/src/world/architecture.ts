@@ -168,14 +168,16 @@ function casing(h: Hole, solids: Occluders, add: (...s: MapShape[]) => void): vo
   const colours = WALL_COLOURS[h.color]!;
   // How far the lining comes out of the wall on either side: nearly to the front of the casing, over its edge.
   const reach = [-EDGE, -EDGE];
+  const tones: number[] = [];
   for (const side of [-1, 1]) {
     const face = h.at + side * half;
+    const inside = h.axis === "x" ? isInside(mid, face + side * 0.1) : isInside(face + side * 0.1, mid);
+    const color = inside ? colours.inside : colours.casing;
+    tones.push(color);
     const probe = (u: number, y: number) => { const n = face + side * 0.02; return h.axis === "x" ? solids.inside(u, y, n) : solids.inside(n, y, u); };
     // The map already frames some of them.
     if (probe(h.from - 0.05, (h.bottom + h.top) / 2) || probe(mid, h.top + 0.05)) continue;
     reach[side < 0 ? 0 : 1] = 0.024;
-    const inside = h.axis === "x" ? isInside(mid, face + side * 0.1) : isInside(face + side * 0.1, mid);
-    const color = inside ? colours.inside : colours.casing;
     const w = big ? 0.16 : 0.1, d = side * 0.03, foot = window ? h.bottom : h.base;
     add(board(h, h.from - w, h.from, foot, h.top, face, face + d, color), board(h, h.to, h.to + w, foot, h.top, face, face + d, color));
     // The head is a little wider and prouder, with a drip cap over it.
@@ -183,13 +185,16 @@ function casing(h: Hole, solids: Occluders, add: (...s: MapShape[]) => void): vo
     add(board(h, h.from - w - 0.05, h.to + w + 0.05, h.top + w * 1.15, h.top + w * 1.15 + 0.03, face, face + side * 0.04, color));
     if (window) add(board(h, h.from - w - 0.03, h.to + w + 0.03, h.bottom - 0.05, h.bottom, face, face + side * 0.04, color), board(h, h.from - w, h.to + w, h.bottom - 0.13, h.bottom - 0.05, face, face + side * 0.02, color));
   }
-  // Boards lining the opening, so it isn't cut out of wallpaper.
-  const lining = isInside(h.axis === "x" ? mid : h.at, h.axis === "x" ? h.at : mid) ? colours.inside : colours.casing;
+  // Boards lining the opening, so it isn't cut out of wallpaper. Each half has the colour of the casing
+  // on its side: the other colour would show as a bright thread along the casing's edge.
   const t = 0.008, n0 = h.at - half - reach[0]!, n1 = h.at + half + reach[1]!, foot = window ? h.bottom : h.base;
-  add(board(h, h.from, h.from + t, foot, h.top, n0, n1, lining), board(h, h.to - t, h.to, foot, h.top, n0, n1, lining), board(h, h.from, h.to, h.top - t, h.top, n0, n1, lining));
+  const halves = tones[0] === tones[1] ? [[n0, n1, tones[0]!]] as const : [[n0, h.at, tones[0]!], [h.at, n1, tones[1]!]] as const;
+  for (const [a, b, lining] of halves) {
+    add(board(h, h.from, h.from + t, foot, h.top, a, b, lining), board(h, h.to - t, h.to, foot, h.top, a, b, lining), board(h, h.from, h.to, h.top - t, h.top, a, b, lining));
+    if (window) add(board(h, h.from, h.to, h.bottom, h.bottom + t, a, b, lining));
+  }
   if (!window) return;
   // The sash: a frame and a cross, thin enough to look through.
-  add(board(h, h.from, h.to, h.bottom, h.bottom + t, n0, n1, lining));
   const s0 = h.at - 0.045, s1 = h.at + 0.045, f = 0.045, c = 0.02, y = h.bottom + (h.top - h.bottom) * 0.55;
   const sash = h.color === 0x7e2f26 || h.color === 0x8d7d6a ? PAINT : colours.casing;
   add(board(h, h.from, h.from + f, h.bottom, h.top, s0, s1, sash), board(h, h.to - f, h.to, h.bottom, h.top, s0, s1, sash));

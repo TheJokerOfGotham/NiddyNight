@@ -128,7 +128,9 @@ const plan: Array<[number, number, number]> = [
   [-4.6, 1.2, near("drum", -6.5, 3)], [-7.5, -7.4, near("tire", -9.5, -9)], [-4.4, -13.8, near("sack", -4.4, -16.2)],
   [2.4, -11.0, near("tire", 4.6, -11.6)], [-4.5, 11.5, near("wheelbarrow", -5.4, 13.9)],
 ];
-const results = await Promise.all(propBots.map(async (b, i) => { await b.walk([[plan[i]![0], plan[i]![1]]]); return b.transform(plan[i]![2]); }));
+// The garden bench stands in the straight way to the wheelbarrow.
+const AROUND_BENCH: Array<[number, number]> = [[-2.5, 6], [-2.5, 10.5]];
+const results = await Promise.all(propBots.map(async (b, i) => { await b.walk([...(i === 4 ? AROUND_BENCH : []), [plan[i]![0], plan[i]![1]]]); return b.transform(plan[i]![2]); }));
 console.log(`\nIn a room with 5 players transformed into props (${results.filter((r) => r.ok).length}/5 transformed), all moving:`);
 await page2.goto(`${CLIENT_URL}/?debug=1&lineup=skip${QUALITY}`);
 await page2.fill("#name-input", "Perf");

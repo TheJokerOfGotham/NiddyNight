@@ -66,7 +66,7 @@ export function stepMovement(
     state.skillCd = skill.cooldownTicks;
   }
   const bursting = skill?.kind === "burst" && state.skillTicks > 0;
-  // A slam holds the hunter in place for its wind-up and recovery: no walking, no jumping.
+  // A slam holds the hunter in place for its recovery: no walking, no jumping.
   if (skill?.kind === "slam" && state.skillTicks > 0) b &= ~(Button.Forward | Button.Back | Button.Left | Button.Right | Button.Jump | Button.Sprint);
 
   // --- Wish direction from buttons and yaw (yaw 0 looks down -Z). ---

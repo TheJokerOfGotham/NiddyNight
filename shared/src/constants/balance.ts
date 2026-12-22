@@ -454,13 +454,12 @@ export const BALANCE = {
       /** How long the hunter's HUD shows the result (client, seconds). */
       resultSeconds: 3,
     },
-    /** Hunter, F: wind-up, shockwave, recovery. The hunter can't move or swing during wind-up and recovery. */
+    /** Hunter, F: a shockwave at the press (no wind-up, so nobody can run from it), then a recovery without moving or swinging. */
     slam: {
-      windupTicks: 36,
-      recoveryTicks: 48,
+      recoveryTicks: 24,
       cooldownTicks: 18 * 60,
-      /** Danger radius around the hunter's body centre (3D, metres, like the scan; walls and floors shield); shown to everyone during the wind-up. */
-      radius: 4.5,
+      /** Reach around the hunter's body centre (3D, metres, like the scan; walls and floors shield). Shorter than the scan's. */
+      radius: 7,
       knockbackHorizontal: 6.5,
       knockbackVertical: 4,
       knockbackTilt: 5,

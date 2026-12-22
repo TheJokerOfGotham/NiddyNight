@@ -170,8 +170,8 @@ for (const [label, prop] of [["small", SMALL], ["medium", MEDIUM], ["large", LAR
   check(`the stun lasts exactly ${HJ.stunTicks / 60} s (${HJ.stunTicks} ticks)`, frames === HJ.stunTicks, `${frames} ticks`);
   check("while stunned the hunter can't walk, jump or slam", moved < 0.02 && rose < 0.02 && slam === 0, `moved ${moved.toFixed(3)} m, rose ${rose.toFixed(3)} m`);
   // A slam held through the stun fires when it ends if its cooldown ran out meanwhile (short testing-branch
-  // cooldown): let its wind-up and recovery pass too.
-  w.run(30 + BALANCE.abilities.slam.windupTicks + BALANCE.abilities.slam.recoveryTicks);
+  // cooldown): let its recovery pass too.
+  w.run(30 + BALANCE.abilities.slam.recoveryTicks);
   check("after the stun the hunter moves again", Math.hypot(hunterAt(w).x - h0.x, hunterAt(w).z - h0.z) > 0.5);
   check("the copy of the state used by prediction carries the stun", copyMoveState({ ...createMoveState(), stun: 37 }, createMoveState()).stun === 37);
 }

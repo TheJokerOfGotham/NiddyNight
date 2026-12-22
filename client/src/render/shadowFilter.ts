@@ -8,14 +8,14 @@ import * as THREE from "three";
  * over the shadow map's texels, so edges are smooth and stay where they are.
  *
  *  - soft:    a 4 x 4 texel tent from four samples (Medium);
- *  - crisp:   the same for the farm, one hardware-filtered sample for what moves (Low);
+ *  - light:   the same for the farm, one hardware-filtered sample for what moves (Low);
  *  - contact: the same close to what casts the shadow, and an 8 x 8 tent further away from it: a post is
  *             sharp at its foot, a roof or a tree top throws a soft edge (High).
  *
  * The moon's shadow is read from two maps: the farm, drawn once, and what moves (ShadowRig.ts). The
  * second belongs to a light that shines nothing: it only lends its map.
  */
-export type ShadowFilter = "crisp" | "soft" | "contact";
+export type ShadowFilter = "light" | "soft" | "contact";
 
 const ORIGINAL = { pars: THREE.ShaderChunk.shadowmap_pars_fragment, lights: THREE.ShaderChunk.lights_fragment_begin };
 
@@ -45,7 +45,7 @@ float tent8(sampler2DShadow map, vec2 size, vec3 at) {
 }`;
 
 const READ: Record<ShadowFilter, string> = {
-  crisp: `if (shadowRadius > 1.5) shadow = tent4(shadowMap, shadowMapSize, shadowCoord.xyz);
+  light: `if (shadowRadius > 1.5) shadow = tent4(shadowMap, shadowMapSize, shadowCoord.xyz);
   else shadow = texture(shadowMap, shadowCoord.xyz);`,
   soft: "shadow = tent4(shadowMap, shadowMapSize, shadowCoord.xyz);",
   contact: `if (shadowRadius > 1.5) {

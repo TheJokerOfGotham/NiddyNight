@@ -83,6 +83,8 @@ const GradeShader = {
       vec3 col = nightGrade(mix(lin * 12.92, 1.055 * pow(lin, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), lin)));
       vec2 d = vUv - 0.5;
       gl_FragColor = vec4(col * (1.0 - vignette * smoothstep(0.35, 0.85, length(d * vec2(1.15, 1.0)))), 1.0);
+      // Half a step of noise: the night sky and the fog are too dark and smooth for 8 bits, and would show bands.
+      gl_FragColor.rgb += (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.0;
     }`,
 };
 

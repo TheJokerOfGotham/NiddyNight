@@ -11,7 +11,6 @@
 export const GRADE_GLSL = /* glsl */ `
 vec3 nightGrade(vec3 c) {
   c = mat3(vec3(0.99507, 0.02020, 0.01720), vec3(0.07306, 1.01294, 0.05786), vec3(0.00738, 0.00686, 0.93194)) * c + vec3(-0.01718, -0.01250, -0.00005);
-  // Half a step of noise: the night sky and the fog are too dark and smooth for 8 bits, and would show bands.
-  return max(c + (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.0, 0.0);
+  return max(c, 0.0);
 }
 `;

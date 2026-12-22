@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import type { MapDefinition } from "@niddynight/shared";
+import type { MapDefinition, MapShape } from "@niddynight/shared";
 import type { QualitySettings } from "../core/quality.js";
 import { surfaceOf } from "../render/surfaces.js";
 import { buildShapesGeometry } from "./staticGeometry.js";
@@ -9,6 +9,9 @@ import { buildShapesGeometry } from "./staticGeometry.js";
  * as well (what the player's camera and raycasts see).
  */
 const FARM = 1, MOVER = 2, INDOOR = 3;
+
+/** What walls are made of. */
+const WALLS = new Set(["siding", "wallpaper", "boards"]);
 
 /** The map of what moves covers this far (m) around a point ahead of the camera, the same on every setting. */
 const REACH = 30, AHEAD = 0.35;
@@ -88,21 +91,30 @@ export class ShadowRig {
     scene.add(moon, moon.target, movers, movers.target);
     renderer.shadowMap.autoUpdate = false;
 
+    const hidden = (name: string, layer: number, shapes: MapShape[]) => {
+      const mesh = new THREE.Mesh(buildShapesGeometry(shapes), new THREE.MeshBasicMaterial());
+      mesh.name = name;
+      mesh.matrixAutoUpdate = false;
+      mesh.castShadow = true;
+      mesh.layers.set(layer);
+      scene.add(mesh);
+      return mesh;
+    };
+    // The rail of the barn's sliding doors hangs a hand's breadth off the wall. The moon shines through a slit
+    // narrower than a texel of its map, which drew a row of dots on the floor: for the shadow, rail and wall meet.
+    this.farm.add(hidden("moon-shadow-casters", FARM, map.shapes.flatMap((s): MapShape[] =>
+      s.kind === "box" && s.collide === false && !s.rot && !s.emissive && s.size[0] < 0.1 && s.size[1] <= 0.11 && s.size[2] > 5 ? [{ ...s, size: [s.size[0] + 0.3, s.size[1], s.size[2]] }] : [])));
+
     // Furniture and posts, for the lamps on High: shapes in code are plenty for a soft shadow.
-    const furniture = new THREE.Mesh(buildShapesGeometry(map.shapes.filter((s) => {
+    hidden("lamp-shadow-casters", INDOOR, map.shapes.filter((s) => {
       if (s.visible === false || s.emissive || s.kind === "ramp" || s.kind === "hip") return false;
       if (s.skin) return true;
       const surface = surfaceOf(s);
-      if (surface === "siding" || surface === "wallpaper" || surface === "boards" || surface === "grass" || surface === "soil" || surface === "shingles") return false;
+      if (WALLS.has(surface) || surface === "grass" || surface === "soil" || surface === "shingles") return false;
       const size = s.kind === "box" ? [...s.size].sort((a, c) => a - c) : s.kind === "cylinder" ? [s.radius * 2, s.radius * 2, s.height] : [9, 9, 9];
       // Boxes to stand things on, posts and rails; not floors, walls and ceilings.
       return size[1]! <= 1.3 && size[2]! <= 5 && size[0]! > 0.03;
-    })), new THREE.MeshBasicMaterial());
-    furniture.name = "lamp-shadow-casters";
-    furniture.matrixAutoUpdate = false;
-    furniture.castShadow = true;
-    furniture.layers.set(INDOOR);
-    scene.add(furniture);
+    }));
   }
 
   /** The direction to the moon. */

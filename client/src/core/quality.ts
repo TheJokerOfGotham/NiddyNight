@@ -60,7 +60,7 @@ export interface QualitySettings {
 
 export const QUALITY_PRESETS: Record<QualityLevel, QualitySettings> = {
   low: {
-    level: "low", pixelRatio: 1, shadowMapSize: 2048, shadowFilter: "crisp", moverShadowSize: 1024, dynamicShadows: "none", lampShadows: 0, viewDistance: 0.75,
+    level: "low", pixelRatio: 1, shadowMapSize: 2048, shadowFilter: "light", moverShadowSize: 1024, dynamicShadows: "none", lampShadows: 0, viewDistance: 0.75,
     heightFog: false, vegetation: 0.45, grassDistance: 28, post: "none", msaa: 0, mapDetail: "coarse", textureSize: 64, anisotropy: 1,
     propDistance: { small: 45, medium: 58, large: 75 },
     pointLights: 5,

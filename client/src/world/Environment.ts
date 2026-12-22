@@ -187,8 +187,8 @@ export function buildEnvironment(scene: THREE.Scene, renderer: THREE.WebGLRender
   scene.add(tractor.root);
   // The broken pickup by the backyard (the same, with smoke).
   const truck = new TruckView(scene, material);
-  shadows.addSolid(tractor.root);
-  shadows.addSolid(truck.root);
+  shadows.addSolid(tractor.root, true);
+  shadows.addSolid(truck.root, true);
   const dog = new DogView(scene);
   const droppings = new Droppings(scene);
   const horses = HORSES.home.map((_, i) => new HorseView(scene, i, droppings));

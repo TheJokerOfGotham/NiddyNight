@@ -107,6 +107,15 @@ try {
     const free = others.every((v) => { let any = false; v.room.state.players.forEach((p) => { if (p.pick === "hunter") any = true; }); return !any; });
     check("the hunter leaving frees the slot for everyone", free);
 
+    // Changing your name: cleaned like at joining, seen by everyone, junk ignored.
+    const named = others[0]!, nameSeen = () => others.map((v) => v.room.state.players.get(named.id)?.name);
+    named.room.send(ClientMessage.Rename, "  New\u0007 name that is far too long  ");
+    const cleaned = "New name that is";
+    const renamed = await waitFor(() => nameSeen().every((x) => x === cleaned), 1500);
+    for (const junk of ["", "   ", 7, { name: "x" }, null]) named.room.send(ClientMessage.Rename, junk);
+    await sleep(300);
+    check("a new name is cleaned and seen by everyone; empty or invalid ones change nothing", renamed && nameSeen().every((x) => x === cleaned), nameSeen().join(","));
+
     // Invalid assignments are ignored.
     const loser = others.find((x) => pickOf(A, x.id) === "")!;
     loser.room.send(ClientMessage.PickRole, "spectator");
@@ -130,8 +139,10 @@ try {
     const live = await waitFor(() => others.every((x) => x.room.state.phase === "preparation"), (BALANCE.match.countdownTicks / 60) * 1000 + 3000);
     const roles = others.map((x) => A.room.state.players.get(x.id)?.role);
     check("the match starts with the picker as hunter, the rest survivors", live && roles[0] === "hunter" && roles.slice(1).every((r) => r === "survivor"), roles.join(","));
+    named.room.send(ClientMessage.Rename, "Too late");
     others[1]!.pickRole("hunter");
     await waitFor(() => noticesOf(others[1]!, "role_locked") > 0, 1500);
+    check("names are locked during a match", nameSeen().every((x) => x === cleaned), nameSeen().join(","));
     check("roles are locked during a match", noticesOf(others[1]!, "role_locked") === 1 && pickOf(A, others[1]!.id) === "survivor");
     await leaveAll(b);
   }

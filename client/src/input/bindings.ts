@@ -18,40 +18,39 @@ import { Button } from "@niddynight/shared";
 export type KeyAction =
   | "forward" | "back" | "left" | "right" | "jump" | "sprint" | "roll"
   | "interact" | "revert" | "ability1" | "ability2"
-  | "ready" | "mic" | "global" | "sound" | "netstats" | "colliders";
+  | "ready" | "mic" | "global" | "map" | "sound" | "netstats" | "colliders";
 
-export type PadAction = "jump" | "revert" | "interact" | "ability1" | "ability2" | "sprint" | "primary" | "ready" | "mic" | "global";
+export type PadAction = "jump" | "revert" | "interact" | "ability1" | "ability2" | "sprint" | "primary" | "ready" | "mic" | "global" | "map";
 
 export type BindGroup = "move" | "act" | "social" | "system";
 
 export interface KeyActionInfo {
   id: KeyAction;
   label: string;
-  /** What it does, shown under the label in the settings. */
-  desc: string;
   group: BindGroup;
   /** The gameplay button it holds down (sampled every tick), if any. */
   button?: number;
 }
 
 export const KEY_ACTIONS: readonly KeyActionInfo[] = [
-  { id: "forward", label: "Move forward", desc: "Vehicles: drive", group: "move", button: Button.Forward },
-  { id: "back", label: "Move back", desc: "Vehicles: brake / reverse", group: "move", button: Button.Back },
-  { id: "left", label: "Move left", desc: "Vehicles: steer", group: "move", button: Button.Left },
-  { id: "right", label: "Move right", desc: "Vehicles: steer", group: "move", button: Button.Right },
-  { id: "jump", label: "Jump", desc: "Land on the hunter's head as a prop to stun them", group: "move", button: Button.Jump },
-  { id: "sprint", label: "Sprint", desc: "Normal form; survivors tire after about 4 s", group: "move", button: Button.Sprint },
-  { id: "roll", label: "Roll", desc: "Round props only", group: "move", button: Button.Roll },
-  { id: "interact", label: "Interact", desc: "Hold: repair, gate switch, rescue, lock up · Tap: pick up / put down, doors, lights, distractions, skill checks", group: "act", button: Button.Interact },
-  { id: "revert", label: "Return to normal form", desc: "Drop your disguise", group: "act", button: Button.Revert },
-  { id: "ability1", label: "Ability 1", desc: "Hunter: Prop Scan · Survivor (disguised): Decoy", group: "act", button: Button.Ability1 },
-  { id: "ability2", label: "Ability 2", desc: "Hunter: Ground Slam · Survivor (disguised): Burst", group: "act", button: Button.Ability2 },
-  { id: "ready", label: "Ready / not ready", desc: "Farm warm-up; in the lineup: go to the farm", group: "social" },
-  { id: "mic", label: "Mute microphone", desc: "Voice chat", group: "social" },
-  { id: "global", label: "Global voice", desc: "In a match: everyone hears everyone", group: "social" },
-  { id: "sound", label: "Sound on / off", desc: "All game sound", group: "system" },
-  { id: "netstats", label: "Network stats", desc: "Ping, frame rate, prediction", group: "system" },
-  { id: "colliders", label: "Collision outlines", desc: "Testing build: red outlines of every collision shape", group: "system" },
+  { id: "forward", label: "Forward", group: "move", button: Button.Forward },
+  { id: "back", label: "Back", group: "move", button: Button.Back },
+  { id: "left", label: "Left", group: "move", button: Button.Left },
+  { id: "right", label: "Right", group: "move", button: Button.Right },
+  { id: "jump", label: "Jump", group: "move", button: Button.Jump },
+  { id: "sprint", label: "Sprint", group: "move", button: Button.Sprint },
+  { id: "roll", label: "Roll", group: "move", button: Button.Roll },
+  { id: "interact", label: "Interact", group: "act", button: Button.Interact },
+  { id: "revert", label: "Drop disguise", group: "act", button: Button.Revert },
+  { id: "ability1", label: "Decoy / Scan", group: "act", button: Button.Ability1 },
+  { id: "ability2", label: "Burst / Slam", group: "act", button: Button.Ability2 },
+  { id: "ready", label: "Ready", group: "social" },
+  { id: "mic", label: "Mute mic", group: "social" },
+  { id: "global", label: "Talk to all", group: "social" },
+  { id: "map", label: "Map", group: "social" },
+  { id: "sound", label: "Mute sound", group: "system" },
+  { id: "netstats", label: "Network stats", group: "system" },
+  { id: "colliders", label: "Collision outlines", group: "system" },
 ];
 
 export const DEFAULT_KEYS: Readonly<Record<KeyAction, readonly [string | null, string | null]>> = {
@@ -69,7 +68,8 @@ export const DEFAULT_KEYS: Readonly<Record<KeyAction, readonly [string | null, s
   ready: ["Enter", null],
   mic: ["KeyT", null],
   global: ["KeyV", null],
-  sound: ["KeyM", null],
+  map: ["KeyM", null],
+  sound: ["KeyN", null],
   netstats: ["F3", null],
   colliders: ["F4", null],
 };
@@ -83,22 +83,22 @@ export const PAD_BUTTON = {
 export interface PadActionInfo {
   id: PadAction;
   label: string;
-  desc: string;
   /** Gameplay buttons held while the pad button is down (one-shot actions have none). */
   buttons?: number;
 }
 
 export const PAD_ACTIONS: readonly PadActionInfo[] = [
-  { id: "primary", label: "Copy prop / swing", desc: "Survivor: become the prop under the crosshair · Hunter: swing · Vehicles: drive" },
-  { id: "jump", label: "Jump", desc: "Land on the hunter's head as a prop to stun them", buttons: Button.Jump },
-  { id: "sprint", label: "Sprint / roll", desc: "Sprint in normal form · roll as a round prop · Vehicles: brake / reverse", buttons: Button.Sprint | Button.Roll },
-  { id: "interact", label: "Interact", desc: "Hold: repair, gate switch, rescue, lock up · Press: pick up / put down, doors, lights, skill checks", buttons: Button.Interact },
-  { id: "revert", label: "Return to normal form", desc: "Drop your disguise", buttons: Button.Revert },
-  { id: "ability1", label: "Ability 1", desc: "Hunter: Prop Scan · Survivor (disguised): Decoy", buttons: Button.Ability1 },
-  { id: "ability2", label: "Ability 2", desc: "Hunter: Ground Slam · Survivor (disguised): Burst", buttons: Button.Ability2 },
-  { id: "ready", label: "Ready / not ready", desc: "Farm warm-up", },
-  { id: "mic", label: "Mute microphone", desc: "Voice chat" },
-  { id: "global", label: "Global voice", desc: "In a match: everyone hears everyone" },
+  { id: "primary", label: "Copy / Swing" },
+  { id: "jump", label: "Jump", buttons: Button.Jump },
+  { id: "sprint", label: "Sprint / Roll", buttons: Button.Sprint | Button.Roll },
+  { id: "interact", label: "Interact", buttons: Button.Interact },
+  { id: "revert", label: "Drop disguise", buttons: Button.Revert },
+  { id: "ability1", label: "Decoy / Scan", buttons: Button.Ability1 },
+  { id: "ability2", label: "Burst / Slam", buttons: Button.Ability2 },
+  { id: "ready", label: "Ready" },
+  { id: "mic", label: "Mute mic" },
+  { id: "global", label: "Talk to all" },
+  { id: "map", label: "Map" },
 ];
 
 export const DEFAULT_PAD: Readonly<Record<PadAction, number>> = {
@@ -112,10 +112,11 @@ export const DEFAULT_PAD: Readonly<Record<PadAction, number>> = {
   ready: PAD_BUTTON.Y,
   mic: PAD_BUTTON.Up,
   global: PAD_BUTTON.Down,
+  map: PAD_BUTTON.View,
 };
 
-/** Pad buttons that can't be bound: the menu buttons and the guide button. */
-export const RESERVED_PAD = new Set<number>([PAD_BUTTON.Start, PAD_BUTTON.View, PAD_BUTTON.Home]);
+/** Pad buttons that can't be bound: the menu button and the guide button. */
+export const RESERVED_PAD = new Set<number>([PAD_BUTTON.Start, PAD_BUTTON.Home]);
 
 /** Keys that can't be bound: Esc (menu / pointer lock), Tab (focus), browser and OS keys. */
 const RESERVED_KEYS = new Set(["Escape", "Tab", "F1", "F5", "F11", "F12", "MetaLeft", "MetaRight", "ContextMenu", "CapsLock", "NumLock", "ScrollLock", "PrintScreen", "Pause"]);
@@ -169,6 +170,9 @@ function loadKeys(): KeyMap {
   try {
     const raw = JSON.parse(localStorage.getItem(KEYS_STORAGE) ?? "null") as unknown;
     if (raw && typeof raw === "object") {
+      // Saved before the map had a key: M was "Mute sound" then. The map gets it, and sound its new default.
+      const old = raw as Record<string, unknown>;
+      if (!("map" in old) && Array.isArray(old.sound) && old.sound[0] === "KeyM") delete old.sound;
       for (const a of Object.keys(out) as KeyAction[]) {
         const v = (raw as Record<string, unknown>)[a];
         if (Array.isArray(v) && v.length === 2 && v.every((c) => c === null || (typeof c === "string" && !isReservedKey(c)))) out[a] = [v[0] as string | null, v[1] as string | null];
@@ -266,7 +270,7 @@ export class Bindings {
 
   /** Bind `code` to one slot of an action; a key used elsewhere swaps over (that action gets this slot's old key). */
   setKey(action: KeyAction, slot: 0 | 1, code: string): RebindResult {
-    if (isReservedKey(code)) return { ok: false, reason: `${keyName(code)} can't be bound` };
+    if (isReservedKey(code)) return { ok: false, reason: `${keyName(code)} is taken` };
     const old = this.keys[action][slot];
     if (old === code) return { ok: true };
     let swappedWith: string | undefined;
@@ -296,7 +300,7 @@ export class Bindings {
 
   /** Bind a pad button; a button used by another action swaps over. */
   setPad(action: PadAction, button: number): RebindResult {
-    if (RESERVED_PAD.has(button) || button < 0 || button > 15) return { ok: false, reason: "That button is kept for the menu" };
+    if (RESERVED_PAD.has(button) || button < 0 || button > 15) return { ok: false, reason: "That button is taken" };
     const old = this.pad[action];
     if (old === button) return { ok: true };
     let swappedWith: string | undefined;

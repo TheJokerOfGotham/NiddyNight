@@ -10,7 +10,7 @@ export interface LobbyActions {
   join(code: string, name: string): Promise<void>;
 }
 
-/** Create/join screen. Owns no networking itself; it calls the provided actions. */
+/** Title screen: the main list, and the Join room page (its five slots). Owns no networking itself; it calls the provided actions. */
 export class Lobby {
   private readonly root = el("lobby");
   private readonly nameInput = el<HTMLInputElement>("name-input");
@@ -19,6 +19,8 @@ export class Lobby {
   private readonly joinBtn = el<HTMLButtonElement>("join-btn");
   private readonly errorText = el("lobby-error");
   private readonly statusText = el("lobby-status");
+  private readonly slots = el("code-slots");
+  private nav: MenuNav | null = null;
 
   constructor(private readonly actions: LobbyActions, private readonly serverUrl = "") {
     void this.probe();
@@ -26,10 +28,16 @@ export class Lobby {
     // Support invite links: ?room=CODE prefills the code field.
     const invited = new URLSearchParams(window.location.search).get("room");
     if (invited) this.codeInput.value = normalizeRoomCode(invited);
+    this.slots.replaceChildren(...Array.from({ length: ROOM_CODE_LENGTH }, () => document.createElement("span")));
+    this.showJoin(!!invited);
 
     this.codeInput.addEventListener("input", () => {
       this.codeInput.value = normalizeRoomCode(this.codeInput.value);
+      this.errorText.textContent = "";
+      this.renderCode();
     });
+    el("join-open").addEventListener("click", () => this.showJoin(true));
+    el("join-back").addEventListener("click", () => this.showJoin(false));
     this.createBtn.addEventListener("click", () => void this.run(() => this.actions.create(this.name()), "Creating room…"));
     this.joinBtn.addEventListener("click", () => this.submitJoin());
     this.codeInput.addEventListener("keydown", (e) => {
@@ -37,16 +45,48 @@ export class Lobby {
     });
   }
 
+  private get joining(): boolean {
+    return !el("join-page").hidden;
+  }
+
+  /** The Join room page, or back to the main list. */
+  private showJoin(on: boolean): void {
+    const from = this.joining;
+    el("home-page").hidden = on;
+    el("name-field").hidden = on;
+    el("join-page").hidden = !on;
+    el("join-back").hidden = this.joinBtn.hidden = !on;
+    this.errorText.textContent = "";
+    this.renderCode();
+    this.nav?.refocus(on ? this.codeInput : from ? el("join-open") : null);
+    if (on) this.codeInput.focus({ preventScroll: true });
+    else this.codeInput.blur();
+  }
+
+  /** The typed letters over their lines; Join waits for all five. */
+  private renderCode(): void {
+    const code = this.codeInput.value;
+    [...this.slots.children].forEach((s, i) => {
+      s.textContent = code[i] ?? "";
+      s.className = i < code.length ? "full" : i === code.length ? "next" : "";
+    });
+    this.joinBtn.disabled = this.busy || code.length !== ROOM_CODE_LENGTH;
+  }
+
   /**
    * Controller / keyboard navigation of the title menu. A on a text field
    * opens the on-screen keyboard; a full room code then moves on to Join.
    */
   attachNav(nav: MenuNav, osk: OnScreenKeyboard, openSettings: () => void): void {
+    this.nav = nav;
     el("settings-title").addEventListener("click", openSettings);
     nav.register({
       id: "title", root: this.root, z: 10,
       isOpen: () => !this.root.hidden,
-      initial: () => (this.createBtn.disabled ? this.nameInput : this.createBtn),
+      enterSelects: () => true,
+      escBack: () => this.joining,
+      back: () => { if (this.joining && !this.busy) this.showJoin(false); },
+      initial: () => (this.joining ? this.codeInput : this.createBtn.disabled ? this.nameInput : this.createBtn),
       activate: (target, via) => {
         if (via !== "pad") return false;
         if (target === this.nameInput) { osk.open(this.nameInput, "name", "Your name"); return true; }
@@ -61,9 +101,9 @@ export class Lobby {
     });
   }
 
-  /** Is the game server reachable? (A plain HTTP request to its host; any answer means it's up.) */
+  /** Is the game server reachable? Said only when it is not. (A plain HTTP request to its host; any answer means it's up.) */
   private async probe(): Promise<void> {
-    const dot = el("server-dot"), text = el("server-status");
+    const text = el("server-status");
     if (!this.serverUrl) return;
     const http = this.serverUrl.replace(/^ws/, "http");
     try {
@@ -71,11 +111,12 @@ export class Lobby {
       const timer = window.setTimeout(() => ctrl.abort(), 4000);
       await fetch(http, { mode: "no-cors", signal: ctrl.signal });
       window.clearTimeout(timer);
-      dot.className = "dot-status ok";
-      text.textContent = "Server online";
+      text.textContent = "";
+      text.hidden = true;
     } catch {
-      dot.className = "dot-status bad";
-      text.textContent = `Can't reach the game server (${this.serverUrl})`;
+      text.textContent = "The game server isn't answering";
+      text.title = this.serverUrl;
+      text.hidden = false;
     }
   }
 
@@ -89,10 +130,20 @@ export class Lobby {
 
   hide(): void {
     this.root.hidden = true;
+    this.showJoin(false); // the next visit starts at the main list (the first one may be an invite link's Join room)
   }
 
+  private busy = false;
+
   private submitJoin(): void {
+    if (this.joinBtn.disabled) return;
     void this.run(() => this.actions.join(this.codeInput.value, this.name()), "Joining…");
+  }
+
+  /** The name was changed in a room: it is the one for the next room too. */
+  setName(name: string): void {
+    this.nameInput.value = name;
+    safeStorageSet(NAME_KEY, name);
   }
 
   private name(): string {
@@ -115,8 +166,9 @@ export class Lobby {
   }
 
   private setBusy(busy: boolean): void {
+    this.busy = busy;
     this.createBtn.disabled = busy;
-    this.joinBtn.disabled = busy;
+    this.renderCode();
   }
 }
 

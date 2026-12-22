@@ -98,9 +98,9 @@ LAN can open `http://<your-LAN-IP>:5173` and connect automatically.
 
 ## Controls
 
-These are the default keys. Every keyboard action can be **rebound** in **Settings → Controls**
-(a primary and an alternate key each) and every controller action in **Settings → Controller**;
-picking a key that is already in use swaps the two, and **Reset to defaults** restores this table.
+These are the default keys. Every keyboard action can be **rebound** in **Settings → Controls → Keyboard**
+(a primary and an alternate key each) and every controller action in **Settings → Controls → Controller**;
+picking a key that is already in use swaps the two, and **Reset** restores this table.
 Bindings are remembered on this computer (`niddynight.keys`, `niddynight.padmap`;
 `client/src/input/bindings.ts`). Hints, prompts and the tutorial always show your own keys.
 
@@ -113,11 +113,11 @@ Bindings are remembered on this computer (`niddynight.keys`, `niddynight.padmap`
 | Shift | Sprint (humans and the hunter; props can't sprint) |
 | C | **Rollable prop** (barrel, drum, tyre, keg, bucket, cans, log stump, propane tank) moving at least 60% of walk speed: press to tip onto its side and roll; **press again to stand back up**. A press held before you move off tips it as soon as you're fast enough; holding C never toggles twice. While lying: W/S push, A/D or mouse steer, Space stands up (or hops while rolling fast) |
 | Enter | Lineup: go to the farm (after picking a role). Farm warm-up: ready / not ready |
-| 1 · 2 | Lineup: pick **Survivor** · **Hunter** |
-| T | Mute / unmute your microphone (also the **Mic** buttons on the lobby panel and voice widget) |
+| 1 · 2 (or ↑ · ↓) | Lineup: pick **Survivor** · **Hunter** |
+| T | Mute / unmute your microphone (also the microphone icon in the lineup and Settings → Audio) |
 | V | During a match: switch **Global Voice** on / off for the whole room |
 | Left click | **Survivor** (and everyone in the lobby): become a copy of the prop under the crosshair (the crosshair opens into an **amber ring** over one you can copy, a **slashed red ring** over one someone is already copying, or over their copy); clicking another prop while transformed switches. **Hunter:** swing the club. **Spectating:** watch the next player |
-| 1–9 / click a name | **Out of the round (eliminated or escaped):** watch that teammate. The **spectate bar** (bottom right) lists the survivors still in play, numbered, with the watched one highlighted; it stays clickable with the mouse released (Esc) |
+| 1–9 / click a name | **Out of the round (eliminated or escaped):** watch that teammate. The **spectate bar** (bottom left) lists the survivors still in play, with the watched one highlighted; it stays clickable with the mouse released (Esc) |
 | R | Return to normal form (the copy disappears, you stand where it was) |
 | E (hold) | **Survivor:** work a machine, open a powered escape gate at its switch, or rescue at a prison lock (gates and rescues also work while disguised; machines only in human form). **Hunter:** lock up the carried survivor at a prison lock |
 | E (press, hunter) | Pick up a downed survivor within reach (one press); while carrying, away from a prison lock, put them down again |
@@ -125,8 +125,9 @@ Bindings are remembered on this computer (`niddynight.keys`, `niddynight.padmap`
 | E (press) | Open / close a door, flip a light switch; **survivor:** rig a distraction (it goes off 3 s later), milk a cow (once a round), or put hay in its trough. A hold-E channel nearby always wins. With none of those in reach: open / close a **small cupboard** (an original or anyone's copy), or send a **birdhouse**'s birds flying |
 | Q | **Hunter:** Prop Scan. **Survivor (disguised):** drop a decoy |
 | F | **Hunter:** Ground Slam. **Survivor (disguised):** burst |
-| M | Mute / unmute (volume sliders in the Esc menu's Audio tab; graphics quality in its Graphics tab) |
-| Esc | Release the mouse / open the menu (Leave room is here and asks to confirm; on the farm warm-up also **Back to lineup**). In the lineup the cursor is free and Esc opens / closes the menu |
+| M | The whole map, over the scene; again to close it (play goes on) |
+| N | Mute / unmute the sound (volumes in Settings → Audio; quality and full screen in Settings → Graphics) |
+| Esc | Open the menu, and close it again: straight back to play (in full screen in Chrome or Edge too, without leaving it; hold Esc to leave full screen). You stand still while the menu is open (Leave room is here and asks to confirm; on the farm warm-up **Room → Change role** goes back to the lineup). In the lineup the cursor is free and Esc opens / closes the menu |
 | F3 | Network stats overlay (fps, ping, pending inputs, prediction corrections) |
 | F4 | Playtest view: red collision outlines and object id labels (off by default, remembered; see [docs/TESTING_BRANCH.md](docs/TESTING_BRANCH.md)) |
 
@@ -141,8 +142,8 @@ numbers in the input frame. No pointer lock is needed: once you play on the cont
 BETOP or ShanWan come through raw, so B reads as A, RB as RT and RT as Start) are translated to
 the standard layout first (`client/src/player/padLayouts.ts`): by the browser's own mapping, a
 known USB id, or the pad's shape (Xbox raw, generic Android-style HID gamepad, DirectInput). If a
-pad is still read wrong, pick its layout under **Controller layout** in the controls guide
-(remembered per controller); the line below it names the pad and shows the buttons held right now.
+pad is still read wrong, pick its layout under **Layout** in Settings → Controls → Controller
+(remembered per controller); the line beside the title names the pad and shows the buttons held right now.
 
 | Controller | Action |
 |---|---|
@@ -155,37 +156,37 @@ pad is still read wrong, pick its layout under **Controller layout** in the cont
 | Y (△) | Ready / not ready (farm warm-up) |
 | LB (L1) · RB (R1) | Hunter: Prop Scan · Ground Slam · Survivor (disguised): decoy · burst |
 | D-pad ↑ · ↓ | Mute your mic · Global Voice on/off |
+| View (Create) | The whole map, open / close |
 | D-pad ← · → | Lineup: Survivor · Hunter · spectating: switch who you watch (also LB / RB) |
 | On the tractor | RT (R2) drive · LT (L2) brake / reverse · left stick steer, all analog (the triggers follow the RT / LT bindings above; the stick pushed up or down drives too) · X (□) get off |
-| Start | Menu: D-pad / left stick move between controls (← / → also move sliders and lists), A chooses, B goes back, LB / RB switch tabs |
+| Start | Menu: D-pad / left stick move between controls (← / → also move sliders and lists), A chooses, B goes back |
 
-In the lineup **A** goes to the farm. The How to Play slides take ← / → and B. The whole game,
+In the lineup **A** goes to the farm and **Y** changes your name. The How to play slides take ← / → and B. The whole game,
 title screen included, works on a controller alone: **A on the name or room-code field opens an
 on-screen keyboard** (A types, X deletes, Y adds a space, Start or Done finishes; a complete room
 code moves on to Join).
 
-**Menus work the same on every input** (`client/src/ui/MenuNav.ts`): a lantern-lit highlight
-moves with the D-pad / left stick or the arrow keys (Tab too), A or Enter selects, B or Esc goes
-back, LB / RB or PgUp / PgDn switch tabs, and the mouse hovers and clicks as usual. A bar at the
-bottom of the screen shows those buttons for the device you're on.
+**Menus work the same on every input** (`client/src/ui/MenuNav.ts`): the highlight (white, with an
+amber dot) moves with the D-pad / left stick or the arrow keys (Tab too), A or Enter selects, B or
+Esc goes back one list, and the mouse hovers and clicks as usual.
 
 **Settings** (the Esc / Start menu, and **Settings** on the title screen;
-`client/src/ui/SettingsView.ts`) has five tabs. It opens on Controls or Controller, whichever
-you're using:
+`client/src/ui/SettingsView.ts`) is a list that leads to lists:
 
-- **Controls:** keyboard bindings (primary and alternate key per action; Esc cancels, Delete
-  clears a slot), mouse **look speed** (25–300%) and **invert up / down**, and the fixed keys.
-- **Controller:** button bindings (Start, View and Home stay reserved for the menu), **look
-  speed** (25–200%), **invert look up / down**, **vibration**, and the **controller layout**
-  (Auto or a fixed layout) with a live button check.
-- **Audio** (master, ambience, effects, voice chat) and **Graphics** (quality) as before.
-- **Interface:** **interface size** (80–140%, scales every menu and the HUD), **skill check
-  size** (80–180%, on its own) and **reduce motion** (follow the system, on or off).
+- **Controls → Keyboard:** primary and alternate key per action (Esc cancels, Delete clears a slot).
+- **Controls → Mouse:** sensitivity (25–300%) and invert vertical.
+- **Controls → Controller:** button bindings (Start and Home stay reserved),
+  sensitivity (25–200%), invert vertical, vibration, and the layout (Auto or a fixed one); beside
+  the title, the pad's name and the buttons held right now.
+- **Audio:** master (with mute), ambience, effects, voice, microphone; credits.
+- **Graphics:** quality and full screen.
+- **Interface:** interface size (80–140%, scales every menu and the HUD), skill check size
+  (80–180%, on its own) and reduce motion (follows the system until it is switched),
+  and the minimap: new (turns with you) or old (whole farm, north up).
 
-- **Hints follow the device:** prompts, banners, the lineup and lobby hints, the ability slots and
-  the skill check draw your bound keys as keycaps and controller buttons as button icons (Xbox
-  colours, or PlayStation symbols on a DualShock / DualSense) while you're on the controller, and
-  keys again as soon as you use the keyboard or mouse.
+- **Hints follow the device:** every hint draws your bound key as a keycap, or the controller button
+  as a button icon while you're on the controller, and keys again as soon as you use the keyboard
+  or mouse.
 - **Vibration** (where the browser supports it): a hit (stronger when the disguise breaks), being
   downed, being picked up, a head-jump stun (hunter), a skill check appearing and a missed one.
 
@@ -576,10 +577,11 @@ which encloses the parts at rest.
   and blinking while reconnecting), the role pick and where they are (still in the lineup, on the
   farm, ready). The cursor is free here. Pick **Survivor** or **Hunter** on the two cards (or
   **1** / **2**); there is no default. Then **Enter the farm** (or **Enter**) fades to stage 2.
-  Esc opens the menu (settings, How to Play, Leave).
+  Your name, under the room code, can be changed here (click it, or **Y** on a controller): everyone sees
+  the new one, and it is remembered. Esc opens the menu (settings, room, leave).
 - **Lobby, stage 2: the farm warm-up.** Everyone is a warm-up human (explore, practise
   transforming). The mouse works as in a match: captured, and Esc frees it and opens the menu.
-  **Enter** (or the Ready button) toggles ready. The menu's **Back to lineup** returns you to the
+  **Enter** (or the Ready button) toggles ready. The menu's **Room → Change role** returns you to the
   lineup to change role (it clears your ready). With at least 2 players, everyone picked and
   ready, and exactly one Hunter, a 3 s countdown starts; anyone un-readying, going back to the
   lineup, switching role or leaving cancels it.
@@ -648,7 +650,7 @@ which encloses the parts at rest.
   machine already repaired shrinks the window by 6% and speeds the needle by 5%. Releasing E or
   moving mid-check cancels the check without penalty. The check is sent only to its survivor.
 - **Risk:** a station being worked flashes its lamp amber and throws sparks with a quiet rattle,
-  for everyone, the hunter included. Done stations turn green.
+  for everyone, the hunter included. Done stations turn green (amber on the minimap).
 - When the fifth is done, **the escape gates get power** (their lamps turn steady amber) and
   everyone is told. The gates stay shut until a survivor opens one (see Escape).
 
@@ -993,8 +995,8 @@ when "guarded") is gone. Survivors answer a camping hunter differently now:
 - **Recorded sound:** every sound is a real recording (MP3, about 4 MB in all, in
   `client/public/assets/audio/`, credits in `CREDITS.txt` there), loaded by
   `client/src/fx/SoundBank.ts` on the first click and played through WebAudio. It goes
-  through a master bus with separate **ambience** and **effects** buses, so the Audio tab has
-  master / ambience / effects sliders. They and **M** (mute) are remembered per browser
+  through a master bus with separate **ambience** and **effects** buses, so Settings → Audio has
+  master / ambience / effects sliders. They and **N** (mute) are remembered per browser
   (`localStorage` key `niddynight.audio`; the old single volume is migrated).
 - **Mix:** `client/src/fx/mix.ts` lists how loud every sound is at its source, in LUFS. Recordings at the
   same peak differ by 20 dB in loudness, so each file is brought to that level from its measured loudness
@@ -1038,16 +1040,15 @@ when "guarded") is gone. Survivors answer a camping hunter differently now:
   signal only between an allowed pair (a hang-up always goes through), with the sender filled in by
   the server. When a pair loses permission both ends close the connection, and a new one can't be
   negotiated. Survivor calls already running are never touched by a mode switch.
-- **Global Voice:** any player presses **V** (or the voice widget's button) during a match. The
-  mode is part of the room state, so everyone's widget shows *Team voice* or *Global voice*, and
+- **Global Voice:** any player presses **V** during a match. The
+  mode is part of the room state, so everyone's microphone icon turns amber while it is global, and
   the switch is announced in the feed. One toggle per player per second; it resets to off when
   the room returns to the lobby.
 - **Microphone:** asked for once when you enter a room (echo cancellation, noise suppression and
-  auto gain on; mono). Refusing it, or having no device, leaves you able to **listen**; your badge
-  shows *NO MIC*. **T** mutes and unmutes without renegotiating (the outgoing track is swapped
-  out). Everyone sees each player's mic state (*MIC*, *MUTED*, *NO MIC*) and who is speaking. Each
-  player can be muted locally from the roster or the voice widget, and the Audio tab has a
-  **Voice** volume slider.
+  auto gain on; mono). Refusing it, or having no device, leaves you able to **listen**; your
+  microphone icon stays crossed out. **T** mutes and unmutes without renegotiating (the outgoing track is swapped
+  out). The menu's player list shows each player's microphone and who is speaking, and mutes
+  a player for yourself; Settings → Audio has a **Voice** volume slider.
 - **Bandwidth and resilience:** one Opus stream per peer, capped at 32 kbit/s. Candidates go out
   in batches every 120 ms (the server's message-rate limit is never approached). A connection
   that fails or stays disconnected for 4 s is rebuilt with back-off (1–8 s); one that isn't up
@@ -1087,81 +1088,77 @@ when "guarded") is gone. Survivors answer a camping hunter differently now:
 
 ### HUD
 
-- **Role badge:** WARM-UP / HUNTER / SURVIVOR / SPECTATING.
-- **Banner:** lobby ready count and "need 2 players", countdown, head start ("Hide! The hunter is
-  released in…"), downed, captured, escaped, or who you are spectating.
-- **Minimap** (bottom centre, during a round, survivor and hunter; `client/src/ui/Minimap.ts`): the
-  farm north-up in a circle, with the 7 machines (red, green once repaired), both escape gates
-  (grey locked, yellow powered, cyan open), your own arrow turned to where you face, and a
-  machines counter (n/5). Machine and gate states come from the synced room state, so it updates
-  on every screen at once. A survivor also sees their teammates as smaller arrows in each
-  player's colour, turned to where they face, with a red outline while down, carried or caged,
-  unless the room's **Teammates on map** switch is off (pause menu, between rounds; on in a new
-  room). These come from the teammates' bodies the server already sends survivors, so the hunter
-  never sees survivors on it and nobody sees the hunter. The interaction prompt sits above it
-  while it is shown.
-- **Timer strip:** round time (red in the last minute; "Head start" during preparation) and
-  objectives done / required, plus "gate OPEN". The hunter's strip adds survivor counts (in play,
-  captured, escaped), never positions. Since M6 the hunter sees "in play" rather than active vs
-  down (also in the roster), so a decoy being "downed" can't be told apart from a survivor.
-- **Survivor guidance:** an arrow and distance to the nearest unfinished objective (with its
-  progress), or to the gate once it is open; mentions how many teammates are in the cage.
-- **Action bar:** Working / Capturing / Rescuing / Escaping with progress (objective work shows
-  the station's total progress).
-- **Feed:** round events (objective done, gate open, teammate down / captured / rescued /
-  escaped, hunter released). Survivor-only events never reach the hunter.
-- **Roster:** ready ticks; hunter, down, captured, escaped and out tags.
-- **Survivors:** health bar with a red edge flash when hit and a faint red edge while injured.
-- **Hunter:** blindfold during the head start, "Left click to swing" and a cooldown ring.
-- **Abilities (bottom right):** Q and F slots with name, ready / seconds left (decoys left for
-  survivors; "disguise first" when a survivor isn't a prop).
-- **Scan radar (hunter):** four arcs around the crosshair lit for the quarters with a detection,
-  and "N disguised nearby", for 3 s.
-- **Camping:** the hunter's own meter; survivors get a red alert line while the cage or gate is
-  guarded.
-- **Prompt:** what pressing E does here ("E  Close the front door", "E  Rig the farm bell…").
-- **Results:** winner, result, escaped, captured, objectives, round time; back to the lobby
-  countdown.
+- **Top left:** the clock (coral in the last minute; time elapsed in an untimed round), a bar per
+  machine needed (amber once repaired) and one word of status: Hide, Down, Carried, Captured,
+  Escaped, Out, Gate open. The hunter also gets a figure per survivor, dim once captured or gone,
+  never positions; up or down looks the same, so a decoy being "downed" can't be told apart from a
+  survivor. Before the round: the room code and everyone's name, with a check when ready.
+- **Minimap** (bottom left, during a round, survivor and hunter; `client/src/ui/Minimap.ts`): the
+  ground 40 m around you from above, in a circle that turns so the way you face is up, in greys. The picture (`minimapGround.ts`) is painted
+  once from the map data, so roofs, the corn's paths, tracks, trees and fences are the real ones;
+  props are left out on purpose, since where they stand would give disguises away. On it: the 7
+  machines (white, amber once repaired), both escape gates (amber once powered, without their bar
+  once open), north, and you in the middle. Gates, teammates and machines still to do that are
+  further away wait on the rim in their direction. A spectator's map follows whoever they watch.
+  The map key (M, View on a controller) opens the **whole farm**: north up, with place names, the same
+  marks and your arrow. It closes with the key, Esc (B on a controller) or the end of the round. You can
+  still walk with it open, but the mouse doesn't turn the view until it closes.
+  **Underground** (the cellar) both maps change to its rooms, passages and stairs, closer up in the
+  corner, with the farm above only faint. Teammates and machines stay on the map on either level; the ones on
+  the other level are fainter.
+  **Settings → Interface → Map** has the **old** map too: the whole farm as plain blocks in the circle,
+  north up and still, machines red until repaired, then green.
+  Machine and gate states come from the synced room state, so it updates on every screen at once. A
+  survivor also sees their teammates as smaller arrows in each player's colour, with a coral
+  outline while down, carried or caged, unless the room's **Teammates on map** switch is off (menu,
+  Room, between rounds; on in a new room). These come from the teammates' bodies the server already
+  sends survivors, so the hunter never sees survivors on it and nobody sees the hunter.
+- **Microphone** (top right): one icon. White: your team hears you; crossed out in coral: muted or
+  blocked; amber waves: everyone hears you.
+- **Bars** (bottom middle): thin ones for health, milk, the disguise, stamina and a vehicle's fuel. While down, the health bar fills with coral and shows the seconds left.
+- **Marks in the world:** an amber diamond with the distance on the survivors' next machine, switch
+  or gate (for the hunter: a machine that just banged), and a coral one on a prison with someone in
+  it (for the hunter: where to take the survivor they carry). They slide along the edge of the
+  screen when the place is out of view.
+- **Crosshair:** what E does here as a key and a verb ("E Open", "E Repair"), only while it can be
+  done; a ring around the key while something is being held; the skill check as a larger ring; the
+  hunter's swing cooldown.
+- **Bottom right:** the keys that do something right now, as icons with a cooldown ring: scan and
+  slam for the hunter (and put down while carrying); drop disguise, decoy (with how many are left)
+  and burst for a disguised survivor; get off on a vehicle or a cow.
+- **Top right, under the microphone:** round events in a few words; the ping only from 250 ms. Survivor-only events never
+  reach the hunter.
+- **Hunter:** a black screen with the seconds left during the head start. **Scan:** four arcs around
+  the crosshair lit for the quarters with a detection, and "N hiding", for 3 s.
+- **Results:** who won, why when it isn't obvious, what became of every player, seconds to the next
+  round.
 - Nothing is ever drawn on or above a disguise, except the hunter's health bar over one they just
   hit (the same over a decoy).
-- **M7:** a title screen, a lobby panel (room code, copy invite link, roster with ready ticks, the
-  Ready button and its requirements), a "Reconnecting…" overlay with retry, a network-quality dot
-  with ping, an Esc menu with Controls / Audio / Graphics tabs, and a results screen with every
-  player's outcome.
-- **UI revamp ("Moonlit lantern"):** indigo night-glass panels with lantern-amber accents, Cinzel
-  for titles and Inter for text (bundled, `client/public/fonts/`). Everything is sized in rem
-  from the window height, so the UI scales with the screen for full-screen play (and with the
-  Interface size setting). The HUD keeps fixed corners: room and players top left, ping and feed
-  top right, role / timer with machine pips / banners / guidance stacked top centre, voice and
-  health bottom left, minimap and prompt bottom centre, abilities bottom right. The title screen
-  and menu have a **Full screen** button; leaving a room asks first (Stay is the default);
-  results show the outcome as stat cards.
+- The look and its rules (two typefaces, no panels, everything from the left edge, say it once) are in
+  [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md). Everything is sized in rem from the window size,
+  so the UI scales with the screen and with the Interface size setting. Leaving a room asks first
+  (Stay is the default).
 
-### How to Play tutorial
+### How to play tutorial
 
-Optional, never shown automatically: a **How to Play** button on the title screen, in the
-lineup, in the lobby panel and in the Esc menu opens a screenshot slideshow with separate
-**Survivor** (8 slides) and **Hunter** (7 slides) tutorials, each starting with the character
-lineup (picking a role, going to the farm, getting ready). One slide per mechanic a new player must
-know, describing how things work rather than how to play; the survivor's last slide gathers the
-extras (cows, bells, lights, tractor, rolling, spectating). In a room it opens on your role or lobby pick.
+Optional, never shown automatically: **How to play** on the title screen and in the pause menu lists the
+two roles; each opens a slideshow, **Survivor** (8 slides) and **Hunter** (7 slides), starting with
+the character lineup (picking a role, going to the farm, getting ready). One slide per mechanic a new
+player must know, describing how things work rather than how to play; the survivor's last slide
+gathers the extras (cows, bells, lights, tractor, rolling, spectating).
 
 - Each slide is a real in-game screenshot (960×540 WebP, ~20 KB, in `client/public/tutorial/`)
   with highlights, arrows and labels drawn over it, a heading and 2–3 short lines. The content is data
   in `client/src/ui/tutorialSlides.ts` (numbers checked against `balance.ts`; keep them in step);
   `client/src/ui/Tutorial.ts` renders it.
-- Previous / Next / Skip / Finish, clickable progress dots, ✕ or Esc to exit; ← → (or A D),
-  Enter / Space for Next, Home / End. On a controller: D-pad ← →, A for Next, B to exit. Images
-  load lazily, the neighbouring slides are preloaded.
+- ← → or Enter turn the pages, Esc goes back to the roles and then to the title. On a controller:
+  D-pad ← →, A for Next, B back. Images load lazily, the neighbouring slides are preloaded.
 - Key names in the slides are tokens (`{interact}`, `{primary}`, ...; `keyNames()` in
   `tutorialSlides.ts`) filled in from your bindings for the device in use: "hold E" on keyboard
   and mouse, "hold X" on a controller (drawn as keycaps / button icons), and the same for the
-  label chips and the footer hint.
-- Finishing a role is saved in `localStorage` (`niddynight.tutorial`): a ✓ on its tab, the
-  "New" badge on the buttons goes away (Skip also clears it), and Finish offers the other role.
+  labels.
+- Finishing a role is saved in `localStorage` (`niddynight.tutorial`) and shown as a check beside it.
   Both can be replayed any time.
-- While it is open, key presses don't reach the game (no movement, Ready, mic, etc.) and the
-  canvas can't be clicked. The match keeps running underneath.
 
 ### Multiplayer synchronisation
 
@@ -1362,15 +1359,15 @@ needs real rendering or input.
 | `npm run test:browser` | server + client | end to end | Lobby, keyboard movement, remote rendering and smoothness, sprint, jump seen by others, capacity message, tab close, Leave button |
 | `npm run test:browser-props` | server (TEST_HOOKS=1) + client | end to end | Crosshair white dot / amber ring / slashed red ring, click to transform, the copy appearing beside its original (also on other screens), the original pixel-identical to before once the copy walks away, third-person camera and smooth transitions, capsule and label hidden, exactly one copy with the original's geometry, remote copy motion, **tipping scenarios for a small, medium and large prop** (bounded, smooth frame to frame, upright after landing, the same angle for the player and an observer, screenshots), R removes the copy, browser/server collision fingerprint |
 | `npm run test:browser-match` | server (TEST_HOOKS=1) + client | end to end | **A full six-player round in the browser:** hunter and survivor pages + 4 bots, short timings. Lobby HUD, the survivor joining into the lineup, the real Survivor role card and "Enter the farm" button, the Enter key, countdown, head start (hide banner, hunter blindfolded and held), timer strip and hunter counts, guidance arrow, holding the real E key at the fuse box (work bar, busy lamp seen by the hunter), the gate opening, disguise, the M4 combat checks (ordinary vs disguised drum, effects, damage, knockback, hunter HUD reveals nothing), downed (human form, crawls slowly, the health bar's red get-up fill, red vignette and intense music), a one-press pick-up by the hunter, the lock-up, the cage, a bot's rescue (50 health), escape, results on both screens, back to the lobby; screenshots in `test-artifacts/m5/` |
-| `npm run test:browser-chaos` | server (TEST_HOOKS=1) + client | end to end | Milestone 6 in a six-player browser round (hunter and survivor pages + 4 bots, real Q / F / E / M keys): ability HUD, decoy drawn as an identical copy on both screens, burst, scan radar and pulse and warning, radar gone after 3 s, slam shockwave and hit, door prompt and swing, breaker measured in pixels (darker, not black), bell, thunder heard by both, capture, then the hunter waiting at the prison with no meter or alert (Milestone 8), volume slider and mute remembered, no page errors; screenshots in `test-artifacts/m6/` |
+| `npm run test:browser-chaos` | server (TEST_HOOKS=1) + client | end to end | Milestone 6 in a six-player browser round (hunter and survivor pages + 4 bots, real Q / F / E / N keys): ability HUD, decoy drawn as an identical copy on both screens, burst, scan radar and pulse and warning, radar gone after 3 s, slam shockwave and hit, door prompt and swing, breaker measured in pixels (darker, not black), bell, thunder heard by both, capture, then the hunter waiting at the prison with no meter or alert (Milestone 8), volume slider and mute remembered, no page errors; screenshots in `test-artifacts/m6/` |
 | `npm run test:net-lobby` | nothing (starts its own server) | integration | Lobby roles, voice permissions and proximity with real clients: ready refused without a pick, picks synced to everyone, taken notice, switching, simultaneous Hunter requests, the hunter leaving frees the slot, invalid picks, no start without a Hunter, switching cancels the countdown, roles locked in a match; voice lists in the lobby and in a match, signals relayed (sender stamped) or refused per pair, bye always relayed, mic states, drop / reconnect, Global Voice on and off with cooldown, largest SDP through the transport, malformed signals dropped; dread levels against the authoritative distance, only to that survivor, never to the hunter, rate-limited, re-sent on reconnect, back to zero |
 | `npm run test:browser-voice` | server (TEST_HOOKS=1) + client | end to end | **Real WebRTC between three Chromium pages** (fake microphone, host-only ICE) + 2 bots: lobby full mesh with audio measured, a late joiner, a player who refused the microphone (listens only), mic badges, mute / unmute on the same connection, muting one player locally, bandwidth per peer, the hunter cut off at the match start while the survivors' call carries on, Global Voice on and off, the vignette and heartbeat growing as the hunter approaches (smoothly, music dipping), only that survivor affected, easing back to normal, voice rebuilt after a network drop, frame rate, cleanup when a player leaves; screenshots in `test-artifacts/voice/` |
 | `npm run test:net-prop-variety` | server (TEST_HOOKS=1) | integration | Cupboard doors on an original (flag synced to every client, creak event, cooldown, closing); birdhouse birds event for everyone with cooldown; in a round: a disguised survivor's cupboard copy opened by a teammate (body flag), the hunter seeing it only on the anonymous entity with the usual fields, flags reset on revert |
 | `npm run test:browser-prop-variety` | server (TEST_HOOKS=1) + client | end to end | Two Chromium pages: the clock pendulum swinging and ticking, scarecrow arms swaying, a cupboard opened by one player swinging open on the other's screen with the creak, birds seen and heard by the other player, a watering-can copy's water trail appearing on the other screen and drying up, a cupboard copy with the same animated doors as the original opened by another player (seen on both screens), frame rate; screenshots in `test-artifacts/prop-variety/` |
-| `npm run test:browser-spectate` | server (TEST_HOOKS=1) + client | end to end | A Chromium survivor and 4 bots: no bar while in play or caged; disguised, downed, captured, rescued, captured again and eliminated; then the spectate bar bottom right lists the three survivors still in play (not the hunter or herself), numbered, watched one highlighted, banner hint; key 2 and clicking a name (over the pause menu) switch the camera; a teammate who is captured drops off and the view moves on; screenshots in `test-artifacts/spectate/` |
+| `npm run test:browser-spectate` | server (TEST_HOOKS=1) + client | end to end | A Chromium survivor and 4 bots: no bar while in play or caged; disguised, downed, captured, rescued, captured again and eliminated; then the spectate line bottom left lists the three survivors still in play (not the hunter or herself), watched one highlighted, "Out" under the clock; key 2 and clicking a name (over the pause menu) switch the camera; a teammate who is captured drops off and the view moves on; screenshots in `test-artifacts/spectate/` |
 | `npm run test:net-security` | nothing (starts its own server) | integration | **Milestone 7 leak tests** over every state patch and message each client received: in the lobby everyone sees everything; in a round the hunter gets a nearby human-form survivor but never a disguised one (only anonymous entities), a survivor hidden in the cellar is culled until the hunter could see them; re-keyed copies on a disguise switch; reconnects (disguised, mid-objective, after door/light changes, captured) keep the right view; the spectator gets the hunter and nothing team-only; no owner on any prop, copies and decoys one entity type, random keys; scan, camp and team-only messages only to their recipients; a driven tractor's position and cupboard / birdhouse events from a copy withheld from an out-of-sight hunter |
 | `npm run test:browser-visual` | server (TEST_HOOKS=1) + client | end to end | Milestone 7 rendering: the decorative `.glb` assets load, and the procedural fallbacks fill in when they can't; at Low / Medium / High: post-processing, shadows and texture detail as specified, vegetation density, blob shadows, a copy beside its original, and the original pixel-identical to before once the copy walks away; frame cost rises with quality; no page errors |
-| `npm run test:browser-ui` | server (TEST_HOOKS=1) + client | end to end | Milestone 7 UI: title screen and in-round HUD at several resolutions (on screen, no overlaps), the character lineup (everyone side by side with name tags, the role cards: Hunter slot taken by a bot, taken notice, picking Survivor enables "Enter the farm"; the fade to the farm with the mouse captured; Esc menu "Back to lineup"; Enter in the lineup), the farm lobby panel, the Ready button and countdown, Esc menu tabs with a live quality change, the reconnect overlay after a network drop (same player restored), results with each player; no page errors |
+| `npm run test:browser-ui` | server (TEST_HOOKS=1) + client | end to end | The title screen, its menus by keyboard alone (join, How to play, Settings) and in-round HUD at several resolutions (on screen, no overlaps), the character lineup (everyone side by side with name tags, the roles: Hunter taken by a bot, taken notice, picking Survivor enables "Warm up"; the fade to the farm with the mouse captured; Esc menu Room, "Change role"; Enter in the lineup), the farm lobby panel, the Ready button and countdown, Esc menu lists with a live quality change, the reconnect overlay after a network drop (same player restored), results with each player; no page errors |
 | `npm run test:perf-m7` | server (TEST_HOOKS=1) + client | tool | Every scene at Low / Medium / High (Milestone 8 adds the orchard, north corn, stable, pasture and whole-map scenes): average, p95, draw calls, triangles, GPU resources, client CPU, server tick (`SERVER_LOG=<server output>`); writes `$OUT/perf-m7.md` (default `test-artifacts/m7/perf/`) |
 | `npm run test:screens` | client | tool | Screenshots of every area (`QUALITY=low/medium/high`, `OUT=dir`) |
 | `npm run test:perf` | server (TEST_HOOKS=1 for the last scene) + client | tool | Frame cost per area, with 5 human players, with 5 prop players, and in a live round with Milestone 6 effects all at once (decoys, bursts, lights off, a door swinging, thunder, scan + slam); `AB=0` skips the props on/off comparison, `CHAOS=0` the effects scene, `QUALITY=low/medium/high` |

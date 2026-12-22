@@ -20,4 +20,4 @@ otherwise undo. Don't add reasons nobody wrote down.
 | No edge antialiasing on Medium/High | 4× MSAA cost 13–25 ms per frame on the reference integrated GPU | Re-measure before turning it on | [README › Known limitations](../README.md#known-limitations) |
 | The tractor driver's body becomes the tractor | So the shared movement drives it and the driver's prediction matches | Tractor is a form (`TRACTOR_FORM`), parked it is a collider | `server/src/systems/TractorSystem.ts` |
 | The hunter sees the health of whoever they hit, disguised or not | Asked for: the hunter had no idea how a survivor was doing. A real hit already knocks a copy back, so the bar adds no new tell | Replaces "the hunter's HUD never changes on a hit". Decoys must send the same message | `NiddyRoom.reportHits`, `client/src/ui/HitHealth.ts` |
-| "Moonlit lantern" is the permanent UI standard | Set by the UI revamp | UI work follows the design system | [DESIGN_SYSTEM](DESIGN_SYSTEM.md) |
+| The minimal UI is the permanent UI standard | Replaced "Moonlit lantern", which was cluttered and explained too much | UI work follows the design system | [DESIGN_SYSTEM](DESIGN_SYSTEM.md) |

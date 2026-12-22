@@ -76,6 +76,8 @@ async function enterGame(p: Player) {
   await p.page.waitForSelector("#hud:not([hidden])", { timeout: 60000 });
   await waitFor(async () => (await snap(p.page))?.local != null, 5000);
   p.id = (await snap(p.page)).sessionId;
+  // In play, not in the menu: under it the keys do nothing.
+  await p.page.evaluate(() => { document.getElementById("pause")!.hidden = true; });
 }
 
 async function main() {
@@ -99,6 +101,7 @@ async function main() {
   const players: Player[] = [host];
   for (const name of ["Bob", "Cara", "Dev"]) {
     const p = await openPlayer(browser, name);
+    await p.page.click("#join-open");
     await p.page.fill("#code-input", code.toLowerCase()); // lower-case on purpose: input normalises
     await p.page.click("#join-btn");
     await enterGame(p);
@@ -220,6 +223,7 @@ async function main() {
   // ---------- Test 6: capacity ----------
   for (const name of ["Eve", "Finn"]) {
     const p = await openPlayer(browser, name);
+    await p.page.click("#join-open");
     await p.page.fill("#code-input", code);
     await p.page.click("#join-btn");
     await enterGame(p);
@@ -228,6 +232,7 @@ async function main() {
   const six = await waitFor(async () => (await host.page.textContent("#player-count")) === "6", 5000);
   check("T6 six players in room", six);
   const seventh = await openPlayer(browser, "Gus");
+  await seventh.page.click("#join-open");
   await seventh.page.fill("#code-input", code);
   await seventh.page.click("#join-btn");
   await seventh.page.waitForFunction(() => (document.getElementById("lobby-error")?.textContent ?? "") !== "", null, { timeout: 5000 });
@@ -254,8 +259,8 @@ async function main() {
 
   // Leave button (consented leave) returns to lobby and removes player at once.
   const leaver = players.pop()!;
-  // In the lobby the mouse is free and the menu is closed: Esc opens it.
-  await leaver.page.keyboard.press("Escape");
+  // The menu again (this test put it away by hand; Esc on the real one is in browser-ui).
+  await leaver.page.evaluate(() => { document.getElementById("pause")!.hidden = false; });
   await leaver.page.click("#leave-btn");
   // Leaving asks first ("Stay" is the default); confirm.
   await leaver.page.click("#confirm-ok");

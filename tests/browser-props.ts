@@ -158,6 +158,7 @@ async function main() {
   const others: Player[] = [];
   for (const name of ["Bob", "Cara"]) {
     const p = await openPlayer(browser, name);
+    await p.page.click("#join-open");
     await p.page.fill("#code-input", code);
     await p.page.click("#join-btn");
     await enter(p);
@@ -201,8 +202,8 @@ async function main() {
   const ring_ = await crosshairColor(alice.page);
   const ringColor = ring_.settled ? ring_.color : `${ring_.color} (transition still running after 1 s)`;
   await alice.page.screenshot({ path: `${OUT}/02-crosshair-ring-on-drum.png` });
-  check("crosshair is a white dot with no prop under it", white === "none" && white_.settled && /^dot rgba\(255, 255, 255, 0\.85\), ring none, slash false$/.test(whiteColor), `${white}, ${whiteColor}`);
-  check("crosshair opens into an amber ring on a valid prop", ring.crosshair.state === "target" && ring.crosshair.prop === drum.id && ring_.settled && /ring rgb\(255, 199, 110\), slash false$/.test(ringColor), `${JSON.stringify(ring.crosshair)}, ${ringColor}`);
+  check("crosshair is a white dot with no prop under it", white === "none" && white_.settled && /^dot rgb\(255, 255, 255\), ring none, slash false$/.test(whiteColor), `${white}, ${whiteColor}`);
+  check("crosshair opens into an amber ring on a valid prop", ring.crosshair.state === "target" && ring.crosshair.prop === drum.id && ring_.settled && /ring rgb\(244, 166, 64\), slash false$/.test(ringColor), `${JSON.stringify(ring.crosshair)}, ${ringColor}`);
   // Beyond range it is not a target.
   const farTire = FARM_MAP.props.find((p) => p.type === "tire" && p.pos[0] === -9.5)!;
   await lookAt(alice, { x: farTire.pos[0], y: 0.17, z: farTire.pos[2] });
@@ -270,7 +271,7 @@ async function main() {
   // (this used to demand > 20 frames in 1.5 s, which a busy GPU at 12 fps can't deliver).
   check("camera glides into third person (no jump)", sm.maxSpeed < glideLimit && sm.movingFrames >= 3 && sm.glideMs >= CAMERA_GLIDE_S * 1000 * 0.6,
     `${cs.length} frames (${sm.movingFrames} moving, over ${sm.glideMs.toFixed(0)} ms), peak ${sm.maxSpeed.toFixed(2)} m/s (limit ${glideLimit.toFixed(2)}), largest per-frame step ${sm.maxStep.toFixed(3)} m of ${sm.total.toFixed(2)} m, longest frame ${sm.maxFrameMs.toFixed(0)} ms (from ${camBefore.y.toFixed(2)} m eye height)`);
-  check("HUD tells the player what they are and how to return", /oil drum/i.test((await alice.page.textContent("#prompt")) ?? "") && !(await alice.page.isHidden("#prompt")));
+  check("HUD shows the key that drops the disguise", (await alice.page.textContent('#abilities [data-ability="revert"] .ab-key')) === "R" && !(await alice.page.isHidden("#abilities")));
   await alice.page.screenshot({ path: `${OUT}/04-alice-third-person-as-drum.png` });
 
   // Bob's view: original untouched, one copy with the original's geometry, no capsule or label.
@@ -323,7 +324,7 @@ async function main() {
   const red_ = await crosshairColor(cara.page);
   const redColor = red_.settled ? red_.color : `${red_.color} (transition still running after 1 s)`;
   await cara.page.screenshot({ path: `${OUT}/07-crosshair-red-on-copy.png` });
-  check("crosshair is a slashed red ring on another player's copy", c1.crosshair.state === "occupied" && red_.settled && /ring rgb\(255, 90, 74\), slash true$/.test(redColor), `${JSON.stringify(c1.crosshair)}, ${redColor}`);
+  check("crosshair is a slashed red ring on another player's copy", c1.crosshair.state === "occupied" && red_.settled && /ring rgb\(255, 122, 102\), slash true$/.test(redColor), `${JSON.stringify(c1.crosshair)}, ${redColor}`);
   await lookAt(cara, drumCentre);
   const c2 = await snap(cara.page);
   check("crosshair is occupied on an original someone is already copying", c2.crosshair.state === "occupied" && c2.crosshair.prop === drum.id, JSON.stringify(c2.crosshair));

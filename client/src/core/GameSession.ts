@@ -6,7 +6,6 @@ import {
   STAMINA,
   Button,
   ClientMessage,
-  clamp,
   normalizeAngle,
   FARM_MAP,
   formFor,
@@ -89,13 +88,14 @@ import { KeyboardInput } from "../player/KeyboardInput.js";
 import { PAD, type GamepadInput } from "../player/GamepadInput.js";
 import { bindings, type KeyAction } from "../input/bindings.js";
 import { inputDevice } from "../input/device.js";
-import { keyTok, mouseTok, padTok } from "../ui/glyphs.js";
+import { keyTok, padTok } from "../ui/glyphs.js";
 import type { MenuNav } from "../ui/MenuNav.js";
 import { Minimap, type GateLook, type MinimapView, type MinimapMate } from "../ui/Minimap.js";
+import { uiPrefs } from "../ui/uiSettings.js";
 import { LocalPlayer } from "../player/LocalPlayer.js";
 import { RemotePlayer, SWING_SECONDS } from "../player/RemotePlayer.js";
 import type { HitPlace } from "../ui/HitHealth.js";
-import type { CrosshairState, Hud, LobbyRow } from "../ui/Hud.js";
+import type { AbilitySlot, CrosshairState, GuideMark, Hud, LobbyRow } from "../ui/Hud.js";
 import { LineupView, type LineupRow } from "../ui/LineupView.js";
 import type { PropView } from "../world/PropView.js";
 import { PropFx } from "../world/PropFx.js";
@@ -129,40 +129,43 @@ const ACTION_WAIT_MS = 700;
 const SWING_COOLDOWN_MS = (BALANCE.melee.cooldownTicks / 60) * 1000 + 60;
 
 const NOTICE_TEXT: Record<NoticeMessage["code"], string> = {
-  invalid: "You can't become that",
-  taken: "Someone is already that prop",
-  out_of_range: "Too far away",
-  not_visible: "Can't see it from here",
-  no_room: "Not enough room for that here",
-  cooldown: "Too fast — wait a moment",
-  no_exit: "No room to stand up here",
-  not_disguised: "Disguise yourself first (a decoy copies your prop)",
+  invalid: "Can't copy that",
+  taken: "Already taken",
+  out_of_range: "Too far",
+  not_visible: "Out of sight",
+  no_room: "No room",
+  cooldown: "Too fast",
+  no_exit: "No room to stand up",
+  not_disguised: "Disguise first",
   decoy_limit: "No decoys left",
-  decoy_spot: "No room for a decoy here",
-  disguise_broken: "Your disguise just broke — wait a moment",
-  hunter_taken: "Someone else is already the Hunter",
-  pick_role: "Pick Survivor or Hunter first",
-  role_locked: "Roles can't change during a match",
-  voice_cooldown: "Voice mode just changed — wait a moment",
-  setting_locked: "Room settings change between rounds",
-  setting_cooldown: "That setting just changed — wait a moment",
+  decoy_spot: "No room",
+  disguise_broken: "Disguise broken",
+  hunter_taken: "Hunter is taken",
+  pick_role: "Pick a role",
+  role_locked: "Not during a round",
+  voice_cooldown: "Too fast",
+  setting_locked: "Not during a round",
+  setting_cooldown: "Too fast",
 };
 
-const RESULT_TEXT: Record<string, string> = {
-  escaped: "Survivors escaped through the doors",
-  all_captured: "Every survivor was captured",
+/** Said under the winner, where the list of players doesn't explain it. */
+const RESULT_REASON: Record<string, string> = {
   time_up: "Time ran out",
-  hunter_left: "The hunter left the match",
-  not_enough_players: "Not enough players to continue",
+  hunter_left: "The hunter left",
+  not_enough_players: "Not enough players",
 };
-const ACTION_TEXT: Record<string, string> = { objective: "Working", capture: "Picking up", imprison: "Locking up", rescue: "Rescuing", gate: "Opening the gate", escape: "Escaping" };
+/** What is being done while the ring fills, for screen readers. */
+const ACTION_TEXT: Record<string, string> = { objective: "Repairing", capture: "Picking up", imprison: "Locking up", rescue: "Rescuing", gate: "Opening the gate", escape: "Escaping" };
 /** A hunter's slam seen with fewer skill ticks left than this started a while ago (they just came into view): no late blast. */
 const SLAM_FRESH_TICKS = SLAM_SKILL.ticks / 2;
+/** How long the skill check's outcome stays on the ring. */
+const SKILL_RESULT_MS = 600;
 const AB = BALANCE.abilities;
 const ENV = BALANCE.environment;
 const fmtTime = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
-const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+/** The minimap the player chose in Settings (Interface). */
+const newMinimap = () => new Minimap(document.getElementById("minimap")!, uiPrefs.map === "old" ? "old" : "around");
 
 /**
  * One joined room: owns the local player, remote players, input sampling and
@@ -243,7 +246,6 @@ export class GameSession {
   private camDistance = 0;
   /** Where the camera should be this frame (before any form-change glide). */
   private readonly eye = new THREE.Vector3();
-  private lastPrompt = "";
   /** Player being watched while spectating. */
   private spectating = "";
   /** First-person club for the hunter. */
@@ -318,10 +320,17 @@ export class GameSession {
     for (const p of FARM_MAP.props) if (!this.firstPropOfType.has(p.type)) this.firstPropOfType.set(p.type, p.id);
     this.look = new FirstPersonLook(renderer.canvas);
     this.look.onLockChanged((locked) => {
+      this.look.loose = false;
       if (locked) { this.padPlay = false; this.padMenuOpen = false; this.focusAway = false; } // back on mouse and keyboard
       else {
         this.lockLostAt = performance.now();
-        if (document.hidden || !document.hasFocus()) this.focusAway = true;
+        if (this.mapFreesMouse) {
+          this.mapFreesMouse = false;
+          if (!this.bigMapOpen) { this.focusAway = true; void this.captureMouse(); } // closed again already
+        } else {
+          this.captureId++; // freed on purpose: stop asking for it
+          this.focusAway = document.hidden || !document.hasFocus();
+        }
       }
       this.refreshPause();
     });
@@ -337,7 +346,7 @@ export class GameSession {
     renderer.scene.add(this.abilityFx.group);
     this.hud.setVolumeUI(this.effects.volume, this.effects.muted, this.effects.ambientVolume, this.effects.effectsVolume);
     this.hud.onReady(() => this.toggleReady());
-    this.hud.onLineup({ enter: () => this.enterFarm(), back: () => this.backToLineup() });
+    this.hud.onLineup({ enter: () => this.enterFarm(), back: () => this.backToLineup(), menu: () => { this.lineupMenuOpen = true; this.refreshPause(); } });
     this.hud.onSpectatePick = (id) => this.spectate(id);
     this.voice = clientConfig.voice ? new VoiceChat(net, () => this.selfId, clientConfig.iceServers) : null;
     // Joining was a click: the microphone prompt (once) and audio playback are allowed now.
@@ -346,7 +355,6 @@ export class GameSession {
       pick: (role) => this.pickRole(role),
       mic: () => this.toggleMic(),
       peerMute: (id) => this.voice?.setPeerMuted(id, !this.voice.isPeerMuted(id)),
-      global: () => this.toggleGlobalVoice(),
     });
     this.hud.onRoomSwitches({
       short: () => { if (this.room) this.net.send(ClientMessage.ShortTimers, !this.room.shortTimers); },
@@ -370,10 +378,11 @@ export class GameSession {
     };
     this.wireAnimals();
     env.truck.onBackfire = (x, y, z) => this.effects.truckBackfire(x, y, z);
-    renderer.canvas.addEventListener("click", this.requestLock);
+    renderer.canvas.addEventListener("click", this.resume);
     window.addEventListener("blur", this.onFocusLost);
     document.addEventListener("visibilitychange", this.onFocusLost);
     window.addEventListener("keydown", this.onKeyDown);
+    for (const t of ["keydown", "keyup", "blur"]) window.addEventListener(t, this.onEscKey, true);
     document.addEventListener("mousedown", this.onMouseDown);
     // The menu's controller / keyboard "back" (B, Start) and A on Resume: carry on with the controller.
     this.hud.onPauseNav({ back: () => this.padResume() });
@@ -394,7 +403,6 @@ export class GameSession {
       this.net.ping((ms) => {
         this.latestPing = ms;
         this.hud.setPing(ms);
-        this.hud.setNetQuality(ms);
       });
     }, 2000);
   }
@@ -424,32 +432,19 @@ export class GameSession {
   private get usingPad(): boolean {
     return inputDevice.usingPad;
   }
-  /** "pad" while the player is on the controller, else "kbm" (How to Play key names). */
-  get inputDevice(): "kbm" | "pad" {
-    return inputDevice.current;
-  }
-
   /**
    * Key / button for an action, for hints: a glyph token (drawn as a keycap or
    * controller button by the HUD; plain text reads as the key's name). Follows
    * the player's bindings.
    */
-  private k(action: "interact" | "ready" | "revert" | "primary" | "mic" | "spectate"): string {
-    const pad = this.usingPad;
-    switch (action) {
-      case "interact": return pad ? padTok(bindings.padOf("interact")) : keyTok(bindings.keyLabel("interact"));
-      case "ready": return pad ? padTok(bindings.padOf("ready")) : keyTok(bindings.keyLabel("ready"));
-      case "revert": return pad ? padTok(bindings.padOf("revert")) : keyTok(bindings.keyLabel("revert"));
-      case "primary": return pad ? padTok(bindings.padOf("primary")) : mouseTok("Left click");
-      case "mic": return pad ? padTok(bindings.padOf("mic")) : keyTok(bindings.keyLabel("mic"));
-      case "spectate": return pad ? `${padTok(PAD.Left)} / ${padTok(PAD.Right)}` : "click or 1–9";
-    }
+  private k(action: "interact" | "revert" | "ability1" | "ability2"): string {
+    return this.usingPad ? padTok(bindings.padOf(action)) : keyTok(bindings.keyLabel(action));
   }
 
   private lastPauseShown: boolean | null = null;
   /**
-   * Testing branch: the mouse was freed by switching tab or window, not by Esc. The pause menu stays
-   * closed so the game keeps going in view; click the game to look around again, or Esc for the menu.
+   * In play without the mouse: it was freed by switching tab or window, or the browser hasn't given it
+   * back yet. The pause menu stays closed; a key or a click captures the mouse, Esc opens the menu.
    */
   private focusAway = false;
   private lockLostAt = -Infinity;
@@ -457,6 +452,7 @@ export class GameSession {
   /** Blur and tab switch: the lock may be released just before or just after this fires. */
   private readonly onFocusLost = (): void => {
     if (!document.hidden && document.hasFocus()) return;
+    this.look.loose = false;
     if (this.look.locked || performance.now() - this.lockLostAt < 500) {
       this.focusAway = true;
       this.refreshPause();
@@ -476,7 +472,7 @@ export class GameSession {
   /** Lineup: go to the farm (needs a role pick). Called from a click or Enter, so the mouse can be locked right away. */
   enterFarm(lockMouse = true): void {
     if (!this.lineupShown || this.lineupSwitch || !this.me?.pick) {
-      if (this.lineupShown && !this.me?.pick) this.hud.flashNotice("Pick Survivor or Hunter first");
+      if (this.lineupShown && !this.me?.pick) this.hud.flashNotice(NOTICE_TEXT.pick_role);
       return;
     }
     this.effects.unlockAudio();
@@ -540,38 +536,71 @@ export class GameSession {
   /** Lineup: the menu only when opened with Esc. Farm and match: the menu whenever the mouse is free. */
   private refreshPause(): void {
     this.hud.setLineupButton(this.lobbyPhase && !this.lineupShown && !clientConfig.skipLineup);
-    const show = this.lineupShown ? this.lineupMenuOpen : this.look.locked || this.focusAway ? false : this.padPlay ? this.padMenuOpen : true;
+    const show = this.lineupShown ? this.lineupMenuOpen : this.look.locked || this.focusAway || this.bigMapOpen ? false : this.padPlay ? this.padMenuOpen : true;
     // Only on a change, so anything else hiding or showing the menu isn't overridden every frame.
     if (show !== this.lastPauseShown) {
       this.lastPauseShown = show;
-      if (show) this.hud.setControlsDevice(this.inputDevice); // the guide opens on the device in use
+      if (show) this.look.loose = false;
       this.hud.showPause(show);
     }
   }
 
-  /** Canvas click / the menu's Play: capture the mouse; in the lineup just close the menu. */
-  readonly requestLock = (): void => {
+  /** Canvas click, the menu's Resume, or Esc in the menu: back to play; in the lineup just close the menu. */
+  readonly resume = (): void => {
     this.effects.unlockAudio();
     if (this.lineupShown) {
       this.lineupMenuOpen = false;
       this.refreshPause();
       return;
     }
-    void this.look.requestLock();
+    this.closeBigMap(false);
+    if (this.look.locked) return;
+    this.focusAway = true;
+    this.look.loose = true;
+    this.refreshPause();
+    void this.captureMouse();
   };
+
+  private captureId = 0;
+  private escDown = false;
+  private readonly onEscKey = (e: Event): void => {
+    if (e instanceof KeyboardEvent ? e.code === "Escape" : true) this.escDown = e.type === "keydown";
+  };
+  /**
+   * Captures the mouse for play. For about a second after its own Esc the browser refuses, and later
+   * it wants a recent key or click, so this asks for a while; after that the next key or click does.
+   * Never while Esc is still down: the browser would take the rest of that press as "free the mouse"
+   * (and the menu would open).
+   */
+  private async captureMouse(): Promise<void> {
+    const id = ++this.captureId;
+    while (this.escDown && id === this.captureId && !this.disposed) await new Promise((r) => window.setTimeout(r, 30));
+    for (let i = 0; i < 8 && this.focusAway && !this.look.locked && !this.disposed && id === this.captureId; i++) {
+      await this.look.requestLock();
+      await new Promise((r) => window.setTimeout(r, 200));
+    }
+  }
 
   /** In play: alive, not caged, not spectating (escaped / eliminated / joined mid-round). */
   private get inPlay(): boolean {
     return (this.me?.alive ?? true) && this.me?.status !== "captured";
   }
 
-  /** Bottom-centre match minimap; its view is reused every frame (no per-frame allocation). */
-  private readonly minimap = new Minimap(document.getElementById("minimap")!);
+  /** The match minimap (bottom left); its view is reused every frame (no per-frame allocation). */
+  private minimap = newMinimap();
+  private minimapStyle = uiPrefs.map;
+  /** The whole farm (map key), made the first time it is opened. */
+  private bigMap: Minimap | null = null;
+  private bigMapOpen = false;
+  /** Opening the big map freed the mouse: closing it captures the mouse again. */
+  private bigMapFreedMouse = false;
+  /** The mouse is about to be freed by the big map opening, not by the player. */
+  private mapFreesMouse = false;
   private readonly mmDone: boolean[] = FARM_MAP.round.objectives.map(() => false);
   private readonly mmGates: GateLook[] = FARM_MAP.round.escapes.map((): GateLook => "locked");
-  private readonly mmPlayer = { x: 0, z: 0, yaw: 0 };
+  private readonly mmCentre = { x: 0, y: 0, z: 0, yaw: 0 };
   private readonly mmMates: MinimapMate[] = [];
-  private readonly mmView: MinimapView = { visible: false, machinesDone: this.mmDone, repaired: 0, gates: this.mmGates, player: null, mates: this.mmMates, mateCount: 0 };
+  private readonly mmView: MinimapView = { visible: false, machinesDone: this.mmDone, gates: this.mmGates, centre: this.mmCentre, self: false, mates: this.mmMates, mateCount: 0 };
 
   /**
    * Minimap, every frame: machines and gates straight from the synced room
@@ -582,27 +611,33 @@ export class GameSession {
   private updateMinimap(room: NetRoomState, role: string, inRound: boolean): void {
     const v = this.mmView;
     v.visible = inRound && (role === "survivor" || role === "hunter");
-    if (!v.visible) { this.minimap.update(v); return; }
+    if (!this.bigMapAllowed) this.closeBigMap();
+    if (this.minimapStyle !== uiPrefs.map) { // changed in Settings
+      this.minimapStyle = uiPrefs.map;
+      this.minimap = newMinimap();
+    }
+    if (!v.visible) {
+      this.minimap.update(v);
+      this.bigMap?.update(v);
+      return;
+    }
     for (let i = 0; i < this.mmDone.length; i++) this.mmDone[i] = room.objectives.at(i)?.done ?? false;
     for (let i = 0; i < this.mmGates.length; i++) this.mmGates[i] = room.gates.at(i)?.done ? "open" : room.gatesPowered ? "powered" : "locked";
-    v.repaired = room.objectivesDone;
     const st = this.status;
-    // Out of play (escaped, eliminated, spectating someone): no marker, since the view isn't ours.
-    const inPlay = !!this.me?.alive && st !== "escaped" && st !== "eliminated";
-    if (inPlay) {
-      this.mmPlayer.x = this.renderPos.x;
-      this.mmPlayer.z = this.renderPos.z;
-      this.mmPlayer.yaw = this.look.yaw;
-      v.player = this.mmPlayer;
-    } else {
-      v.player = null;
-    }
+    // Out of play (escaped, eliminated): the map follows the teammate being watched, without our own arrow.
+    v.self = !!this.me?.alive && st !== "escaped" && st !== "eliminated";
+    const at = v.self ? this.renderPos : this.spectateTarget()?.renderPos ?? this.renderPos;
+    this.mmCentre.x = at.x;
+    this.mmCentre.y = at.y;
+    this.mmCentre.z = at.z;
+    this.mmCentre.yaw = this.look.yaw;
     let n = 0;
     if (role === "survivor" && room.teamMap) {
       for (const r of this.remotes.values()) {
         if (r.role !== "survivor" || !r.inPlay || r.status === "escaped" || r.status === "eliminated") continue;
-        const m = this.mmMates[n] ?? (this.mmMates[n] = { x: 0, z: 0, yaw: 0, color: 0, hurt: false });
+        const m = this.mmMates[n] ?? (this.mmMates[n] = { x: 0, y: 0, z: 0, yaw: 0, color: 0, hurt: false });
         m.x = r.renderPos.x;
+        m.y = r.renderPos.y;
         m.z = r.renderPos.z;
         m.yaw = r.renderYaw;
         m.color = r.colorIndex;
@@ -612,6 +647,40 @@ export class GameSession {
     }
     v.mateCount = n;
     this.minimap.update(v);
+    this.bigMap?.update(v, this.bigMapOpen);
+  }
+
+  /** The map key: the whole farm over the scene, and away again. Play goes on. */
+  private toggleBigMap(): void {
+    if (this.bigMapOpen) { this.closeBigMap(); return; }
+    if (!this.bigMapAllowed) return;
+    this.bigMap ??= new Minimap(document.getElementById("bigmap")!, "whole");
+    this.bigMapOpen = true;
+    // While the mouse is captured the browser keeps Esc for itself (it frees the mouse, and may not be
+    // captured again without a click). Freed by us instead, Esc reaches the game and closes the map.
+    this.bigMapFreedMouse = this.look.locked || this.focusAway;
+    this.mapFreesMouse = this.look.locked;
+    this.captureId++; // no longer wanted
+    this.look.loose = false;
+    this.look.releaseLock();
+  }
+
+  /** Not outside a round, over the menu or under the blindfold. */
+  private get bigMapAllowed(): boolean {
+    return this.mmView.visible && !this.lastPauseShown && !(this.role === "hunter" && this.room?.phase === "preparation");
+  }
+
+  private closeBigMap(captureMouse = true): void {
+    if (!this.bigMapOpen) return;
+    this.bigMapOpen = false;
+    if (this.bigMapFreedMouse) {
+      this.bigMapFreedMouse = false;
+      // Should the browser refuse the mouse, the game stays in view and a click captures it.
+      this.focusAway = true;
+      this.look.loose = captureMouse;
+      if (captureMouse) void this.captureMouse();
+    }
+    this.refreshPause();
   }
 
   /** The cows as drawn here, who we see milking, and the dairy barn's sounds so far (tests). */
@@ -649,13 +718,6 @@ export class GameSession {
 
   private get role(): string {
     return this.me?.role ?? "none";
-  }
-
-  /** Which How to Play tutorial fits this player now: the role in a match, else the lobby pick (null: none yet). */
-  get tutorialRole(): "survivor" | "hunter" | null {
-    const phase = this.room?.phase;
-    const r = phase === "lobby" || phase === "countdown" ? this.room?.players.get(this.selfId)?.pick : this.role;
-    return r === "survivor" || r === "hunter" ? r : null;
   }
 
   /** Apply a decoded server state patch (this client's filtered view of the room). */
@@ -777,7 +839,6 @@ export class GameSession {
     this.localDrinking = state.bodies?.get(this.selfId)?.drinking ?? false;
     this.env.cows.forEach((view, i) => view.set(state.cows?.get(`cow${i}`) ?? null));
 
-    this.hud.updateRoster(state, this.selfId, pub?.role === "hunter");
   }
 
   /** Graphics quality changed: characters cast real shadows unless shadows are static-only. */
@@ -823,7 +884,7 @@ export class GameSession {
   toggleMute(): void {
     const muted = this.effects.toggleMute();
     this.hud.setVolumeUI(this.effects.volume, muted, this.effects.ambientVolume, this.effects.effectsVolume);
-    this.hud.flashNotice(muted ? "Sound off (M)" : "Sound on");
+    this.hud.flashNotice(muted ? "Sound off" : "Sound on");
   }
 
   /** The server refused a transform / return-to-normal request. */
@@ -864,58 +925,49 @@ export class GameSession {
       this.effects.thunder(e.seed ?? 0);
       return;
     }
-    const name = e.who ? (e.who === this.selfId ? "You" : this.nameOf(e.who) || "Someone") : "";
-    const objectiveName = e.objective !== undefined ? FARM_MAP.round.objectives[e.objective]?.name ?? "An objective" : "";
+    const me = e.who === this.selfId;
+    const name = e.who ? this.nameOf(e.who) || "Someone" : "Someone";
+    const objectiveName = e.objective !== undefined ? FARM_MAP.round.objectives[e.objective]?.name ?? "A machine" : "";
     const hunter = this.role === "hunter";
     const R = FARM_MAP.round;
     const prison = e.prison !== undefined ? R.prisons[e.prison] : undefined;
-    const prisonName = prison?.name ?? "a prison";
+    // A few words each. What happens to ourselves is already on the HUD (the status under the clock, the bars): "".
     const text: Record<Exclude<RoundEventMessage["kind"], "thunder">, string> = {
-      scanned: e.detected ? "The hunter's scan picked you up!" : "The hunter used a scan",
-      decoy_found: hunter ? "It was a decoy!" : "The hunter found your decoy",
-      decoy_gone: "Your decoy faded away",
-      rigged: `Rigged — it goes off in ${Math.round(ENV.distraction.armDelayTicks / 60)} s`,
-      skill_ok: "Good repair",
-      skill_miss: "The machine banged — the hunter heard that",
-      machine_fail: hunter ? `${objectiveName} banged — someone botched a repair` : `${objectiveName} banged`,
-      stunned: hunter ? "Something landed on your head — stunned!" : "The hunter is stunned!",
-      jump_rescue: hunter ? `You dropped ${name || "the survivor"}!` : `A head-jump freed ${name === "You" ? "you" : name || "someone"} from the hunter's grasp!`,
-      head_bonk: hunter ? "Something bounced off your head" : "Bonk! The hunter shrugged it off",
-      picked_up: hunter ? `You picked up ${name || "a survivor"} — take them to a prison`
-        : name === "You" ? "The hunter picked you up!"
-        : `The hunter picked ${name} up — land on the hunter's head to make them drop ${name}!`,
-      wriggled_free: hunter ? `${name || "The survivor"} struggled free!` : `${name} struggled free from the hunter!`,
-      put_down: hunter ? `You put ${name || "the survivor"} down`
-        : name === "You" ? "The hunter put you down — you're still down"
-        : `The hunter put ${name} down`,
-      gates_powered: hunter ? "The escape gates have power — the survivors can open them" : `The escape gates have power — hold ${this.k("interact")} at a gate's switch to open it`,
-      downed: `${name} ${name === "You" ? "are" : "is"} down!`,
-      got_up: `${name} got back up`,
-      captured: `${name} ${name === "You" ? "were" : "was"} captured — rescue at the ${prisonName}`,
-      rescued: `${name} ${name === "You" ? "were" : "was"} rescued`,
-      eliminated: `${name} ${name === "You" ? "are" : "is"} out of the round`,
-      escaped: `${name} escaped!`,
-      objective_done: `${objectiveName} repaired (${e.count ?? this.room?.objectivesDone ?? 0}/${BALANCE.objectives.required})`,
-      escape_open: `The ${e.gate !== undefined ? R.escapes[e.gate]?.name ?? "escape gate" : "escape gate"} is open${hunter ? "!" : " — get out!"}`,
+      scanned: e.detected ? "The scan found you" : "The hunter scanned",
+      decoy_found: hunter ? "It was a decoy" : "Decoy found",
+      decoy_gone: "Decoy gone",
+      rigged: `Goes off in ${Math.round(ENV.distraction.armDelayTicks / 60)} s`,
+      skill_ok: "",
+      skill_miss: "The hunter heard that",
+      machine_fail: `${objectiveName} banged`,
+      stunned: "",
+      jump_rescue: me ? "You're free" : `${name} is free`,
+      head_bonk: hunter ? "" : "Bonk",
+      picked_up: hunter || me ? "" : `${name} picked up`,
+      wriggled_free: `${name} broke free`,
+      put_down: hunter || me ? "" : `${name} put down`,
+      gates_powered: "The gates have power",
+      downed: me ? "" : `${name} is down`,
+      got_up: me ? "" : `${name} got up`,
+      captured: me ? "" : `${name} captured`,
+      rescued: me ? "Rescued" : `${name} rescued`,
+      eliminated: me ? "" : `${name} is out`,
+      escaped: me ? "" : `${name} escaped`,
+      objective_done: `${objectiveName} repaired`,
+      escape_open: `${e.gate !== undefined ? R.escapes[e.gate]?.name ?? "Gate" : "Gate"} open`,
       hunter_released: "The hunter is loose",
-      birds: "Birds burst out of a birdhouse",
+      birds: "Birds startled",
       cupboard: "",
-      tractor_on: name === "You" ? `You started the tractor — ${Math.round(BALANCE.tractor.fuelTicks / 60)} s of fuel, ${this.k("interact")} to get off` : `${name || "Someone"} started the tractor`,
-      tractor_off: e.reason === "hit" ? `${name === "You" ? "You were" : `${name || "The driver"} was`} knocked off the tractor!`
-        : e.reason === "fuel" ? "The tractor ran out of fuel"
-        : e.reason === "left" ? `${name === "You" ? "You" : name || "The driver"} got off the tractor`
-        : "",
-      truck_on: name === "You" ? `You got the old pickup going — ${Math.round(BALANCE.truck.fuelTicks / 60)} s before its engine dies, ${this.k("interact")} to get off` : `${name || "Someone"} got the old pickup going`,
-      truck_off: e.reason === "hit" ? `${name === "You" ? "You were" : `${name || "The driver"} was`} knocked off the pickup, and its engine died`
-        : e.reason === "fuel" ? "The old pickup's engine died"
-        : e.reason === "left" ? `${name === "You" ? "You" : name || "The driver"} got off and the pickup's engine died`
-        : "",
-      dog_chase: "The farm dog is after you — sprint, or hide as a prop and hold still",
-      dog_lost: "The farm dog gave up on you",
+      tractor_on: me ? "" : `${name} started the tractor`,
+      tractor_off: e.reason === "hit" ? (me ? "Knocked off" : `${name} knocked off the tractor`) : e.reason === "fuel" ? "The tractor is out of fuel" : "",
+      truck_on: me ? "" : `${name} started the pickup`,
+      truck_off: e.reason === "hit" ? (me ? "Knocked off" : `${name} knocked off the pickup`) : e.reason ? "The pickup died" : "",
+      dog_chase: "",
+      dog_lost: "The dog gave up",
       hay: "",
-      horse_threw: name === "You" ? "The horse threw you off" : `A horse threw ${name || "someone"} off`,
-      room_setting: `${name || "Someone"} turned ${e.setting === "short_timers" ? "short timers" : e.setting === "team_map" ? "teammates on the map" : "the round time limit"} ${e.on ? "on" : "off"} (from the next round)`,
-      voice_mode: e.global ? `${name || "Someone"} turned Global Voice on — everyone can hear everyone` : `${name || "Someone"} turned Global Voice off — team voice only`,
+      horse_threw: me ? "" : `${name} was thrown off`,
+      room_setting: `${e.setting === "short_timers" ? "Short timers" : e.setting === "team_map" ? "Teammates on map" : "Round time limit"} ${e.on ? "on" : "off"}`,
+      voice_mode: `Global voice ${e.global ? "on" : "off"}`,
     };
     if (e.kind === "skill_ok" || e.kind === "skill_miss") {
       this.skillResult = { ok: e.kind === "skill_ok", at: performance.now() };
@@ -942,7 +994,7 @@ export class GameSession {
       if (e.who === this.selfId) {
         this.rider.thrown(THROWN_SECONDS);
         this.thrownT = 0;
-        this.hud.flashNotice("The horse threw you off!");
+        this.hud.flashNotice("Thrown off");
         this.pad.rumble(0.8, 350);
       }
       const at = () => (e.who === this.selfId ? this.renderPos : this.remotes.get(e.who!)?.renderPos);
@@ -956,11 +1008,12 @@ export class GameSession {
       }, LANDED_MS);
     }
     if (e.kind === "dog_chase") {
-      this.hud.flashNotice("The farm dog is after you!");
+      this.hud.flashNotice("The dog is after you");
       this.pad.rumble(0.35, 200);
     }
     if (e.kind === "cupboard" && e.at) this.effects.cupboard(e.at[0], e.at[1], e.at[2], e.open === true);
-    if (text[e.kind]) this.hud.feed(text[e.kind]);
+    const line = text[e.kind];
+    if (line) this.hud.feed(line[0]!.toUpperCase() + line.slice(1));
     if (e.kind === "captured" && prison) this.effects.captureClank(prison.lock.point[0], 1.2, prison.lock.point[2]);
     else if (e.kind === "rescued" && prison) this.effects.rescueUnlock(prison.lock.point[0], 1.2, prison.lock.point[2]);
     else if (e.kind === "escape_open" && e.gate !== undefined && R.escapes[e.gate]) {
@@ -1007,14 +1060,14 @@ export class GameSession {
       const yaw = this.look.yaw;
       this.hud.flashBite(Math.atan2(dx * Math.cos(yaw) - dz * Math.sin(yaw), -dx * Math.sin(yaw) - dz * Math.cos(yaw)));
       this.effects.hurt();
-      if (msg.disguiseBroken) this.hud.flashNotice("Your disguise broke!");
+      if (msg.disguiseBroken) this.hud.flashNotice(NOTICE_TEXT.disguise_broken);
       return;
     }
     // A jolt of the view as the blow lands (the red edge and the push away from the hunter follow).
     this.kick(0.05, 0, 0);
     this.hud.flashDamage();
     this.effects.hurt();
-    if (msg.disguiseBroken) this.hud.flashNotice("Your disguise broke!");
+    if (msg.disguiseBroken) this.hud.flashNotice(NOTICE_TEXT.disguise_broken);
   }
 
   /** Hunter: our swing or slam hit a survivor or a decoy (the same bar for both). */
@@ -1064,12 +1117,11 @@ export class GameSession {
   }
 
   onDrop(): void {
-    this.hud.showReconnect(true, "Reconnecting… your place in the room is held for a few seconds.");
+    this.hud.showReconnect(true);
   }
 
   onReconnect(): void {
     this.hud.showReconnect(false);
-    this.hud.flashNotice("Reconnected");
     this.clock.reset();
     // Voice connections are rebuilt from the list the server re-sends; the proximity level too.
     this.voice?.reconnected();
@@ -1103,15 +1155,14 @@ export class GameSession {
 
   private toggleMic(): void {
     if (!this.voice) { this.hud.flashNotice("Voice chat is off"); return; }
-    if (this.voice.mic === "blocked") { this.hud.flashNotice("No microphone — check the browser's permission"); return; }
-    const muted = this.voice.toggleMute();
-    this.hud.flashNotice(muted ? `Microphone muted (${this.k("mic")})` : "Microphone on");
+    if (this.voice.mic === "blocked") { this.hud.flashNotice("No microphone"); return; }
+    this.voice.toggleMute(); // the microphone icon shows it
   }
 
   private toggleGlobalVoice(): void {
     const room = this.room;
     if (!room) return;
-    if (room.phase !== "preparation" && room.phase !== "active") { this.hud.flashNotice("Everyone hears everyone in the lobby"); return; }
+    if (room.phase !== "preparation" && room.phase !== "active") return; // everyone hears everyone anyway
     this.net.send(ClientMessage.VoiceMode, !room.voiceGlobal);
   }
 
@@ -1123,7 +1174,6 @@ export class GameSession {
   frame(now: number, frameDt: number): void {
     this.syncLineup();
     this.handlePad(frameDt);
-    this.hud.setInputHints(this.usingPad);
     this.refreshPause();
     if (this.lineupShown && this.room) this.lineupView.update(this.lineupRows(this.room), this.selfId, frameDt);
     if (!this.local) return;
@@ -1228,7 +1278,6 @@ export class GameSession {
     const p = this.renderPos, feet = this.riderFeet;
     feet.x = p.x; feet.y = p.y + local.form.centerToBase; feet.z = p.z;
     if (horse && !this.rider.visible) {
-      this.hud.flashNotice("Hold on!");
       this.pad.rumble(0.5, 400);
       this.riderGround = { ...feet };
     }
@@ -1269,16 +1318,12 @@ export class GameSession {
   private updateMilker(local: LocalPlayer, dt: number): void {
     const i = this.inPlay ? local.milking - 1 : -1, p = this.renderPos, set = i >= 0 ? this.env.milking[i]! : null;
     const stool = set ? cowStool(COWS[i]!) : null;
-    const before = this.milkerWas, drank = this.milkerDrank;
+    const before = this.milkerWas;
     this.milkerWas = i >= 0;
-    this.milkerDrank = i >= 0 && this.localDrinking;
     if (stool && !before) this.pad.rumble(0.2, 120);
-    if (before && !stool && this.inPlay) {
-      if (this.me?.milked) {
-        this.hud.flashNotice(`+${BALANCE.milk.health} health from the milk`);
-        this.effects.chime(true);
-      } else if (drank && this.role === "none") this.hud.flashNotice(`Fresh milk! In a round it gives ${BALANCE.milk.health} extra health, once`);
-      else if (this.room?.phase === "active" && this.status === "active") this.hud.flashNotice("No milk this time. You can start again");
+    if (before && !stool && this.inPlay && this.me?.milked) {
+      this.hud.flashNotice(`+${BALANCE.milk.health} health`);
+      this.effects.chime(true);
     }
     this.milker.update(dt, set, stool, { x: p.x, y: p.y + local.form.centerToBase, z: p.z }, this.role as Role, PLAYER_COLORS[this.me?.colorIndex ?? 0] ?? 0xffffff);
     if (!set || !stool) return;
@@ -1291,7 +1336,6 @@ export class GameSession {
     else if (set.drinkT > 0 && set.drinkT < 0.7) turn(stool.yaw, -0.25, 6);
   }
   private milkerWas = false;
-  private milkerDrank = false;
 
   private readonly riderFeet = { x: 0, y: 0, z: 0 };
   /** Where we stood when we got on. */
@@ -1479,10 +1523,7 @@ export class GameSession {
     if (this.survivorSpectating) {
       const team = this.spectateCandidates();
       this.spectateTarget(); // keeps the selection valid
-      this.hud.setSpectate(team.length > 0 ? team.map((r) => ({
-        id: r.sessionId, name: this.nameOf(r.sessionId) || "Survivor", color: room.players.get(r.sessionId)?.colorIndex ?? 0,
-        status: r.status === "downed" ? "down" : r.renderProp !== NO_PROP ? "disguised" : "",
-      })) : null, this.spectating);
+      this.hud.setSpectate(team.length > 0 ? team.map((r) => ({ id: r.sessionId, name: this.nameOf(r.sessionId) || "Survivor", down: r.status === "downed" })) : null, this.spectating);
     } else {
       this.hud.setSpectate(null, "");
     }
@@ -1502,7 +1543,7 @@ export class GameSession {
     // Controller buttons only while playing (not in the lineup or a menu).
     const padOff = this.lineupShown || this.lastPauseShown === true;
     const padBits = padOff ? (this.pad.clear(), 0) : this.pad.sample();
-    const keyBits = this.keyboard.sample();
+    const keyBits = this.hud.menuOpen ? (this.keyboard.clear(), 0) : this.keyboard.sample();
     let buttons = (keyBits | padBits) & allowedButtons(this.role as Role, this.status, this.room?.phase ?? "lobby", this.me?.carrying ?? false);
     // Stunned by a head-jump: the server ignores these too (movement is frozen by the shared step).
     if (local.state.stun > 0) buttons &= ~(Button.Attack | Button.Ability1 | Button.Ability2 | Button.Interact);
@@ -1703,7 +1744,6 @@ export class GameSession {
       if (me && this.role === "survivor") {
         if (this.myDecoysLeft >= 0 && me.decoysLeft < this.myDecoysLeft) {
           this.effects.decoyPlaced();
-          this.hud.feed(`Decoy placed (${me.decoysLeft} left)`);
         }
         this.myDecoysLeft = me.decoysLeft;
       }
@@ -1863,7 +1903,10 @@ export class GameSession {
     this.env.updateWeather(this.serverTickNow(now), dt, cam, this.underRoof);
   }
 
-  /** What pressing E would do here (for the prompt): the nearest door, switch or device in reach. */
+  /**
+   * What E would do here, as one verb ("" for nothing): the nearest thing in reach. The server
+   * decides again when it is pressed; what can't be used right now is simply not offered.
+   */
   private interactPrompt(): string {
     const local = this.local;
     const room = this.room;
@@ -1871,80 +1914,61 @@ export class GameSession {
     const s = local.state;
     const feet = s.y + local.form.centerToBase;
     let best = "", bestD = Infinity;
+    const offer = (verb: string, d: number) => { if (d < bestD) { bestD = d; best = verb; } };
+    const at = (stand: readonly [number, number, number], range: number) => {
+      const d = Math.hypot(stand[0] - s.x, stand[2] - s.z);
+      return d <= range && Math.abs(feet - stand[1]) <= 0.6 ? d : Infinity;
+    };
+    const sites = FARM_MAP.round;
+    if (this.role === "hunter" && this.me?.carrying) {
+      sites.prisons.forEach((p, i) => { if ((room.prisons.at(i)?.count ?? 0) < p.slots.length) offer("Lock up", at(p.lock.stand, BALANCE.carry.range)); });
+      return best;
+    }
+    if (this.role === "hunter" && room.phase === "active") {
+      // Bodies the hunter can see lying there, nothing more.
+      for (const r of this.remotes.values()) if (r.inPlay && r.downed && r.root.visible && Math.hypot(r.renderPos.x - s.x, r.renderPos.y - s.y, r.renderPos.z - s.z) <= BALANCE.capture.range) return "Pick up";
+    }
     // The tractor comes first (the server checks it before doors and devices).
     const tx = room.tractorX ?? TRACTOR.home.x, tz = room.tractorZ ?? TRACTOR.home.z;
     const warmup = room.phase === "lobby" || room.phase === "countdown";
     if ((this.role === "survivor" || (warmup && this.role === "none")) && !local.form.type && !room.tractorDriver && Math.hypot(tx - s.x, tz - s.z) <= BALANCE.tractor.mountRange) {
-      if (warmup) return `${this.k("interact")}  Drive the tractor (warm-up: as often as you like; in a round, once each)`;
+      if (warmup) return "Drive";
       if (room.phase !== "active" && room.phase !== "preparation") return "";
-      if (!this.me?.tractorUsed) return `${this.k("interact")}  Drive the tractor (once per round, ${Math.round(BALANCE.tractor.fuelTicks / 60)} s of fuel)`;
-      bestD = BALANCE.tractor.mountRange;
-      best = "You've had your tractor ride this round";
+      if (!this.me?.tractorUsed) return "Drive";
     }
     // Then the broken pickup: one ride for everyone, then it is dead.
     const kx = room.truckX ?? TRUCK.home.x, kz = room.truckZ ?? TRUCK.home.z;
     if ((this.role === "survivor" || (warmup && this.role === "none")) && !local.form.type && !room.truckDriver && Math.hypot(kx - s.x, kz - s.z) <= BALANCE.truck.mountRange) {
-      const life = Math.round(BALANCE.truck.fuelTicks / 60);
-      if (!room.truckDead && (warmup || room.phase === "active" || room.phase === "preparation")) {
-        return `${this.k("interact")}  Drive the old pickup (${life} s, then its engine dies${warmup ? "; in a round it only goes once" : " for good"})`;
-      }
-      if (room.truckDead) {
-        bestD = BALANCE.truck.mountRange;
-        best = warmup ? "The pickup's engine died. Give it a moment" : "The pickup's engine is dead";
-      }
+      if (!room.truckDead && (warmup || room.phase === "active" || room.phase === "preparation")) return "Drive";
     }
     // The horses: they look rideable.
     if (!local.form.type && (warmup || room.phase === "active" || room.phase === "preparation") && !this.me?.carrying && s.stun === 0) {
       for (const h of this.env.horses) {
         const at = h.track.latest;
-        if (at && at.mode !== HorseMode.Buck && at.mode !== HorseMode.Rear && at.mode !== HorseMode.Bolt && Math.abs(feet - at.y) < 0.5 && Math.hypot(at.x - s.x, at.z - s.z) <= BALANCE.horse.mountRange) return `${this.k("interact")}  Get on the horse`;
+        if (at && at.mode !== HorseMode.Buck && at.mode !== HorseMode.Rear && at.mode !== HorseMode.Bolt && Math.abs(feet - at.y) < 0.5 && Math.hypot(at.x - s.x, at.z - s.z) <= BALANCE.horse.mountRange) return "Ride";
       }
     }
     // The cows: the nearer of milking one and feeding it (the server asks the same cowInReach).
     const cow = !local.form.type && Math.abs(feet) < 0.5 && s.stun === 0 && (warmup ? this.role === "none" : this.role === "survivor" && (room.phase === "active" || room.phase === "preparation")) ? cowInReach(s.x, s.z) : null;
     if (cow) {
-      if (cow.kind === "feed") {
-        if (performance.now() - this.hayAt[cow.index]! > (BALANCE.cow.fedTicks / 60) * 1000) return `${this.k("interact")}  Put hay in the trough (the cow eats and keeps quiet)`;
-        return "The cow is busy with its hay";
-      }
-      if (this.env.milking[cow.index]!.active) return "Somebody is milking this cow";
-      if (warmup) return `${this.k("interact")}  Milk the cow (warm-up: as often as you like; in a round, once each)`;
-      return this.me?.milked ? "You've had your milk this round" : `${this.k("interact")}  Milk the cow (once per round: ${Math.round(BALANCE.milk.milkTicks / 60)} s, then ${BALANCE.milk.health} extra health)`;
+      if (cow.kind === "feed") return performance.now() - this.hayAt[cow.index]! > (BALANCE.cow.fedTicks / 60) * 1000 ? "Feed" : "";
+      return this.env.milking[cow.index]!.active || (!warmup && this.me?.milked) ? "" : "Milk";
     }
     FARM_MAP.interactives.doors.forEach((d, i) => {
       const c = doorCenter(d);
       const dist = Math.hypot(c[0] - s.x, c[2] - s.z);
-      if (dist <= ENV.door.range && Math.abs(feet - d.hinge[1]) < 0.8 && dist < bestD) {
-        bestD = dist;
-        best = `${this.k("interact")}  ${room.doors.at(i)?.open ? "Close" : "Open"} the ${d.name.toLowerCase()}`;
-      }
+      if (dist <= ENV.door.range && Math.abs(feet - d.hinge[1]) < 0.8) offer(room.doors.at(i)?.open ? "Close" : "Open", dist);
     });
     FARM_MAP.interactives.switches.forEach((sw) => {
-      const dist = Math.hypot(sw.stand[0] - s.x, sw.stand[2] - s.z);
       const g = FARM_MAP.interactives.lightGroups.indexOf(sw.group);
-      if (dist <= ENV.lights.range && Math.abs(feet - sw.stand[1]) < 0.6 && dist < bestD) {
-        bestD = dist;
-        best = `${this.k("interact")}  ${room.lights.at(g)?.on === false ? "Switch on" : "Switch off"}: ${sw.name.toLowerCase()}`;
-      }
+      offer(room.lights.at(g)?.on === false ? "Light on" : "Light off", at(sw.stand, ENV.lights.range));
     });
-    if (this.role === "survivor" && room.phase === "active" && room.gatesPowered) {
-      FARM_MAP.round.escapes.forEach((e, i) => {
-        const g = room.gates.at(i);
-        const dist = Math.hypot(e.lever.stand[0] - s.x, e.lever.stand[2] - s.z);
-        if (g && !g.done && dist <= BALANCE.gate.range && dist < bestD) {
-          bestD = dist;
-          best = `Hold ${this.k("interact")}  Open the ${e.name} (${Math.round(g.progress * 100)}%, ${Math.ceil((1 - g.progress) * BALANCE.gate.workTicks / 60)} s left)`;
-        }
-      });
-    }
     if (this.role === "survivor" && room.phase === "active") {
-      FARM_MAP.interactives.devices.forEach((dv) => {
-        const dist = Math.hypot(dv.stand[0] - s.x, dv.stand[2] - s.z);
-        if (dist <= ENV.distraction.range && Math.abs(feet - dv.stand[1]) < 0.6 && dist < bestD) {
-          bestD = dist;
-          best = dv.kind === "tap" ? `${this.k("interact")}  Turn on the ${dv.name.toLowerCase()} (${Math.round(dv.effectTicks / 60)} s of noise)` : `${this.k("interact")}  Rig the ${dv.name.toLowerCase()} (goes off in ${Math.round(ENV.distraction.armDelayTicks / 60)} s)`;
-        }
-      });
+      // Machines are repaired by hand: only in human form.
+      if (!local.form.type) sites.objectives.forEach((o, i) => { if (!room.objectives.at(i)?.done) offer("Repair", at(o.stand, BALANCE.objectives.range)); });
+      sites.prisons.forEach((p, i) => { if ((room.prisons.at(i)?.count ?? 0) > 0) offer("Rescue", at(p.lock.stand, BALANCE.rescue.range)); });
+      if (room.gatesPowered) sites.escapes.forEach((e, i) => { if (!room.gates.at(i)?.done) offer("Open gate", at(e.lever.stand, BALANCE.gate.range)); });
+      FARM_MAP.interactives.devices.forEach((dv) => offer(dv.kind === "tap" ? "Turn on" : "Rig", at(dv.stand, ENV.distraction.range)));
     }
     return best;
   }
@@ -2086,9 +2110,9 @@ export class GameSession {
   }
 
   /**
-   * Role badge, banner, round timer and status, survivor guidance, channel
-   * progress, health, swing cooldown, the hunter's blindfold, results and the
-   * bottom prompt. Each HUD setter skips DOM work when nothing changed.
+   * The HUD, every frame: the clock and what is under it, where to go, what is being
+   * held, own state, the hunter's blindfold, results and the prompt. Each HUD setter
+   * skips DOM work when nothing changed.
    */
   private updateHud(now: number): void {
     const room = this.room;
@@ -2098,138 +2122,73 @@ export class GameSession {
     const status = this.status;
     const tickNow = this.serverTickNow(now);
     const secondsTo = (tick: number) => Math.max(0, Math.ceil((tick - tickNow) / 60));
-    let banner = "";
-    let n = 0, ready = 0, active = 0, down = 0, caged = 0, escaped = 0;
-    room.players.forEach((p, id) => {
-      n++;
-      if (p.ready) ready++;
-      if (p.role !== "survivor") return;
-      // Exact status for ourselves and teammates; the hunter only gets the coarse public one.
-      const st = room.teams?.get(id)?.status ?? coarseStatus(p);
-      if (st === "active") active++;
-      else if (st === "downed" || st === "carried") down++;
-      else if (st === "captured" || st === "eliminated") caged++;
-      else if (st === "escaped") escaped++;
-    });
     const inRound = room.phase === "preparation" || room.phase === "active";
-    if (room.phase === "lobby" || room.phase === "countdown") {
-      banner = room.phase === "countdown"
-        ? `Match starts in <strong>${secondsTo(room.phaseEndsTick)}</strong>`
-        : `${me.ready ? "Ready" : me.pick === "" ? `Pick <strong>Survivor</strong> or <strong>Hunter</strong>, then press <strong>${this.k("ready")}</strong>` : `Press <strong>${this.k("ready")}</strong> when ready`} · ${ready}/${n} ready` +
-          (n < BALANCE.match.minPlayers ? ` · need ${BALANCE.match.minPlayers} players` : "");
-    } else if (room.phase === "preparation" && role === "survivor") {
-      banner = `Hide! The hunter is released in <strong>${secondsTo(room.phaseEndsTick)}</strong>`;
-    } else if (inRound && status === "downed") {
-      banner = "You are down — crawl to cover; you get back up when the red bar fills";
-    } else if (inRound && status === "carried") {
-      banner = "The hunter is carrying you to a prison — a teammate landing on the hunter's head makes them drop you";
-    } else if (inRound && status === "captured") {
-      banner = "You were captured — a teammate can rescue you at the prison lock";
-    } else if (inRound && !me.alive) {
-      const watched = this.spectateTarget();
-      const name = watched ? escapeHtml(this.nameOf(watched.sessionId)) : "";
-      const why = role === "spectator" ? "Match in progress" : status === "escaped" ? "You escaped!" : "You are out of this round";
-      banner = `${why}${name ? ` · watching <strong>${name}</strong> · ${this.usingPad ? this.k("spectate") : this.survivorSpectating ? "click or 1–9" : "click"} to switch` : ""}`;
-    }
     this.updateSpectateBar(room);
-    const badge = role === "spectator" || (inRound && !me.alive) ? "spectator" : role;
-    this.hud.setMatch(badge, banner);
-
     this.updateMinimap(room, role, inRound);
 
-    // Timer strip: remaining round time, plus objectives and survivors.
     if (inRound) {
       const left = secondsTo(room.phaseEndsTick);
       // Testing branch: untimed round (phaseEndsTick is the release tick, already past): show time elapsed.
       const untimed = room.phase === "active" && room.phaseEndsTick <= tickNow;
       const clock = untimed ? fmtTime(Math.floor((tickNow - room.phaseEndsTick) / 60)) : fmtTime(left);
-      const open: string[] = [];
-      room.gates.forEach((g, i) => { if (g.done) open.push(FARM_MAP.round.escapes[i]?.name ?? "gate"); });
-      const gates = open.length > 0 ? ` · ${open.join(" + ")} OPEN` : room.gatesPowered ? " · gates powered" : "";
-      const obj = `Machines ${room.objectivesDone}/${BALANCE.objectives.required}${gates}`;
-      // The hunter sees "in play" (active + down together): a decoy going down must not show up as a change.
-      const surv = role === "hunter" ? ` · survivors ${active + down} in play, ${caged} captured, ${escaped} escaped` : "";
-      this.hud.setRoundInfo(room.phase === "preparation" ? `Head start ${clock}` : clock, room.phase === "active" && !untimed && left <= 60, obj + surv, { done: room.objectivesDone, required: BALANCE.objectives.required });
+      // The hunter sees who is still in play (up or down alike: a decoy going down must not show up as a change).
+      let survivors: { left: number; total: number } | undefined;
+      if (role === "hunter") {
+        const count = { left: 0, total: 0 };
+        room.players.forEach((p) => {
+          if (p.role !== "survivor") return;
+          count.total++;
+          if (p.publicStatus === "in_play") count.left++;
+        });
+        survivors = count;
+      }
+      this.hud.setRoundInfo(clock, room.phase === "active" && !untimed && left <= 60, this.statusWord(room, me.role, me.alive), { done: room.objectivesDone, required: BALANCE.objectives.required }, survivors);
     } else {
       this.hud.setRoundInfo(null, false, "");
     }
 
-    this.hud.setAlert(null);
     this.updateSkillCheckHud(me.action);
     this.updateAbilityHud(tickNow);
     this.updateStun(now);
+    this.hud.setBlind(role === "hunter" && room.phase === "preparation" ? secondsTo(room.phaseEndsTick) : null);
+    this.updateGuides(room, role);
 
-    // Hunter's blindfold during the head start.
-    this.hud.setBlind(role === "hunter" && room.phase === "preparation" ? `The survivors are hiding…\nYou are released in ${secondsTo(room.phaseEndsTick)} s` : null);
-
-    // Survivor guidance: the nearest open door, else the nearest unfinished machine; plus how many are imprisoned.
-    // The hunter's arrow points at a machine that just banged (a failed skill check).
-    const bang = role === "hunter" && room.phase === "active" && this.bangMark && performance.now() < this.bangMark.until ? this.bangMark : null;
-    if (bang) {
-      const o = FARM_MAP.round.objectives[bang.objective]!;
-      const dx = o.stand[0] - this.renderPos.x, dz = o.stand[2] - this.renderPos.z;
-      this.hud.setGuide(`${o.name} banged · ${Math.hypot(dx, dz).toFixed(0)} m`, Math.atan2(-dx, -dz) - this.look.yaw);
-    } else if (role === "hunter" && room.phase === "active" && me.carrying) {
-      const pr = this.nearestFreePrison();
-      if (pr) {
-        const dx = pr.x - this.renderPos.x, dz = pr.z - this.renderPos.z;
-        this.hud.setGuide(`Lock them in the ${pr.name} · ${Math.hypot(dx, dz).toFixed(0)} m`, Math.atan2(-dx, -dz) - this.look.yaw);
-      } else {
-        this.hud.setGuide(null);
-      }
-    } else if (role === "survivor" && status === "active" && room.phase === "active") {
-      const guide = this.guideTarget();
-      if (guide) {
-        const dx = guide.x - this.renderPos.x, dz = guide.z - this.renderPos.z;
-        const bearing = Math.atan2(-dx, -dz) - this.look.yaw;
-        const dist = Math.hypot(dx, dz);
-        this.hud.setGuide(`${guide.text} · ${dist.toFixed(0)} m${caged > 0 ? ` · ${caged} imprisoned` : ""}`, bearing);
-      } else {
-        this.hud.setGuide(null);
-      }
-    } else {
-      this.hud.setGuide(null);
-    }
-
-    // Channel progress (objective work shows the station's total progress).
-    const milking = this.inPlay && (this.local?.milking ?? 0) > 0;
-    this.hud.setAction(milking ? (this.localDrinking ? "Drinking the milk" : "Milking the cow") : me.action ? ACTION_TEXT[me.action] ?? me.action : null, milking ? me.milkProgress ?? 0 : me.actionProgress);
+    // Channel progress (objective work shows the station's total progress). The skill check takes its place.
+    const local = this.local!;
+    const milking = this.inPlay && local.milking > 0;
+    const checking = this.skillCheck !== null || (this.skillResult !== null && performance.now() - this.skillResult.at < SKILL_RESULT_MS);
+    if (milking) this.hud.setAction(this.localDrinking ? "Drinking the milk" : "Milking the cow", me.milkProgress ?? 0);
+    else this.hud.setAction(me.action && !checking ? ACTION_TEXT[me.action] ?? me.action : null, me.actionProgress, me.action === "escape" ? "" : this.k("interact"));
 
     // Down: the bar fills with red as the wait to get back up runs out.
     const downFor = (me.recoverTick ?? 0) - (me.downedTick ?? 0);
     const downBar = status === "downed" && (me.recoverTick ?? 0) > 0 && downFor > 0
       ? { frac: (tickNow - me.downedTick!) / downFor, secs: secondsTo(me.recoverTick!) } : null;
-    this.hud.setHealth(role === "survivor" && me.alive && status !== "captured" && room.phase !== "lobby" ? me.health : null, BALANCE.survivor.maxHealth, downBar);
-    const disguise = this.local?.form.type;
+    const inMatch = role === "survivor" && me.alive && room.phase !== "lobby";
+    this.hud.setHealth(inMatch && status !== "captured" ? me.health : null, BALANCE.survivor.maxHealth, downBar);
+    const disguise = local.form.type;
     // Sprint stamina (predicted with movement): only for forms that use it (survivors in human form).
-    const lp = this.local;
-    this.hud.setStamina(lp && lp.form.params.stamina && me.alive && (status === "active" || status === "none") ? lp.state.stamina / STAMINA.full : null, lp?.state.winded ?? false);
-    this.hud.setMilkHealth(role === "survivor" && me.alive && room.phase !== "lobby" ? me.milkHealth ?? 0 : 0, BALANCE.milk.health);
-    this.hud.setPropHealth(disguise && role === "survivor" && status === "active" && room.phase !== "lobby" && me.propHealth > 0 ? me.propHealth : null, disguise ? BALANCE.propHealth[disguise.size] : 1);
+    this.hud.setStamina(local.form.params.stamina && me.alive && (status === "active" || status === "none") ? local.state.stamina / STAMINA.full : null, local.state.winded);
+    this.hud.setMilkHealth(inMatch ? me.milkHealth ?? 0 : 0, BALANCE.milk.health);
+    this.hud.setPropHealth(disguise && inMatch && status === "active" && me.propHealth > 0 ? me.propHealth : null, disguise ? BALANCE.propHealth[disguise.size] : 1);
+    const vehicle = local.form.params.vehicle !== undefined;
+    this.hud.setFuel(vehicle && this.inPlay ? Math.ceil((me.tractorFuel ?? 0) / 60) : null, (local.form.key === "truck" ? BALANCE.truck : BALANCE.tractor).fuelTicks / 60);
     const swingReady = Math.min(1, (now - this.lastSwingAt) / SWING_COOLDOWN_MS);
     this.hud.setCooldown(role === "hunter" && room.phase === "active" ? swingReady : null);
 
     // Results.
     if (room.phase === "ended" && room.winner) {
-      const title = room.winner === "survivors" ? "Survivors win!" : room.winner === "hunter" ? "The hunter wins" : "No winner";
-      this.hud.setResults({
-        title,
-        winner: room.winner,
-        rows: [
-          ["Result", RESULT_TEXT[room.result] ?? room.result],
-          ["Escaped", String(room.escapedCount)],
-          ["Captured", String(room.capturedCount)],
-          ["Objectives", `${room.objectivesDone} of ${FARM_MAP.round.objectives.length} (${BALANCE.objectives.required} needed)`],
-          ["Round time", fmtTime(room.roundSeconds)],
-        ],
-        foot: `Back to the lobby in ${secondsTo(room.phaseEndsTick)} s`,
-      });
-      const outcomes: Array<{ name: string; outcome: string }> = [];
+      const players: Array<{ name: string; outcome: string }> = [];
       room.players.forEach((p) => {
-        if (p.role === "hunter") outcomes.push({ name: p.name, outcome: "hunter" });
-        else if (p.role === "survivor") outcomes.push({ name: p.name, outcome: p.publicStatus === "in_play" ? "survived" : p.publicStatus });
+        if (p.role === "hunter") players.push({ name: p.name, outcome: "Hunter" });
+        else if (p.role === "survivor") players.unshift({ name: p.name, outcome: p.publicStatus === "escaped" ? "Escaped" : p.publicStatus === "in_play" ? "Survived" : "Captured" });
       });
-      this.hud.setResultPlayers(outcomes);
+      this.hud.setResults({
+        title: room.winner === "survivors" ? "Survivors win" : room.winner === "hunter" ? "Hunter wins" : "Nobody wins",
+        reason: RESULT_REASON[room.result] ?? "",
+        players,
+        foot: `Next round in ${secondsTo(room.phaseEndsTick)}`,
+      });
       // Won or lost with our team, as the title says (a captured survivor wins if a teammate got out). Spectators and a round without a winner keep the normal music.
       const side = role === "survivor" ? "survivors" : role === "hunter" ? "hunter" : null;
       this.effects.setResult(side === null || room.winner === "none" ? null : side === room.winner ? "win" : "lose");
@@ -2238,31 +2197,86 @@ export class GameSession {
       this.effects.setResult(null);
     }
 
-    // In-room lobby panel (warm-up / countdown) and the in-match voice widget: 10 times a second is plenty
-    // (speaking meters update at that rate), and saves rebuilding lists every frame.
+    // Player lists and the microphone: 10 times a second is plenty (speaking meters update at
+    // that rate), and saves rebuilding lists every frame.
     if (now - this.lastSocialHud >= 100 || room.phase !== this.lastSocialPhase) {
       this.lastSocialHud = now;
       this.lastSocialPhase = room.phase;
       this.updateSocialHud(room, secondsTo);
     }
 
-    const local = this.local!;
-    const interact = this.inPlay && status !== "downed" && status !== "carried" && !local.riding && !local.milking && me.action === "" ? this.interactPrompt() : "";
-    const driving = local.form.params.vehicle !== undefined;
-    const prompt = !this.inPlay || status === "downed" || status === "carried" || local.riding ? ""
-      : local.milking ? `${this.k("interact")} or move to get up`
-      : driving ? `${this.usingPad ? `${padTok(bindings.padOf("primary"))} drive  ·  ${padTok(bindings.padOf("sprint"))} brake / reverse  ·  left stick steer` : `${keyTok(bindings.keyLabel("forward"))} drive  ·  ${keyTok(bindings.keyLabel("back"))} brake / reverse  ·  ${keyTok(bindings.keyLabel("left"))} ${keyTok(bindings.keyLabel("right"))} steer`}  ·  ${local.form.key === "truck" ? "engine dies in" : "fuel"} ${Math.ceil((me.tractorFuel ?? 0) / 60)} s  ·  ${this.k("interact")} to get off${room.phase === "lobby" || room.phase === "countdown" ? "" : " (you can't get back on)"}`
-      : role === "hunter" && me.carrying && me.action === "" ? `Carrying a survivor  ·  hold ${this.k("interact")} at a prison lock to lock them in  ·  ${this.k("interact")} elsewhere to put them down`
-      : interact ? interact
-      : local.form.type ? `You are a ${local.form.type.name.toLowerCase()}  ·  ${this.k("revert")} to return to normal${role === "survivor" && room.phase === "active" ? "  ·  machines can only be repaired in normal form" : ""}`
-      : role === "hunter" && room.phase === "active" ? `${this.k("primary")} to swing  ·  ${this.k("interact")} next to a downed survivor to pick them up`
-      : role === "survivor" && room.phase === "active" ? `Hold ${this.k("interact")} at a machine or a prison lock`
-      : "";
-    if (prompt !== this.lastPrompt) {
-      this.lastPrompt = prompt;
-      this.hud.setPrompt(prompt);
-    }
+    const free = this.inPlay && status !== "downed" && status !== "carried" && !local.riding && !local.milking && !vehicle && me.action === "" && !checking;
+    const verb = free ? this.interactPrompt() : "";
+    this.hud.setPrompt(verb && `${this.k("interact")}${verb}`);
   }
+
+  /** The one word under the clock: our own state, else what the round is at. */
+  private statusWord(room: NetRoomState, role: string, alive: boolean): string {
+    const st = this.status;
+    if (role === "spectator") return "Next round";
+    if (st === "escaped") return "Escaped";
+    if (!alive || st === "eliminated") return "Out";
+    if (st === "downed") return "Down";
+    if (st === "carried") return "Carried";
+    if (st === "captured") return "Captured";
+    if (room.phase === "preparation") return role === "survivor" ? "Hide" : "";
+    for (let i = 0; i < FARM_MAP.round.escapes.length; i++) if (room.gates.at(i)?.done) return "Gate open";
+    return "";
+  }
+
+  /**
+   * The marks in the world. Survivors: the next machine, switch or gate, and the nearest
+   * prison with someone in it. Hunter: a machine that just banged (a failed skill check),
+   * and where to lock up the survivor they carry.
+   */
+  private updateGuides(room: NetRoomState, role: string): void {
+    let goal: GuideMark | null = null, prison: GuideMark | null = null;
+    if (room.phase === "active" && this.inPlay) {
+      if (role === "hunter") {
+        const bang = this.bangMark && performance.now() < this.bangMark.until ? this.bangMark : null;
+        const o = bang ? FARM_MAP.round.objectives[bang.objective]! : null;
+        if (o) goal = this.guideMark(o.point, o.name);
+        if (this.me!.carrying) prison = this.prisonMark((count, slots) => count < slots);
+      } else if (role === "survivor" && this.status === "active" && !this.local!.milking) {
+        const g = this.guideTarget();
+        if (g) goal = this.guideMark(g.at, g.label);
+        prison = this.prisonMark((count) => count > 0);
+      }
+    }
+    this.hud.setGuide("objective", goal);
+    this.hud.setGuide("prison", prison);
+  }
+
+  /** The nearest prison that qualifies. */
+  private prisonMark(ok: (count: number, slots: number) => boolean): GuideMark | null {
+    let best: GuideMark | null = null;
+    FARM_MAP.round.prisons.forEach((p, i) => {
+      if (!ok(this.room!.prisons.at(i)?.count ?? 0, p.slots.length)) return;
+      const m = this.guideMark(p.lock.point, p.name);
+      if (!best || m.distance < best.distance) best = m;
+    });
+    return best;
+  }
+
+  /** A place on screen (just above it), or on the edge in its direction when it is out of view. */
+  private guideMark(at: readonly [number, number, number], label: string): GuideMark {
+    const cam = this.renderer.camera;
+    cam.updateMatrixWorld();
+    const v = this.guidePoint.set(at[0], at[1] + 0.55, at[2]).project(cam);
+    // Behind the camera the projection comes out mirrored.
+    const behind = v.z > 1;
+    let x = behind ? -v.x : v.x, y = behind ? -v.y : v.y;
+    const over = Math.max(Math.abs(x) / 0.94, Math.abs(y) / 0.86);
+    if (behind || over > 1) {
+      x /= over || 1;
+      y /= over || 1;
+      // On the edge it stays out of the corners where the HUD is (clock, microphone, map, abilities) and above the bars.
+      if (Math.abs(x) > 0.6 && y > 0.6) y = 0.6;
+      else if (Math.abs(x) > 0.6 && y < -0.2) { x = Math.sign(x) * 0.94; y = -0.2; } else if (y < -0.74) y = -0.74;
+    }
+    return { x: ((x + 1) / 2) * window.innerWidth, y: ((1 - y) / 2) * window.innerHeight, distance: Math.hypot(at[0] - this.renderPos.x, at[2] - this.renderPos.z), label };
+  }
+  private readonly guidePoint = new THREE.Vector3();
 
   /** Head-jump stun: the hunter's countdown (from the predicted move state), a notice and stars over the hunter for everyone else. */
   private updateStun(now: number): void {
@@ -2281,29 +2295,25 @@ export class GameSession {
     }
   }
 
-  /** Q / F slots: what they do for this role right now, and whether they're ready. */
+  /** Bottom right: only the keys that do something right now, with their cooldowns. */
   private updateAbilityHud(tickNow: number): void {
     const room = this.room!, me = this.me!, local = this.local!;
     const role = this.role;
-    const secs = (ticks: number) => `${Math.ceil(ticks / 60)} s`;
-    if (role === "hunter" && room.phase === "active" && this.inPlay) {
-      const scanLeft = me.abilityReadyTick - tickNow;
-      const slamLeft = local.state.skillCd;
-      this.hud.setAbilities([
-        { name: "Scan", ready: scanLeft <= 0, text: scanLeft <= 0 ? "ready" : secs(scanLeft), usable: true },
-        { name: "Slam", ready: slamLeft <= 0, text: local.state.skillTicks > 0 ? "slamming" : slamLeft <= 0 ? "ready" : secs(slamLeft), usable: true },
-      ]);
-    } else if (role === "survivor" && (room.phase === "active" || room.phase === "preparation") && this.inPlay && this.status === "active") {
-      const disguised = !!local.form.type;
-      const decoyLeft = me.abilityReadyTick - tickNow;
-      const burstLeft = local.state.skillCd;
-      this.hud.setAbilities([
-        { name: `Decoy ×${me.decoysLeft}`, ready: decoyLeft <= 0, text: !disguised ? "disguise first" : me.decoysLeft <= 0 ? "none left" : decoyLeft <= 0 ? "ready" : secs(decoyLeft), usable: disguised && me.decoysLeft > 0 },
-        { name: "Burst", ready: burstLeft <= 0, text: !disguised ? "disguise first" : burstLeft <= 0 ? "ready" : secs(burstLeft), usable: disguised },
-      ]);
-    } else {
-      this.hud.setAbilities(null);
+    const slot = (id: string, icon: string, key: "interact" | "revert" | "ability1" | "ability2", label: string, ticksLeft = 0, total = 1, left?: number): AbilitySlot =>
+      ({ id, icon, key: this.k(key), label, cooldown: ticksLeft > 0 ? 1 - ticksLeft / total : null, left });
+    const slots: AbilitySlot[] = [];
+    if (this.inPlay && (local.form.params.vehicle || local.milking > 0)) slots.push(slot("leave", "person", "interact", "Get off"));
+    else if (role === "hunter" && room.phase === "active" && this.inPlay) {
+      // At a prison lock the same key locks them up instead (the prompt says so).
+      if (me.carrying && !this.interactPrompt()) slots.push(slot("drop", "drop", "interact", "Put down"));
+      slots.push(slot("scan", "scan", "ability1", "Scan", me.abilityReadyTick - tickNow, AB.scan.cooldownTicks), slot("slam", "slam", "ability2", "Slam", local.state.skillCd, AB.slam.cooldownTicks));
+    } else if (this.inPlay && local.form.type) {
+      slots.push(slot("revert", "person", "revert", "Drop disguise"));
+      if (role === "survivor" && this.status === "active" && (room.phase === "active" || room.phase === "preparation")) {
+        slots.push(slot("decoy", "decoy", "ability1", "Decoy", me.decoysLeft > 0 ? me.abilityReadyTick - tickNow : 0, AB.decoy.cooldownTicks, me.decoysLeft), slot("burst", "burst", "ability2", "Burst", local.state.skillCd, AB.burst.cooldownTicks));
+      }
     }
+    this.hud.setAbilities(slots.length > 0 ? slots : null);
   }
 
   /** The skill-check arc: shown while our check runs (and we are still repairing). */
@@ -2312,7 +2322,7 @@ export class GameSession {
     if (c && action !== "objective") this.skillCheck = null;
     if (!this.skillCheck) {
       const r = this.skillResult;
-      this.hud.setSkillCheck(null, r && performance.now() - r.at < 600 ? (r.ok ? "ok" : "miss") : null);
+      this.hud.setSkillCheck(null, r && performance.now() - r.at < SKILL_RESULT_MS ? (r.ok ? "ok" : "miss") : null);
       return;
     }
     const pos = this.needleNow(this.skillCheck);
@@ -2323,60 +2333,26 @@ export class GameSession {
     this.hud.setSkillCheck({ pos: Math.max(0, Math.min(1, pos)), start: this.skillCheck.windowStart, size: this.skillCheck.windowSize, waiting: pos < 0 }, null);
   }
 
-  /** The hunter's nearest prison lock with room for one more (while carrying). */
-  private nearestFreePrison(): { x: number; z: number; name: string } | null {
-    const room = this.room!;
-    let best: { x: number; z: number; name: string } | null = null;
-    let bestD = Infinity;
-    FARM_MAP.round.prisons.forEach((p, i) => {
-      if ((room.prisons.at(i)?.count ?? 0) >= p.slots.length) return;
-      const d = Math.hypot(p.lock.stand[0] - this.renderPos.x, p.lock.stand[2] - this.renderPos.z);
-      if (d < bestD) { bestD = d; best = { x: p.lock.stand[0], z: p.lock.stand[2], name: p.name }; }
-    });
-    return best;
-  }
-
   /**
    * Where survivor guidance points: the nearest open escape gate; else, once the
    * gates have power, the nearest gate switch; else the nearest unfinished machine.
    */
-  private guideTarget(): { x: number; z: number; text: string } | null {
+  private guideTarget(): { at: readonly [number, number, number]; label: string } | null {
     const room = this.room!;
     const sites = FARM_MAP.round;
-    if (room.gatesPowered && !room.escapeOpen) {
-      let sw: { x: number; z: number; text: string } | null = null;
-      let dd = Infinity;
-      sites.escapes.forEach((e, i) => {
-        const d = Math.hypot(e.lever.stand[0] - this.renderPos.x, e.lever.stand[2] - this.renderPos.z);
-        if (d >= dd) return;
-        dd = d;
-        const pct = Math.round((room.gates.at(i)?.progress ?? 0) * 100);
-        sw = { x: e.lever.stand[0], z: e.lever.stand[2], text: `Open the ${e.name}${pct > 0 ? ` (${pct}%)` : ""}` };
-      });
-      return sw;
-    }
-    if (room.escapeOpen) {
-      let door: { x: number; z: number; text: string } | null = null;
-      let dd = Infinity;
-      for (const [i, e] of sites.escapes.entries()) {
-        if (!room.gates.at(i)?.done) continue;
-        const x = (e.zone.minX + e.zone.maxX) / 2, z = (e.zone.minZ + e.zone.maxZ) / 2;
-        const d = Math.hypot(x - this.renderPos.x, z - this.renderPos.z);
-        if (d < dd) { dd = d; door = { x, z, text: `Escape through the ${e.name}` }; }
-      }
-      return door;
-    }
-    let best: { x: number; z: number; text: string } | null = null;
+    let best: { at: readonly [number, number, number]; label: string } | null = null;
     let bestD = Infinity;
-    sites.objectives.forEach((o, i) => {
-      if (room.objectives.at(i)?.done) return;
-      const d = Math.hypot(o.stand[0] - this.renderPos.x, o.stand[2] - this.renderPos.z);
-      if (d < bestD) {
-        bestD = d;
-        const pct = Math.round((room.objectives.at(i)?.progress ?? 0) * 100);
-        best = { x: o.stand[0], z: o.stand[2], text: `${o.task}${pct > 0 ? ` (${pct}%)` : ""}` };
-      }
-    });
+    const offer = (at: readonly [number, number, number], label: string) => {
+      const d = Math.hypot(at[0] - this.renderPos.x, at[2] - this.renderPos.z);
+      if (d < bestD) { bestD = d; best = { at, label }; }
+    };
+    if (room.escapeOpen) {
+      sites.escapes.forEach((e, i) => { if (room.gates.at(i)?.done) offer([(e.zone.minX + e.zone.maxX) / 2, 1, (e.zone.minZ + e.zone.maxZ) / 2], `Escape through the ${e.name}`); });
+    } else if (room.gatesPowered) {
+      sites.escapes.forEach((e) => offer(e.lever.point, `Open the ${e.name}`));
+    } else {
+      sites.objectives.forEach((o, i) => { if (!room.objectives.at(i)?.done) offer(o.point, o.task); });
+    }
     return best;
   }
 
@@ -2436,7 +2412,19 @@ export class GameSession {
   }
 
   private readonly onKeyDown = (e: KeyboardEvent): void => {
-    // Back from another tab or window without the mouse captured: Esc opens the menu as usual.
+    if (e.code === "Escape" && this.bigMapOpen) {
+      e.preventDefault();
+      if (!e.repeat) this.closeBigMap();
+      return;
+    }
+    // Esc while the mouse is captured normally goes to the browser, which frees it; in full screen it comes here.
+    if (e.code === "Escape" && this.look.locked) {
+      e.preventDefault();
+      if (!e.repeat) this.look.releaseLock();
+      return;
+    }
+    // In play without the mouse: any key takes it back (not the map's, which wants it free), Esc opens the menu.
+    if (this.focusAway && !this.look.locked && !this.bigMapOpen && !e.repeat && e.code !== "Escape" && bindings.actionForCode(e.code) !== "map") void this.captureMouse();
     if (e.code === "Escape" && !e.repeat && this.focusAway && !this.look.locked) {
       this.focusAway = false;
       this.refreshPause();
@@ -2448,13 +2436,19 @@ export class GameSession {
       this.refreshPause();
       return;
     }
+    // Esc in the menu goes back to play (not the very press that opened it, should the browser pass it on).
+    if (e.code === "Escape" && !e.repeat && !this.lineupShown && this.hud.menuOpen && performance.now() - this.lockLostAt > 250) {
+      e.preventDefault();
+      this.resume();
+      return;
+    }
     const action: KeyAction | null = bindings.actionForCode(e.code);
     if (this.lineupShown && !e.repeat && !(e.target instanceof HTMLInputElement)) {
-      // Lineup keys: 1 / 2 pick a role, the Ready key (Enter) goes to the farm, Esc toggles the menu.
+      // Lineup keys: 1 / 2 (or ↑ / ↓) pick a role, the Ready key (Enter) goes to the farm, Esc toggles the menu.
       if (e.code === "Escape") { this.lineupMenuOpen = !this.lineupMenuOpen; this.refreshPause(); return; }
       if (action === "ready") { e.preventDefault(); if (!this.lineupMenuOpen) this.enterFarm(); return; }
-      if (e.code === "Digit1" || e.code === "Numpad1") { this.pickRole("survivor"); return; }
-      if (e.code === "Digit2" || e.code === "Numpad2") { this.pickRole("hunter"); return; }
+      if (!this.lineupMenuOpen && ["Digit1", "Numpad1", "ArrowUp"].includes(e.code)) { this.pickRole("survivor"); return; }
+      if (!this.lineupMenuOpen && ["Digit2", "Numpad2", "ArrowDown"].includes(e.code)) { this.pickRole("hunter"); return; }
     }
     if (action === "colliders" && !e.repeat) {
       e.preventDefault();
@@ -2468,6 +2462,8 @@ export class GameSession {
       this.lastDebugUpdate = 0; // refresh on the next frame
     } else if (action === "ready" && !e.repeat && !(e.target instanceof HTMLInputElement)) {
       this.toggleReady();
+    } else if (action === "map" && !e.repeat && !(e.target instanceof HTMLInputElement)) {
+      this.toggleBigMap();
     } else if (action === "sound" && !e.repeat && !(e.target instanceof HTMLInputElement)) {
       this.toggleMute();
     } else if (action === "mic" && !e.repeat && !(e.target instanceof HTMLInputElement)) {
@@ -2481,7 +2477,6 @@ export class GameSession {
     }
   };
 
-  /** Lobby panel (roles, roster, mics, status) or the in-match voice widget. */
   /** Who is talking right now (voice peers we hear, and ourselves). */
   private speakingIds(): Set<string> {
     const speaking = new Set<string>();
@@ -2492,48 +2487,39 @@ export class GameSession {
     return speaking;
   }
 
+  /** The menu's player list, your microphone, and between rounds who is ready. */
   private updateSocialHud(room: NetRoomState, secondsTo: (tick: number) => number): void {
     const speaking = this.speakingIds();
-    if (room.phase === "lobby" || room.phase === "countdown") {
-      const players: LobbyRow[] = [];
-      room.players.forEach((p, id) => players.push({
-        id, name: p.name, color: p.colorIndex, ready: p.ready, hunts: p.hunts ?? 0, connected: p.connected,
-        pick: p.pick ?? "", mic: p.mic ?? "off", speaking: speaking.has(id), mutedByMe: this.voice?.isPeerMuted(id) ?? false, lineup: p.lineup ?? false,
-      }));
-      players.sort((a, b) => a.color - b.color);
-      const { text, ok } = this.lobbyStatus(players);
-      this.hud.setLobbyPanel({ code: this.net.roomCode, me: this.selfId, players, countdown: room.phase === "countdown" ? secondsTo(room.phaseEndsTick) : null, minPlayers: BALANCE.match.minPlayers, status: text, statusOk: ok, inLineup: this.lineupShown, switches: `Testing: short timers ${room.shortTimers ? "on" : "off"} · round time limit ${room.timeLimit ? "on" : "off"} · teammates on map ${room.teamMap ? "on" : "off"} · change in the menu` });
-      this.hud.setRoomSwitches({ short: room.shortTimers, limit: room.timeLimit, teamMap: room.teamMap });
-      this.hud.setVoiceHud(null);
-    } else {
+    const lobby = room.phase === "lobby" || room.phase === "countdown";
+    const all: Array<[string, NetPlayer]> = [];
+    room.players.forEach((p, id) => all.push([id, p]));
+    all.sort(([, a], [, b]) => a.colorIndex - b.colorIndex);
+    this.hud.setPlayers(all.map(([id, p]) => ({
+      id, name: p.name, hunter: lobby ? p.pick === "hunter" : p.role === "hunter", connected: p.connected,
+      mic: p.mic ?? "off", speaking: speaking.has(id), mutedByMe: this.voice?.isPeerMuted(id) ?? false,
+    })), this.selfId);
+    const mic = this.voice?.mic;
+    this.hud.setMic(!mic ? null : mic !== "live" ? "muted" : voiceModeLabel(room.phase, room.voiceGlobal) === "team" ? "live" : "global");
+    if (!lobby) {
       this.hud.setLobbyPanel(null);
       this.hud.setRoomSwitches(null);
-      // Voice widget in a match (and on the results screen): mode, own mic, who we can hear.
-      const peers: Array<{ id: string; name: string; mic: string; speaking: boolean; connected: boolean; mutedByMe: boolean }> = [];
-      for (const v of this.voice?.peerInfo() ?? []) {
-        const p = room.players.get(v.id);
-        if (p) peers.push({ id: v.id, name: p.name, mic: p.mic ?? "off", speaking: v.speaking, connected: v.connected, mutedByMe: v.mutedByMe });
-      }
-      peers.sort((a, b) => a.name.localeCompare(b.name));
-      this.hud.setVoiceHud(this.voice ? { mode: voiceModeLabel(room.phase, room.voiceGlobal), global: room.voiceGlobal, mic: this.voice.mic, peers } : null);
+      return;
     }
+    const players = all.map(([id, p]) => ({ id, name: p.name, ready: p.ready, connected: p.connected, pick: p.pick ?? "" }));
+    this.hud.setLobbyPanel({ code: this.net.roomCode, me: this.selfId, players, countdown: room.phase === "countdown" ? secondsTo(room.phaseEndsTick) : null, status: this.lobbyStatus(players), inLineup: this.lineupShown });
+    this.hud.setRoomSwitches({ short: room.shortTimers, limit: room.timeLimit, teamMap: room.teamMap });
   }
 
-  /** Why the match isn't starting yet, in the order a group fixes it. */
-  private lobbyStatus(players: LobbyRow[]): { text: string; ok: boolean } {
+  /** What stops the match from starting that the ready marks don't show. */
+  private lobbyStatus(players: LobbyRow[]): string {
     const min = BALANCE.match.minPlayers;
-    if (this.room?.phase === "countdown") return { text: "Everyone's ready — starting!", ok: true };
-    if (players.length < min) return { text: `Waiting for players: ${players.length}/${min} (share the code)`, ok: false };
-    const undecided = players.filter((p) => !p.pick);
-    if (undecided.length > 0) return { text: `Waiting for ${undecided.length === 1 ? undecided[0]!.name : `${undecided.length} players`} to pick a role`, ok: false };
-    if (!players.some((p) => p.pick === "hunter")) return { text: "Someone has to pick Hunter (exactly one)", ok: false };
-    const ready = players.filter((p) => p.ready).length;
-    return { text: ready === players.length ? "Everyone's ready" : `Roles set · ${ready}/${players.length} ready`, ok: ready === players.length };
+    if (players.length < min) return `${players.length} of ${min} players`;
+    return players.every((p) => p.pick) && !players.some((p) => p.pick === "hunter") ? "No hunter" : "";
   }
 
   /**
    * Controller, every frame (the app polled it already): menus, dialogs and
-   * How to Play go through menu navigation; then the lineup (← / → role, A to
+   * How to Play go through menu navigation; then the lineup (D-pad role, A to
    * the farm), and in play the look stick and the one-shot actions (swing /
    * copy, ready, mic, Global Voice, spectate; buttons from the bindings).
    * Held gameplay buttons go through `tick` like the keyboard's.
@@ -2544,18 +2530,21 @@ export class GameSession {
     if (this.nav.handlePad(pad)) return; // a menu, a dialog or How to Play is open
     if (this.lineupShown) {
       if (pad.pressed(PAD.Start)) { this.lineupMenuOpen = true; this.refreshPause(); return; }
+      if (pad.pressed(PAD.Y)) { this.hud.editName(); return; }
       const d = pad.nav();
-      if (d === "left") this.pickRole("survivor");
-      else if (d === "right") this.pickRole("hunter");
+      if (d === "left" || d === "up") this.pickRole("survivor");
+      else if (d === "right" || d === "down") this.pickRole("hunter");
       if (pad.pressed(PAD.A) && this.me?.pick) {
         this.padPlay = true; // on the farm, carry on with the controller (no pointer lock needed)
         this.padMenuOpen = false;
+        pad.spendHeld();
         this.enterFarm(false);
       } else if (pad.pressed(PAD.A)) this.enterFarm(); // shows "pick a role first"
       return;
     }
     // Farm warm-up and the match.
-    if (pad.pressed(PAD.Start)) { this.padOpenMenu(); return; }
+    if (this.bigMapOpen && pad.pressed(PAD.B)) { pad.spendHeld(); this.closeBigMap(); return; }
+    if (pad.pressed(PAD.Start)) { this.closeBigMap(false); this.padOpenMenu(); return; }
     if (this.lastPauseShown) return;
     pad.applyLook(this.look, dt);
     // In a vehicle this button is the gas pedal.
@@ -2563,6 +2552,7 @@ export class GameSession {
     if (pad.pressed(bindings.padOf("ready"))) this.toggleReady();
     if (pad.pressed(bindings.padOf("mic"))) this.toggleMic();
     if (pad.pressed(bindings.padOf("global"))) this.toggleGlobalVoice();
+    if (pad.pressed(bindings.padOf("map"))) this.toggleBigMap();
     if (!this.inPlay) {
       const step = pad.pressed(PAD.Right) || pad.pressed(PAD.RB) ? 1 : pad.pressed(PAD.Left) || pad.pressed(PAD.LB) ? -1 : 0;
       if (step !== 0) {
@@ -2576,6 +2566,7 @@ export class GameSession {
 
   /** Close the menu and carry on with the controller (Start / B / Play). */
   private padResume(): void {
+    this.pad.spendHeld(); // B or A closed the menu: not also "drop disguise" or a jump
     if (this.lineupShown) this.lineupMenuOpen = false;
     else { this.padPlay = true; this.padMenuOpen = false; }
     this.refreshPause();
@@ -2585,6 +2576,7 @@ export class GameSession {
   private padOpenMenu(): void {
     this.padPlay = true;
     this.padMenuOpen = true;
+    this.focusAway = false;
     this.look.releaseLock();
     this.refreshPause();
   }
@@ -2650,7 +2642,6 @@ export class GameSession {
       } : null,
       dread: { target: this.dreadTarget, value: this.dreadValue, vignette: Number(getComputedStyle(document.getElementById("dread")!).opacity), downedVignette: document.getElementById("vignette")!.classList.contains("downed"), audio: this.effects.dreadState() },
       resultMusic: this.effects.resultState(),
-      lobbyStatus: this.room && (this.room.phase === "lobby" || this.room.phase === "countdown") ? (document.getElementById("lp-status")?.textContent ?? "") : "",
       copies: this.propView.copyList().map((c) => c.key),
       objectives: this.room ? Array.from({ length: this.room.objectives.length }, (_, i) => ({ ...this.room!.objectives.at(i)! })) : [],
       escapeOpen: this.room?.escapeOpen ?? false,
@@ -2783,16 +2774,18 @@ export class GameSession {
 
   dispose(): void {
     this.disposed = true;
+    this.bigMap?.update(this.mmView, false);
     this.collisionDebug.dispose();
     this.idLabels.dispose();
     this.crawlHands.dispose();
     this.rider.clear();
     this.milker.clear();
     window.clearInterval(this.pingTimer);
-    this.renderer.canvas.removeEventListener("click", this.requestLock);
+    this.renderer.canvas.removeEventListener("click", this.resume);
     window.removeEventListener("blur", this.onFocusLost);
     document.removeEventListener("visibilitychange", this.onFocusLost);
     window.removeEventListener("keydown", this.onKeyDown);
+    for (const t of ["keydown", "keyup", "blur"]) window.removeEventListener(t, this.onEscKey, true);
     document.removeEventListener("mousedown", this.onMouseDown);
     this.hud.onPauseNav(null);
     this.propView.reset();

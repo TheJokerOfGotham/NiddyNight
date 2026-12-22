@@ -3,52 +3,65 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#070b18" />
+    <meta name="theme-color" content="#070910" />
     <title>NiddyNight</title>
-    <link rel="preload" href="/fonts/inter-latin-variable.woff2" as="font" type="font/woff2" crossorigin />
-    <link rel="preload" href="/fonts/cinzel-latin-700.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/londrina-solid-latin-400.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/barlow-semi-condensed-latin-500.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/barlow-semi-condensed-latin-600.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="/src/ui/styles.css" />
   </head>
   <body>
+    <!-- Icons: drawn with <use href="#i-name"> here and by ui/icons.ts -->
+    <svg id="icons" aria-hidden="true">
+      <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3" /></symbol>
+      <symbol id="i-muted" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M4 4l16 16" /></symbol>
+      <symbol id="i-global" viewBox="0 0 24 24"><rect x="9.5" y="4" width="5" height="10" rx="2.5" /><path d="M7 12a5 5 0 0 0 10 0M12 17v3M3.5 4a11 11 0 0 0 0 11M20.5 4a11 11 0 0 1 0 11" /></symbol>
+      <symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 9.500v5h3.500L12 18.500v-13L7.5 9.500zM15.5 9a4.2 4.2 0 0 1 0 6M18 6.500a7.8 7.8 0 0 1 0 11" /></symbol>
+      <symbol id="i-silent" viewBox="0 0 24 24"><path d="M4 9.500v5h3.500L12 18.500v-13L7.5 9.500zM16 9.500l5 5M21 9.500l-5 5" /></symbol>
+      <symbol id="i-person" viewBox="0 0 24 24"><circle cx="12" cy="7.5" r="3.5" /><path d="M5.5 20c.5-4.5 3-6.5 6.5-6.500s6 2 6.5 6.5" /></symbol>
+      <symbol id="i-decoy" viewBox="0 0 24 24"><rect x="3" y="8" width="9" height="12" rx="1.5" /><path d="M15.5 5h4A1.5 1.5 0 0 1 21 6.500V15a1.5 1.5 0 0 1-1.5 1.500h-4M11 5v-.5" stroke-dasharray="2.5 3" /></symbol>
+      <symbol id="i-burst" viewBox="0 0 24 24"><path d="M13 3 6 13h5l-1 8 8-11h-5.500z" /></symbol>
+      <symbol id="i-scan" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2" /><path d="M7.5 7.500a6.4 6.4 0 0 0 0 9M16.5 7.500a6.4 6.4 0 0 1 0 9M4.5 4.500a10.6 10.6 0 0 0 0 15M19.5 4.500a10.6 10.6 0 0 1 0 15" /></symbol>
+      <symbol id="i-slam" viewBox="0 0 24 24"><path d="M12 3v10M8 9.500l4 4 4-4M4 20h16M6 16.5 4 15M18 16.500l2-1.5" /></symbol>
+      <symbol id="i-drop" viewBox="0 0 24 24"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.500M5 20h14" /></symbol>
+      <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" /></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.500L19 7.5" /></symbol>
+      <symbol id="i-edit" viewBox="0 0 24 24"><path d="m4 20 1-4L16 5l3 3L8 19z" /></symbol>
+    </svg>
+
     <div id="app"></div>
 
-    <!-- ============================================================ Title screen: create or join a private room -->
-    <section id="lobby" class="overlay title-screen" aria-label="NiddyNight">
-      <div class="title-layout">
-        <header class="title-block">
-          <div class="moon-glyph" aria-hidden="true"></div>
-          <h1 class="logo">Niddy<span>Night</span></h1>
-          <p class="tagline">A prop hunt on a farm, after dark.</p>
-        </header>
-
-        <div class="panel title-panel">
-          <label class="field" for="name-input">
-            <span class="field-label">Your name</span>
-            <input id="name-input" maxlength="16" autocomplete="off" spellcheck="false" placeholder="Player" />
-          </label>
-
-          <nav class="menu-list" aria-label="Main menu">
-            <button id="create-btn" class="menu-item primary" type="button">
-              <span class="mi-label">Create private room</span>
-              <span class="mi-sub">Start a room, then share its code</span>
-            </button>
-            <div class="join-row">
-              <label class="sr-only" for="code-input">Room code</label>
-              <input id="code-input" maxlength="5" autocomplete="off" placeholder="ROOM CODE" spellcheck="false" />
-              <button id="join-btn" class="menu-item join-btn" type="button"><span class="mi-label">Join</span></button>
-            </div>
-            <button id="htp-title" class="menu-item htp-btn" type="button"><span class="mi-label">How to Play</span></button>
-            <button id="settings-title" class="menu-item" type="button"><span class="mi-label">Settings</span></button>
-            <button id="fullscreen-title" class="menu-item fs-btn" type="button"><span class="mi-label">Full screen</span></button>
-          </nav>
-
-          <p id="lobby-error" class="error" role="alert"></p>
-          <p id="lobby-status" class="status" aria-live="polite"></p>
-        </div>
+    <!-- ============================================================ Title screen -->
+    <section id="lobby" class="screen" aria-label="NiddyNight">
+      <div id="home-page">
+        <h1 class="logo">NiddyNight</h1>
+        <nav class="menu" aria-label="Main menu">
+          <button id="create-btn" class="menu-item" type="button">Create room</button>
+          <button id="join-open" class="menu-item" type="button">Join room</button>
+          <button id="htp-title" class="menu-item" type="button">How to play</button>
+          <button id="settings-title" class="menu-item" type="button">Settings</button>
+        </nav>
       </div>
-      <footer class="title-foot">
-        <p class="server-line"><span id="server-dot" class="dot-status"></span><span id="server-status">Checking the server…</span></p>
-        <p class="credits">4–6 players · one hunter · survivors hide as props</p>
+      <div id="join-page" hidden>
+        <h2 class="page-title">Join room</h2>
+        <label class="code-field">
+          <span class="sr-only">Room code</span>
+          <input id="code-input" maxlength="5" autocomplete="off" spellcheck="false" />
+          <span id="code-slots" class="code-slots" aria-hidden="true"></span>
+        </label>
+      </div>
+      <p id="lobby-error" class="error" role="alert"></p>
+      <p id="lobby-status" class="status" aria-live="polite"></p>
+      <p id="server-status" class="error" hidden></p>
+      <footer class="foot">
+        <label id="name-field" class="name-field">
+          <svg class="icon" aria-hidden="true"><use href="#i-person" /></svg>
+          <span class="sr-only">Your name</span>
+          <input id="name-input" maxlength="16" autocomplete="off" spellcheck="false" placeholder="Player" />
+          <svg class="icon small" aria-hidden="true"><use href="#i-edit" /></svg>
+        </label>
+        <button id="join-back" class="foot-btn" type="button" hidden><span data-hint="back"></span>Back</button>
+        <button id="join-btn" class="foot-btn" type="button" hidden><span data-hint="select"></span>Join</button>
       </footer>
     </section>
 
@@ -61,329 +74,296 @@
       <div id="bite"><i></i></div>
       <!-- Hunter: health bars floating over the survivors just hit (HitHealth) -->
       <div id="hit-bars" aria-hidden="true"></div>
+      <!-- Where to go: a diamond on the place itself, with the distance -->
+      <div id="guide" class="marker" role="img" hidden><i></i><span></span></div>
+      <div id="guide-prison" class="marker danger" role="img" hidden><i></i><span></span></div>
 
-      <!-- Top left: the room and who is in it -->
-      <div class="hud-card room-card">
-        <div class="room-code-row">
-          <span class="eyebrow">Room</span>
-          <strong id="room-code">-----</strong>
-          <button id="copy-code-btn" class="small ghost" type="button" title="Copy room code">Copy</button>
-        </div>
-        <div class="rc-count"><span id="player-count">0</span>/6 players</div>
-        <ul id="player-list"></ul>
+      <!-- Top left: the clock, machines repaired, survivors left (hunter), one word of status -->
+      <div id="round-info" hidden>
+        <div id="round-timer"></div>
+        <div id="round-pips" role="img"></div>
+        <div id="round-left" role="img" hidden></div>
+        <div id="round-status" hidden></div>
       </div>
 
-      <!-- Top right: connection, then the round feed -->
-      <div class="hud-card net-card"><span id="net-dot" class="dot-status ok"></span><span id="ping">-- ms</span></div>
-      <div id="feed" aria-live="polite"></div>
-
-      <!-- Top centre: role, round timer and objectives, banners, guidance -->
-      <div class="hud-top">
-        <div id="role-badge" hidden></div>
-        <div id="round-info" hidden><span id="round-timer"></span><span id="round-pips" aria-hidden="true"></span><span id="round-status"></span></div>
-        <div id="match-banner" hidden></div>
-        <div id="guide" hidden><span id="guide-arrow" aria-hidden="true">▲</span><span id="guide-text"></span></div>
-        <div id="alert" hidden></div>
-      </div>
-
-      <!-- In-room lobby (warm-up and countdown): who's here, who's ready, the code to share -->
-      <div id="lobby-panel" class="panel lobby-panel" hidden>
-        <header class="lp-head">
-          <span class="eyebrow">Warm-up</span>
-          <div class="lp-code"><strong id="lp-code">-----</strong><button id="lp-copy" class="small ghost" type="button">Copy invite link</button></div>
-        </header>
+      <!-- Top left before the round: the room code and who is ready -->
+      <div id="lobby-panel" hidden>
+        <strong id="lp-code">-----</strong>
         <ul id="lp-roster"></ul>
         <p id="lp-status" class="lp-status"></p>
-        <p id="lp-switches" class="lp-switches"></p>
-        <div id="lp-countdown" hidden></div>
-        <div class="lp-actions">
-          <button id="lp-ready" class="primary" type="button"><span class="btn-glyph" aria-hidden="true"></span><span class="btn-label">Ready</span></button>
-          <button id="lp-mic" class="small mic-btn" type="button" title="Mute / unmute your microphone">Mic</button>
-          <button id="htp-lobby" class="small htp-btn" type="button" title="Survivor and Hunter tutorials">How to Play</button>
-        </div>
-        <p id="lp-hint" class="lp-hint"></p>
       </div>
+      <div id="lp-countdown" class="big-count" hidden></div>
 
-      <!-- Centre: aim, actions, the skill check -->
+      <!-- Top right: the microphone, what just happened, and the ping while it is bad -->
+      <div class="hud-right"><span id="mic-state" class="mic-icon" role="img" hidden></span><div id="ping" hidden></div><div id="feed" aria-live="polite"></div></div>
+
+      <!-- Centre: aim, the one prompt, what is being held, the skill check -->
       <div id="crosshair"></div>
       <svg id="hit-marker" viewBox="0 0 26 26" aria-hidden="true"><path d="M3 3l6 6M23 3l-6 6M3 23l6-6M23 23l-6-6" /></svg>
       <div id="headjump-cue" hidden></div>
       <div id="cooldown" hidden></div>
       <div id="scan" hidden><div class="q q0"></div><div class="q q1"></div><div class="q q2"></div><div class="q q3"></div><span id="scan-text"></span></div>
-      <div id="stun" hidden><span class="stars">✶ ✦ ✶</span><span id="stun-text"></span></div>
-      <div id="skillcheck" hidden>
-        <svg viewBox="0 0 120 68" aria-hidden="true">
-          <path id="sc-arc" d="M 10 60 A 50 50 0 0 1 110 60" pathLength="1" />
-          <path id="sc-win" d="M 10 60 A 50 50 0 0 1 110 60" pathLength="1" stroke-dasharray="0.16 2" stroke-dashoffset="-0.5" />
-          <line id="sc-needle" x1="60" y1="60" x2="60" y2="14" transform="rotate(-90 60 60)" />
-          <circle cx="60" cy="60" r="4" />
-        </svg>
-        <span id="sc-text"></span>
+      <div id="stun" hidden><span id="stun-text"></span></div>
+      <div id="prompt" hidden></div>
+      <div id="action" class="ring" role="img" hidden>
+        <svg viewBox="0 0 128 128" aria-hidden="true"><circle class="ring-track" cx="64" cy="64" r="34" /><circle id="action-fill" cx="64" cy="64" r="34" pathLength="100" transform="rotate(-90 64 64)" /></svg>
+        <span id="action-key"></span>
       </div>
-      <div id="action" hidden><div id="action-fill"></div><span id="action-text"></span></div>
+      <div id="skillcheck" class="ring" hidden>
+        <svg viewBox="0 0 128 128" aria-hidden="true">
+          <circle class="ring-track" cx="64" cy="64" r="54" />
+          <circle id="sc-win" cx="64" cy="64" r="54" pathLength="1" transform="rotate(-90 64 64)" />
+          <path id="sc-needle" d="M64 3v19" />
+        </svg>
+        <span id="sc-key"></span>
+      </div>
       <div id="notice" hidden role="status"></div>
 
-      <!-- Bottom left: voice and your own state -->
+      <!-- Bottom left: the map (before the round: Ready) -->
+      <div class="hud-corner">
+        <button id="lp-ready" class="foot-btn" type="button" hidden><span data-hint="ready"></span><span class="btn-label">Ready</span></button>
+        <div id="minimap" hidden></div>
+      </div>
+
+      <!-- The whole farm (the map key); play goes on under it -->
+      <div id="bigmap" hidden></div>
+      <footer id="bigmap-foot" class="foot right"><span class="foot-btn"><span data-hint="back"></span>Back</span></footer>
+
+      <!-- Bottom middle: your own state -->
       <div class="hud-vitals">
-        <div id="voice-hud" hidden>
-          <div class="vh-row"><span id="voice-mode" class="vh-mode"></span><button id="voice-global" class="small" type="button" title="Toggle Global Voice for everyone">Global: off</button></div>
-          <div class="vh-row"><button id="voice-mic" class="small mic-btn" type="button" title="Mute / unmute your microphone">Mic</button><span class="vh-keys"></span></div>
-          <ul id="voice-peers"></ul>
+        <div class="health-row">
+          <div id="health" class="bar" role="meter" aria-label="Health" aria-valuemin="0" hidden><div id="health-fill"></div><div id="health-down"></div></div>
+          <div id="milk-health" class="bar" role="meter" aria-label="Extra health" aria-valuemin="0" hidden><div id="milk-health-fill"></div></div>
+          <span id="health-text"></span>
         </div>
-        <div id="prop-health" hidden><div id="prop-health-fill"></div><span id="prop-health-text"></span></div>
-        <div id="stamina" hidden><div id="stamina-fill"></div></div>
-        <div id="milk-health" hidden><div id="milk-health-fill"></div><span id="milk-health-text"></span></div>
-        <div id="health" hidden><div id="health-fill"></div><div id="health-down"></div><span id="health-text"></span></div>
+        <div id="prop-health" class="bar thin" role="meter" aria-label="Disguise" aria-valuemin="0" hidden><div id="prop-health-fill"></div></div>
+        <div id="stamina" class="bar thin" hidden><div id="stamina-fill"></div></div>
+        <div id="fuel" class="health-row" hidden><div class="bar"><div id="fuel-fill"></div></div><span id="fuel-text"></span></div>
       </div>
 
-      <!-- Bottom centre: what you can do here, and the minimap (before #blind so the blindfold covers it) -->
-      <div id="prompt" hidden></div>
-      <div id="minimap" hidden></div>
+      <!-- Bottom right: what the keys do right now -->
+      <div id="abilities" hidden></div>
 
-      <!-- Bottom right: abilities -->
-      <div id="abilities" hidden>
-        <div class="ab" id="ab1"><span class="ab-key"></span><span class="ab-name"></span><span class="ab-cd"></span></div>
-        <div class="ab" id="ab2"><span class="ab-key"></span><span class="ab-name"></span><span class="ab-cd"></span></div>
-      </div>
-
-      <div id="blind" hidden><div class="blind-inner"><span class="blind-eyebrow">Blindfolded</span><p id="blind-text"></p></div></div>
-      <div id="results" class="overlay" hidden>
-        <div class="panel results-panel">
-          <span class="eyebrow">Round over</span>
-          <h2 id="results-title"></h2>
-          <p id="results-reason"></p>
-          <div id="results-table" class="results-stats"></div>
-          <ul id="results-players"></ul>
-          <p id="results-foot"></p>
-        </div>
+      <!-- The hunter during the head start: nothing but the seconds left -->
+      <div id="blind" hidden><div id="blind-text" class="big-count"></div></div>
+      <div id="results" class="screen" hidden>
+        <h2 id="results-title" class="logo"></h2>
+        <p id="results-reason"></p>
+        <ul id="results-players"></ul>
+        <footer class="foot"><span id="results-foot"></span></footer>
       </div>
       <div id="debug-overlay" hidden></div>
     </section>
 
-    <!-- ============================================================ Pre-match character lineup: pick a role, then enter the farm -->
+    <!-- ============================================================ Lineup: everyone in the room, pick a role (its 3D scene is drawn behind this) -->
     <section id="lineup" hidden>
       <div id="ln-tags"></div>
-      <header class="ln-top">
-        <div class="ln-brand">Niddy<span>Night</span></div>
-        <div class="ln-code"><span class="eyebrow">Room code</span><strong id="ln-code">-----</strong><button id="ln-copy" class="small ghost" type="button">Copy invite link</button></div>
-      </header>
-      <div class="panel ln-panel">
-        <h2 class="ln-heading">Choose your role</h2>
-        <div class="lp-roles" role="group" aria-label="Choose your role">
-          <button id="lp-pick-survivor" class="role-card survivor" data-role="survivor" aria-pressed="false" type="button">
-            <svg class="rc-icon" viewBox="0 0 32 32" aria-hidden="true"><ellipse cx="16" cy="7" rx="9" ry="3" /><path d="M7 7v18c0 1.7 4 3 9 3s9-1.3 9-3V7" /><path d="M7 13c0 1.7 4 3 9 3s9-1.3 9-3M7 20c0 1.7 4 3 9 3s9-1.3 9-3" /></svg>
-            <span class="rc-text"><span class="rc-title">Survivor</span><span class="rc-sub">Hide as props · repair machines · escape</span><span class="rc-meta" id="lp-survivor-meta"></span></span>
-            <span class="rc-key" data-key="pick-survivor" aria-hidden="true"></span>
-          </button>
-          <button id="lp-pick-hunter" class="role-card hunter" data-role="hunter" aria-pressed="false" type="button">
-            <svg class="rc-icon" viewBox="0 0 32 32" aria-hidden="true"><path d="M9 27l9-9" /><path d="M17 19l-2-2 7-9c1.6-2 5-1.6 5.6.9.4 1.8-.6 3.3-2.1 4.2Z" /><path d="M6.5 29.5l-2-2 3-3 2 2Z" /></svg>
-            <span class="rc-text"><span class="rc-title">Hunter</span><span class="rc-sub">One per match · find and capture</span><span class="rc-meta" id="lp-hunter-meta">Free</span></span>
-            <span class="rc-key" data-key="pick-hunter" aria-hidden="true"></span>
-          </button>
+      <div class="ln-side">
+        <button id="ln-copy" class="code-btn" type="button" aria-label="Copy invite link"><span id="ln-code">-----</span><svg class="icon" aria-hidden="true"><use href="#i-copy" /></svg></button>
+        <label class="name-field">
+          <span data-hint="rename"></span>
+          <svg class="icon" aria-hidden="true"><use href="#i-person" /></svg>
+          <span class="sr-only">Your name</span>
+          <input id="ln-name" maxlength="16" autocomplete="off" spellcheck="false" />
+          <svg class="icon small" aria-hidden="true"><use href="#i-edit" /></svg>
+        </label>
+        <div class="menu" role="group" aria-label="Role">
+          <button id="lp-pick-survivor" class="menu-item survivor" aria-pressed="false" type="button">Survivor<span class="aside" id="lp-survivor-meta"></span></button>
+          <button id="lp-pick-hunter" class="menu-item hunter" aria-pressed="false" type="button">Hunter<span class="aside" id="lp-hunter-meta"></span></button>
         </div>
         <p id="ln-status" class="lp-status"></p>
-        <p id="ln-switches" class="lp-switches"></p>
-        <div class="ln-actions">
-          <button id="ln-enter" class="primary" type="button" disabled><span class="btn-glyph" aria-hidden="true"></span><span class="btn-label">Pick a role first</span></button>
-          <button id="ln-mic" class="small mic-btn" type="button" title="Mute / unmute your microphone">Mic</button>
-          <button id="htp-lineup" class="small htp-btn" type="button" title="Survivor and Hunter tutorials">How to Play</button>
-          <button id="ln-leave" class="small danger" type="button">Leave</button>
-        </div>
-        <p id="ln-hint" class="ln-hint"></p>
       </div>
+      <footer class="foot">
+        <button id="ln-enter" class="foot-btn" type="button" disabled><span data-hint="enter"></span>Warm up</button>
+        <button id="ln-menu" class="foot-btn" type="button"><span data-hint="menu"></span>Menu</button>
+      </footer>
+      <button id="ln-mic" class="icon-btn mic-icon" type="button"></button>
     </section>
     <div id="fade" aria-hidden="true"></div>
 
-    <!-- Spectating survivors: pick who to watch (outside #hud so it stays clickable over the pause menu) -->
+    <!-- Spectating survivors: who to watch (outside #hud so it stays clickable over the pause menu) -->
     <nav id="spectate-bar" aria-label="Spectate a survivor" hidden>
-      <span class="sb-title">Watching</span>
+      <span data-hint="spectate"></span>
       <ul id="spectate-list"></ul>
     </nav>
 
-    <!-- ============================================================ Menu (pause in a room; Settings from the title screen) -->
-    <section id="pause" class="overlay menu-screen" aria-labelledby="pause-title" hidden>
-      <div class="pause-layout">
-        <div class="pause-side">
-          <h2 id="pause-title" class="pause-title"><span class="pt-room">Paused</span><span class="pt-title">Settings</span></h2>
-          <nav class="menu-list pause-menu" aria-label="Menu">
-            <button id="resume-btn" class="menu-item primary" type="button"><span class="mi-label">Resume</span></button>
-            <button id="lineup-btn" class="menu-item" type="button" hidden><span class="mi-label">Back to lineup</span><span class="mi-sub">Change your role</span></button>
-            <!-- Testing branch: room switches, between rounds only (the whole room, from the next round) -->
-            <button id="short-timers-btn" class="menu-item" type="button" hidden><span class="mi-label">Short timers: off</span><span class="mi-sub">Testing · whole room · next round</span></button>
-            <button id="time-limit-btn" class="menu-item" type="button" hidden><span class="mi-label">Round time limit: off</span><span class="mi-sub">Testing · whole room · next round</span></button>
-            <button id="team-map-btn" class="menu-item" type="button" hidden><span class="mi-label">Teammates on map: on</span><span class="mi-sub">Survivors · whole room · next round</span></button>
-            <button id="htp-pause" class="menu-item htp-btn" type="button"><span class="mi-label">How to Play</span></button>
-            <button id="fullscreen-pause" class="menu-item fs-btn" type="button"><span class="mi-label">Full screen</span></button>
-            <button id="leave-btn" class="menu-item danger" type="button"><span class="mi-label">Leave room</span></button>
-            <button id="settings-back" class="menu-item primary" type="button"><span class="mi-label">Back</span></button>
-          </nav>
-          <div class="pause-room">
-            <span class="eyebrow">Room</span>
-            <strong id="pause-code">-----</strong>
-            <span class="pr-players"><span id="pause-players">0</span>/6 players</span>
-            <span class="conn-line"><span id="pause-dot" class="dot-status ok"></span><span id="pause-conn">Connected</span></span>
-          </div>
-        </div>
-
-        <div class="panel settings-panel">
-          <header class="settings-head">
-            <h2 class="sr-only">Settings</h2>
-            <div class="tabs" role="tablist" aria-label="Settings">
-              <span class="tab-hint" data-dir="-1" aria-hidden="true"></span>
-              <button class="tab active" data-tab="controls" role="tab" type="button">Controls</button>
-              <button class="tab" data-tab="pad" role="tab" type="button">Controller</button>
-              <button class="tab" data-tab="audio" role="tab" type="button">Audio</button>
-              <button class="tab" data-tab="graphics" role="tab" type="button">Graphics</button>
-              <button class="tab" data-tab="interface" role="tab" type="button">Interface</button>
-              <span class="tab-hint" data-dir="1" aria-hidden="true"></span>
-            </div>
-          </header>
-
-          <!-- Keyboard and mouse -->
-          <div class="tab-page" data-page="controls" role="tabpanel">
-            <div class="settings-cols">
-              <div id="kb-binds" class="bind-table"></div>
-              <aside class="settings-aside">
-                <section class="set-group">
-                  <h3>Mouse</h3>
-                  <div class="set-row"><label for="mouse-sens">Look speed</label><input id="mouse-sens" type="range" min="25" max="300" step="5" value="100" /><span id="mouse-sens-val" class="set-val">100%</span></div>
-                  <div class="set-row"><label for="mouse-invert">Invert up / down</label><select id="mouse-invert"><option value="0">Off</option><option value="1">On</option></select></div>
-                </section>
-                <section class="set-group fixed-keys">
-                  <h3>Always</h3>
-                  <p><span class="glyph mouse"><span class="mouse-icon" aria-hidden="true"></span><span class="mouse-label">Mouse</span></span> Look around</p>
-                  <p><span class="glyph mouse"><span class="mouse-icon" aria-hidden="true"></span><span class="mouse-label">Left click</span></span> Copy a prop (survivor) · swing (hunter) · switch who you watch</p>
-                  <p><span class="glyph key wide">Esc</span> Free the mouse · menu</p>
-                  <p><span class="glyph key">1</span><span class="glyph key">2</span> Lineup: Survivor / Hunter</p>
-                  <p><span class="glyph key">1</span>–<span class="glyph key">9</span> Spectating: watch a teammate</p>
-                </section>
-                <button id="kb-reset" class="small" type="button">Reset keyboard to defaults</button>
-                <p id="bind-note" class="bind-note" aria-live="polite"></p>
-              </aside>
-            </div>
-          </div>
-
-          <!-- Controller -->
-          <div class="tab-page" data-page="pad" role="tabpanel" hidden>
-            <div class="settings-cols">
-              <div id="pad-binds" class="bind-table"></div>
-              <aside class="settings-aside">
-                <section class="set-group">
-                  <h3>Controller</h3>
-                  <p id="pad-status" class="pad-status">No controller found: connect one and press any button.</p>
-                  <div class="set-row"><label for="pad-layout">Layout</label><select id="pad-layout"><option value="">Auto</option></select></div>
-                  <div class="set-row"><label for="pad-sens">Look speed</label><input id="pad-sens" type="range" min="25" max="200" step="5" value="100" /><span id="pad-sens-val" class="set-val">100%</span></div>
-                  <div class="set-row"><label for="pad-invert">Invert up / down</label><select id="pad-invert"><option value="0">Off</option><option value="1">On</option></select></div>
-                  <div class="set-row"><label for="pad-rumble">Vibration</label><select id="pad-rumble"><option value="1">On</option><option value="0">Off</option></select></div>
-                </section>
-                <section class="set-group fixed-keys">
-                  <h3>Always</h3>
-                  <p>Left stick: move, steer a vehicle · Right stick: look</p>
-                  <p>Start: menu · in menus A selects, B goes back, LB / RB switch tabs</p>
-                  <p>D-pad ← →: lineup role · spectating: switch who you watch</p>
-                </section>
-                <button id="pad-reset" class="small" type="button">Reset controller to defaults</button>
-                <p id="pad-bind-note" class="bind-note" aria-live="polite"></p>
-              </aside>
-            </div>
-          </div>
-
-          <div class="tab-page" data-page="audio" role="tabpanel" hidden>
-            <section class="set-group wide">
-              <div class="set-row"><label for="volume">Master</label><input id="volume" type="range" min="0" max="100" step="5" /><button id="mute-btn" class="small" type="button">Mute</button></div>
-              <div class="set-row"><label for="vol-ambient">Ambience</label><input id="vol-ambient" type="range" min="0" max="100" step="5" /><span class="set-val"></span></div>
-              <div class="set-row"><label for="vol-effects">Effects</label><input id="vol-effects" type="range" min="0" max="100" step="5" /><span class="set-val"></span></div>
-              <div class="set-row session-only"><label for="vol-voice">Voice chat</label><input id="vol-voice" type="range" min="0" max="100" step="5" value="100" /><span class="set-val"></span></div>
-            </section>
-            <p class="set-foot">Settings are remembered on this computer.</p>
-            <p class="set-foot">Music: Atmospheric game music by BloodPixelHero (freesound.org/s/609664), CC BY 4.0. Victory music: Victory Fanfare (Light Wills Ever) by SilverIllusionist (freesound.org/s/669323), CC BY 4.0. <a class="text-link" href="/assets/audio/CREDITS.txt" target="_blank" rel="noopener" data-nav>All sound credits</a></p>
-          </div>
-
-          <div class="tab-page" data-page="graphics" role="tabpanel" hidden>
-            <section class="set-group wide">
-              <div class="set-row"><label for="quality">Quality</label><select id="quality"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></div>
-            </section>
-            <p class="set-foot" id="quality-note">Low: no post-processing, blob shadows, thinner vegetation (best for integrated graphics). Medium: height fog, colour grading, rain. High: real-time shadows for everything, bloom, full vegetation.</p>
-          </div>
-
-          <div class="tab-page" data-page="interface" role="tabpanel" hidden>
-            <section class="set-group wide">
-              <div class="set-row"><label for="ui-scale">Interface size</label><input id="ui-scale" type="range" min="80" max="140" step="5" value="100" /><span id="ui-scale-val" class="set-val">100%</span></div>
-              <div class="set-row"><label for="ui-skillcheck">Skill check size</label><input id="ui-skillcheck" type="range" min="80" max="180" step="10" value="100" /><span id="ui-skillcheck-val" class="set-val">100%</span></div>
-              <div class="set-row"><label for="ui-motion">Reduce motion</label><select id="ui-motion"><option value="auto">Like my system</option><option value="on">On</option><option value="off">Off</option></select></div>
-            </section>
-            <p class="set-foot">Interface size scales every menu and the HUD. The skill check can be made larger on its own.</p>
-          </div>
+    <!-- ============================================================ Menu: pause in a room, Settings from the title screen. One list per page (Hud.go) -->
+    <section id="pause" class="screen deep" aria-label="Menu" hidden>
+      <div class="page" data-page="pause">
+        <h2 class="page-title">Paused</h2>
+        <nav class="menu" aria-label="Menu">
+          <button id="resume-btn" class="menu-item" type="button">Resume</button>
+          <button id="htp-pause" class="menu-item" type="button">How to play</button>
+          <button class="menu-item" data-go="settings" type="button">Settings</button>
+          <button id="room-btn" class="menu-item" data-go="room" type="button" hidden>Room</button>
+          <button id="leave-btn" class="menu-item" type="button">Leave</button>
+        </nav>
+        <div class="pause-room">
+          <div class="pr-head"><button id="copy-code-btn" class="code-btn" type="button" aria-label="Copy invite link"><span id="room-code">-----</span><svg class="icon" aria-hidden="true"><use href="#i-copy" /></svg></button><span class="aside"><span id="player-count">0</span>/6</span></div>
+          <ul id="player-list"></ul>
         </div>
       </div>
+
+      <!-- Room rules, between rounds only (the whole room, from the next round) -->
+      <div class="page" data-page="room" hidden>
+        <h2 class="page-title">Room</h2>
+        <div class="rows">
+          <label class="set-row"><span>Round time limit</span><input id="time-limit-btn" type="checkbox" /></label>
+          <label class="set-row"><span>Teammates on map</span><input id="team-map-btn" type="checkbox" /></label>
+          <label class="set-row"><span>Short timers</span><input id="short-timers-btn" type="checkbox" /></label>
+          <button id="lineup-btn" class="row-btn" type="button" hidden>Change role</button>
+        </div>
+      </div>
+
+      <div class="page" data-page="settings" hidden>
+        <h2 class="page-title">Settings</h2>
+        <nav class="menu" aria-label="Settings">
+          <button class="menu-item" data-go="controls" type="button">Controls</button>
+          <button class="menu-item" data-go="audio" type="button">Audio</button>
+          <button class="menu-item" data-go="graphics" type="button">Graphics</button>
+          <button class="menu-item" data-go="interface" type="button">Interface</button>
+        </nav>
+      </div>
+
+      <div class="page" data-page="controls" hidden>
+        <h2 class="page-title">Controls</h2>
+        <nav class="menu" aria-label="Controls">
+          <button class="menu-item" data-go="keyboard" type="button">Keyboard</button>
+          <button class="menu-item" data-go="mouse" type="button">Mouse</button>
+          <button class="menu-item" data-go="pad" type="button">Controller</button>
+        </nav>
+      </div>
+
+      <div class="page" data-page="keyboard" hidden>
+        <h2 class="page-title">Keyboard</h2>
+        <div id="kb-binds" class="bind-cols"></div>
+        <p id="bind-note" class="note" aria-live="polite"></p>
+      </div>
+
+      <div class="page" data-page="mouse" hidden>
+        <h2 class="page-title">Mouse</h2>
+        <div class="rows">
+          <label class="set-row"><span>Sensitivity</span><input id="mouse-sens" type="range" min="25" max="300" step="5" value="100" /></label>
+          <label class="set-row"><span>Invert vertical</span><input id="mouse-invert" type="checkbox" /></label>
+        </div>
+      </div>
+
+      <div class="page" data-page="pad" hidden>
+        <h2 class="page-title">Controller<span id="pad-status" class="aside"></span></h2>
+        <div class="pad-layout">
+          <div id="pad-binds" class="bind-cols"></div>
+          <div class="rows">
+            <label class="set-row"><span>Sensitivity</span><input id="pad-sens" type="range" min="25" max="200" step="5" value="100" /></label>
+            <label class="set-row"><span>Invert vertical</span><input id="pad-invert" type="checkbox" /></label>
+            <label class="set-row"><span>Vibration</span><input id="pad-rumble" type="checkbox" /></label>
+            <label class="set-row"><span>Layout</span><select id="pad-layout"><option value="">Auto</option></select></label>
+          </div>
+        </div>
+        <p id="pad-bind-note" class="note" aria-live="polite"></p>
+      </div>
+
+      <div class="page" data-page="audio" hidden>
+        <h2 class="page-title">Audio</h2>
+        <div class="rows">
+          <div class="set-row"><label for="volume">Master</label><input id="volume" type="range" min="0" max="100" step="5" /><button id="mute-btn" class="icon-btn" type="button" aria-label="Sound" aria-pressed="false"></button></div>
+          <label class="set-row"><span>Ambience</span><input id="vol-ambient" type="range" min="0" max="100" step="5" /></label>
+          <label class="set-row"><span>Effects</span><input id="vol-effects" type="range" min="0" max="100" step="5" /></label>
+          <label class="set-row session-only"><span>Voice</span><input id="vol-voice" type="range" min="0" max="100" step="5" value="100" /></label>
+          <label class="set-row session-only"><span>Microphone</span><input id="voice-mic" type="checkbox" /></label>
+        </div>
+      </div>
+
+      <div class="page" data-page="credits" hidden>
+        <h2 class="page-title">Credits</h2>
+        <div class="prose">
+          <p>Music: Atmospheric game music by BloodPixelHero (freesound.org/s/609664), CC BY 4.0.</p>
+          <p>Victory music: Victory Fanfare (Light Wills Ever) by SilverIllusionist (freesound.org/s/669323), CC BY 4.0.</p>
+          <p><a class="text-link" href="/assets/audio/CREDITS.txt" target="_blank" rel="noopener" data-nav>All sound credits</a></p>
+        </div>
+      </div>
+
+      <div class="page" data-page="graphics" hidden>
+        <h2 class="page-title">Graphics</h2>
+        <div class="rows">
+          <div class="set-row"><span>Quality</span><div id="quality" class="choice" role="radiogroup" aria-label="Quality"><button type="button" role="radio" data-value="low">Low</button><button type="button" role="radio" data-value="medium">Medium</button><button type="button" role="radio" data-value="high">High</button></div></div>
+          <label class="set-row"><span>Full screen</span><input id="fullscreen" type="checkbox" /></label>
+        </div>
+      </div>
+
+      <div class="page" data-page="interface" hidden>
+        <h2 class="page-title">Interface</h2>
+        <div class="rows">
+          <label class="set-row"><span>Interface size</span><input id="ui-scale" type="range" min="80" max="140" step="5" value="100" /></label>
+          <label class="set-row"><span>Skill check size</span><input id="ui-skillcheck" type="range" min="80" max="180" step="10" value="100" /></label>
+          <label class="set-row"><span>Reduce motion</span><input id="ui-motion" type="checkbox" /></label>
+          <label class="set-row"><span>Map</span><select id="ui-map"><option value="new">New</option><option value="old">Old</option></select></label>
+        </div>
+      </div>
+
+      <footer id="page-foot" class="foot">
+        <button id="settings-back" class="foot-btn" type="button"><span data-hint="back"></span>Back</button>
+        <button id="kb-reset" class="foot-btn dim" data-for="keyboard" type="button">Reset</button>
+        <button id="pad-reset" class="foot-btn dim" data-for="pad" type="button">Reset</button>
+        <button class="foot-btn dim" data-for="audio" data-go="credits" type="button">Credits</button>
+      </footer>
     </section>
 
     <div id="banner" hidden></div>
 
     <!-- Connection lost: the client reconnects by itself within the grace period -->
-    <section id="reconnect" class="overlay" hidden>
-      <div class="panel reconnect-panel"><div class="spinner" aria-hidden="true"></div><h2>Connection lost</h2><p id="reconnect-text">Reconnecting… your place is held for a few seconds.</p></div>
+    <section id="reconnect" class="screen deep" role="status" hidden>
+      <h2 class="page-title">Reconnecting</h2>
+      <div class="spinner" aria-hidden="true"></div>
     </section>
 
-    <!-- How to Play: optional per-role slideshow (client/src/ui/Tutorial.ts, slides in tutorialSlides.ts) -->
-    <section id="tutorial" class="overlay" role="dialog" aria-modal="true" aria-labelledby="tut-heading" hidden>
-      <div class="panel tut-panel">
-        <header class="tut-head">
-          <h2>How to Play</h2>
-          <div class="tut-tabs" role="tablist" aria-label="Role">
-            <button class="tut-tab" type="button" role="tab" data-role="survivor">Survivor<span class="tut-check" aria-label="completed">✓</span></button>
-            <button class="tut-tab" type="button" role="tab" data-role="hunter">Hunter<span class="tut-check" aria-label="completed">✓</span></button>
-          </div>
-          <button id="tut-close" class="tut-close" type="button" aria-label="Exit the tutorial" title="Exit (Esc)">✕</button>
-        </header>
-        <figure id="tut-stage" class="tut-stage">
-          <img id="tut-img" alt="" decoding="async" width="960" height="540" />
-          <svg id="tut-marks" viewBox="0 0 960 540" aria-hidden="true"></svg>
-          <div id="tut-labels" aria-hidden="true"></div>
-        </figure>
-        <div class="tut-body" aria-live="polite">
-          <span id="tut-step" class="tut-step"></span>
-          <h3 id="tut-heading"></h3>
-          <ul id="tut-lines"></ul>
-        </div>
-        <footer class="tut-foot">
-          <button id="tut-prev" type="button">← Previous</button>
-          <ol id="tut-dots" aria-label="Slides"></ol>
-          <button id="tut-skip" type="button" title="Skip this tutorial">Skip</button>
-          <button id="tut-next" class="primary" type="button">Next →</button>
-        </footer>
-        <p class="tut-keys"></p>
+    <!-- How to play: pick a role, then its slides (client/src/ui/Tutorial.ts, slides in tutorialSlides.ts) -->
+    <section id="tutorial" class="screen deep" role="dialog" aria-modal="true" aria-label="How to play" hidden>
+      <div id="tut-roles">
+        <h2 class="page-title">How to play</h2>
+        <nav class="menu" aria-label="Role"></nav>
       </div>
+      <div id="tut-slide" hidden>
+        <h2 id="tut-heading" class="page-title"></h2>
+        <div class="tut-cols">
+          <div id="tut-lines" aria-live="polite"></div>
+          <div>
+            <figure id="tut-stage" class="tut-stage">
+              <img id="tut-img" alt="" decoding="async" width="960" height="540" />
+              <svg id="tut-marks" viewBox="0 0 960 540" aria-hidden="true"></svg>
+              <div id="tut-labels" aria-hidden="true"></div>
+            </figure>
+            <div id="tut-dots" class="segments" role="img"></div>
+          </div>
+        </div>
+      </div>
+      <footer class="foot">
+        <button id="tut-back" class="foot-btn" type="button"><span data-hint="back"></span>Back</button>
+        <button id="tut-prev" class="foot-btn" type="button" hidden><span data-hint="prev"></span>Previous</button>
+        <button id="tut-next" class="foot-btn" type="button" hidden><span data-hint="next"></span>Next</button>
+      </footer>
     </section>
 
     <!-- A yes / no question (leaving the room) -->
-    <section id="confirm" class="overlay dialog-overlay" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-text" hidden>
-      <div class="panel dialog">
-        <h2 id="confirm-title"></h2>
-        <p id="confirm-text"></p>
-        <div class="dialog-actions">
-          <button id="confirm-cancel" class="primary" type="button"></button>
-          <button id="confirm-ok" class="danger" type="button"></button>
-        </div>
+    <section id="confirm" class="screen deep" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" hidden>
+      <h2 id="confirm-title" class="page-title"></h2>
+      <div class="menu">
+        <button id="confirm-cancel" class="menu-item" type="button"></button>
+        <button id="confirm-ok" class="menu-item" type="button"></button>
       </div>
+      <footer class="foot"><button id="confirm-back" class="foot-btn" type="button"><span data-hint="back"></span>Back</button></footer>
     </section>
 
     <!-- On-screen keyboard (controller text entry: name, room code) -->
-    <section id="osk" class="overlay dialog-overlay" role="dialog" aria-modal="true" aria-labelledby="osk-label" hidden>
-      <div class="panel osk-panel">
-        <span id="osk-label" class="eyebrow"></span>
-        <div id="osk-field" class="osk-field" aria-live="polite"></div>
-        <div id="osk-keys" class="osk-keys"></div>
-        <div class="osk-actions">
-          <button id="osk-space" class="small" type="button">Space</button>
-          <button id="osk-del" class="small" type="button">Delete</button>
-          <button id="osk-done" class="primary" type="button">Done</button>
-        </div>
-      </div>
+    <section id="osk" class="screen deep" role="dialog" aria-modal="true" aria-labelledby="osk-label" hidden>
+      <h2 id="osk-label" class="page-title"></h2>
+      <div id="osk-field" class="osk-field" aria-live="polite"></div>
+      <div id="osk-keys" class="osk-keys"></div>
+      <footer class="foot">
+        <button id="osk-done" class="foot-btn" type="button"><span data-hint="menu"></span>Done</button>
+        <button id="osk-del" class="foot-btn" type="button"><span data-hint="erase"></span>Delete</button>
+        <button id="osk-space" class="foot-btn" type="button"><span data-hint="space"></span>Space</button>
+      </footer>
     </section>
-
-    <!-- What the buttons do in the open menu (keyboard or controller glyphs) -->
-    <div id="nav-prompts" class="nav-prompts" aria-hidden="true" hidden></div>
 
     <script type="module" src="/src/main.ts"></script>
   </body>

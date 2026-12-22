@@ -1,6 +1,6 @@
 /**
  * Interface and mouse preferences (kept in localStorage, applied live):
- * UI scale, skill-check size, reduced motion, mouse sensitivity and invert.
+ * UI scale, skill-check size, reduced motion, which minimap, mouse sensitivity and invert.
  * Defaults leave the game exactly as it was.
  */
 
@@ -11,13 +11,15 @@ export interface UiPrefs {
   skillCheck: number;
   /** "auto" follows the OS setting. */
   reduceMotion: "auto" | "on" | "off";
+  /** The minimap: "new" turns with you, "old" is the whole farm, north up. */
+  map: "new" | "old";
   /** Mouse look speed multiplier, 0.25..3. */
   mouseSens: number;
   mouseInvert: boolean;
 }
 
 const KEY = "niddynight.ui";
-const DEFAULTS: UiPrefs = { scale: 1, skillCheck: 1, reduceMotion: "auto", mouseSens: 1, mouseInvert: false };
+const DEFAULTS: UiPrefs = { scale: 1, skillCheck: 1, reduceMotion: "auto", map: "new", mouseSens: 1, mouseInvert: false };
 const clamp = (v: unknown, lo: number, hi: number, d: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
 
 function load(): UiPrefs {
@@ -27,6 +29,7 @@ function load(): UiPrefs {
       scale: clamp(raw.scale, 0.8, 1.4, DEFAULTS.scale),
       skillCheck: clamp(raw.skillCheck, 0.8, 1.8, DEFAULTS.skillCheck),
       reduceMotion: raw.reduceMotion === "on" || raw.reduceMotion === "off" ? raw.reduceMotion : "auto",
+      map: raw.map === "old" ? "old" : "new",
       mouseSens: clamp(raw.mouseSens, 0.25, 3, DEFAULTS.mouseSens),
       mouseInvert: raw.mouseInvert === true,
     };

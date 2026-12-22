@@ -86,6 +86,7 @@ async function openPlayer(browser: Browser, name: string, query: string, denyMic
 }
 async function enter(p: { page: Page; id: string }, code?: string): Promise<void> {
   if (code) {
+    await p.page.click("#join-open");
     await p.page.fill("#code-input", code);
     await p.page.click("#join-btn");
   } else {
@@ -120,9 +121,9 @@ try {
   check("Bob refused the microphone: he still hears, sends no audio", ba.in > 1000 && hb.in < 200, `H←B ${hb.in} B`);
   const [sa, sb] = [await snap(A.page), await snap(B.page)];
   check("mic states: Alice live, Bob blocked", sa.voice?.mic === "live" && sb.voice?.mic === "blocked", `${sa.voice?.mic} / ${sb.voice?.mic}`);
-  const badges = await waitFor(async () => (await H.page.locator(`#lp-roster li:has-text("Alice") .mic.live`).count()) === 1
-    && (await H.page.locator(`#lp-roster li:has-text("Bob") .mic.blocked`).count()) === 1, 3000);
-  check("the lobby roster shows everyone's mic state", badges, (await H.page.locator("#lp-roster").textContent()) ?? "");
+  const badges = await waitFor(async () => (await H.page.locator(`#player-list li:has-text("Alice") .mic.live`).count()) === 1
+    && (await H.page.locator(`#player-list li:has-text("Bob") .mic.blocked`).count()) === 1, 3000);
+  check("the player list shows everyone's mic state", badges, (await H.page.locator("#player-list").textContent()) ?? "");
   check("voice HUD mode: lobby", (await snap(A.page)).voice?.mode === "lobby");
   // Bandwidth: one Opus speech stream per peer, capped.
   const perPeer = Math.max(ah.out, ha.in) / 1.2;
@@ -133,18 +134,19 @@ try {
   await sleep(400);
   const muted = await flow(A.page, H.id);
   const mutedSnap = await snap(A.page);
-  const shownMuted = await waitFor(async () => (await H.page.locator(`#lp-roster li:has-text("Alice") .mic.muted`).count()) === 1, 3000);
+  const shownMuted = await waitFor(async () => (await H.page.locator(`#player-list li:has-text("Alice") .mic.muted`).count()) === 1, 3000);
   check("mute: Alice stops sending; the others see her muted", mutedSnap.voice?.muted === true && mutedSnap.voice.mic === "muted" && muted.out < 300 && shownMuted, `${muted.out} B sent`);
   await A.page.evaluate(() => (window as any).__niddy.toggleMic());
   await sleep(400);
   const unmuted = await flow(A.page, H.id);
   check("unmute: audio flows again on the same connection", unmuted.out > 1000 && (await connectedTo(A.page, H.id)), `${unmuted.out} B sent`);
-  // Muting someone for yourself (local only).
-  await H.page.click(`#lp-roster li:has-text("Alice") [data-mute]`);
+  // Muting someone for yourself (local only), in the menu's player list.
+  await H.page.evaluate(() => { document.exitPointerLock?.(); document.getElementById("pause")!.hidden = false; });
+  await H.page.click(`#player-list li:has-text("Alice") [data-mute]`);
   const peerMuted = await waitFor(async () => (await snap(H.page)).voice?.peers.find((q) => q.id === A.id)?.mutedByMe === true, 2000);
   const vol = ((await snap(H.page)).voice?.peers ?? []).map((q) => `${q.id === A.id ? "A" : "B"}:${q.volume}`);
   check("muting a player for yourself silences only their stream", peerMuted && vol.includes("A:0") && vol.some((v) => v.startsWith("B:") && v !== "B:0"), vol.join(","));
-  await H.page.click(`#lp-roster li:has-text("Alice") [data-mute]`);
+  await H.page.click(`#player-list li:has-text("Alice") [data-mute]`);
   await H.page.screenshot({ path: `${OUT}/lobby-voice.png` });
 
   // ------------------------------------------------------------------ match: survivors only

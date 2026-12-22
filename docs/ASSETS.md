@@ -14,12 +14,12 @@ with its credits or licence.
 | Sky, moon, stars, fog | Code: `client/src/world/Environment.ts`, `client/src/render/heightFog.ts` | Shaders and generated geometry | Project |
 | Wind pump (tower and rotor), weather vane | Code kits in `client/src/assets/kits.ts`, exported by `npm run assets` (`scripts/build-assets.ts`, `scripts/glb.ts`) | `client/public/assets/environment/*.glb` (lazy-loaded, procedural fallback if missing) | Project |
 | Characters and animation | Code: `client/src/player/*` | Built at start-up | Project |
-| Music (`music_1.mp3`) | [Atmospheric game music](https://freesound.org/s/609664/) by BloodPixelHero, looped and level-matched | `client/public/assets/audio/` | CC BY 4.0 (credited in the Audio settings tab and `CREDITS.txt`) |
-| Results music (`win_1.mp3`, `lose_1.mp3`) | [Victory Fanfare (Light Wills Ever)](https://freesound.org/people/SilverIllusionist/sounds/669323) by SilverIllusionist; [Scene Ending Music](https://freesound.org/people/dominictreis/sounds/400664) by dominictreis. Trimmed to the 10 s results screen | `client/public/assets/audio/` | CC BY 4.0 (credited in the Audio settings tab and `CREDITS.txt`); CC0 |
+| Music (`music_1.mp3`) | [Atmospheric game music](https://freesound.org/s/609664/) by BloodPixelHero, looped and level-matched | `client/public/assets/audio/` | CC BY 4.0 (credited in Settings › Audio › Credits and `CREDITS.txt`) |
+| Results music (`win_1.mp3`, `lose_1.mp3`) | [Victory Fanfare (Light Wills Ever)](https://freesound.org/people/SilverIllusionist/sounds/669323) by SilverIllusionist; [Scene Ending Music](https://freesound.org/people/dominictreis/sounds/400664) by dominictreis. Trimmed to the 10 s results screen | `client/public/assets/audio/` | CC BY 4.0 (credited in Settings › Audio › Credits and `CREDITS.txt`); CC0 |
 | Sound effects, ambience, thunder, heartbeat | Freesound recordings found through [Openverse](https://openverse.org), trimmed and level-matched. Author, source and licence of each: `client/public/assets/audio/CREDITS.txt` | `client/public/assets/audio/*.mp3`, played by `client/src/fx/SoundBank.ts` and `Effects.ts` | CC0 or CC BY, per file in `CREDITS.txt` |
-| UI (layout, icons, key / button glyphs) | HTML/CSS/SVG | `client/index.html`, `client/src/ui/styles.css`, `client/src/ui/glyphs.ts` | Project |
-| Font: **Cinzel** Bold (titles, logo), Latin subset | The Cinzel Project Authors ([NDISCOVER/Cinzel](https://github.com/NDISCOVER/Cinzel)); [google/fonts](https://github.com/google/fonts/tree/main/ofl/cinzel), packaged by [Fontsource](https://fontsource.org/fonts/cinzel) | `client/public/fonts/cinzel-latin-700.woff2` | SIL Open Font License 1.1 (`client/public/fonts/OFL-Cinzel.txt`) |
-| Font: **Inter** variable (UI text), Latin subset | The Inter Project Authors ([rsms/inter](https://github.com/rsms/inter)); [google/fonts](https://github.com/google/fonts/tree/main/ofl/inter), packaged by [Fontsource](https://fontsource.org/fonts/inter) | `client/public/fonts/inter-latin-variable.woff2` | SIL Open Font License 1.1 (`client/public/fonts/OFL-Inter.txt`) |
+| UI (layout, icons, key / button glyphs) | HTML/CSS/SVG | `client/index.html`, `client/src/ui/styles.css`, `client/src/ui/glyphs.ts`, `client/src/ui/icons.ts` | Project |
+| Font: **Londrina Solid** 400 (titles and menus), Latin subset | The Londrina Solid Authors ([marcelommp/Londrina-Typeface](https://github.com/marcelommp/Londrina-Typeface)), from [Google Fonts](https://fonts.google.com/specimen/Londrina+Solid) via Fontsource | `client/public/fonts/londrina-solid-latin-400.woff2` | SIL Open Font License 1.1 (`client/public/fonts/OFL-LondrinaSolid.txt`) |
+| Font: **Barlow Semi Condensed** 500 and 600 (small text), Latin subset | The Barlow Project Authors ([jpt/barlow](https://github.com/jpt/barlow)), from [Google Fonts](https://fonts.google.com/specimen/Barlow+Semi+Condensed) via Fontsource | `client/public/fonts/barlow-semi-condensed-latin-500.woff2`, `client/public/fonts/barlow-semi-condensed-latin-600.woff2` | SIL Open Font License 1.1 (`client/public/fonts/OFL-Barlow.txt`) |
 
 ## Asset folders
 
@@ -33,7 +33,7 @@ the others exist so future assets have a home.
   redistribution in a web game (for example CC0 or CC-BY with attribution recorded here),
   plus its source URL, author and licence text in this file, **before** it is committed.
 - Sounds: CC0, public domain or CC BY only. Add the attribution to `client/public/assets/audio/CREDITS.txt`
-  in the same change (the Audio settings tab links to it), peak-normalise to -3 dBTP, register the file in
+  in the same change (Settings › Audio › Credits links to it), peak-normalise to -3 dBTP, register the file in
   `client/src/fx/SoundBank.ts`, give the sound a level in `client/src/fx/mix.ts` and run `npm run audio:levels`
   (needs ffmpeg), which measures the files into `client/src/fx/loudness.ts`.
 - No unclear licences, no "free for personal use", no ripped assets.

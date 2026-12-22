@@ -267,6 +267,8 @@ export interface MapDefinition {
   interactives: Interactives;
   /** Named regions, for labels, tests and debugging. */
   areas: MapArea[];
+  /** Rooms and passages under the ground, and the stairs down to them (for the map on the HUD; the geometry is in `shapes`). */
+  underground?: { floorY: number; spaces: Rect[]; stairs: Rect[] };
   /** Below this height a player is considered out of the world and respawned. */
   killY: number;
   /**

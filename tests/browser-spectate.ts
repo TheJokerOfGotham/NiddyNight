@@ -5,7 +5,7 @@
  * Alice (browser) and four SDK bots (a hunter and three survivors) play a fast
  * round. The hunter downs and captures Alice, a teammate rescues her, and the
  * second capture eliminates her. Then, on Alice's screen:
- *  - the spectate bar appears bottom right with the survivors still in play,
+ *  - the spectate bar appears bottom left with the survivors still in play,
  *    the watched one highlighted, numbered;
  *  - number keys and clicking a name (with the mouse released, over the pause
  *    menu) switch who the camera follows;
@@ -49,7 +49,7 @@ const bar = (p: Page) => p.evaluate(() => {
   const nav = document.getElementById("spectate-bar")!;
   const items = Array.from(nav.querySelectorAll<HTMLButtonElement>("#spectate-list button")).map((b) => ({ id: b.dataset.id ?? "", text: b.textContent ?? "", selected: b.classList.contains("selected") }));
   const r = nav.getBoundingClientRect();
-  return { visible: !nav.hidden && r.width > 0, items, right: window.innerWidth - r.right, bottom: window.innerHeight - r.bottom, width: r.width, height: r.height, vw: window.innerWidth };
+  return { visible: !nav.hidden && r.width > 0, items, left: r.left, bottom: window.innerHeight - r.bottom, width: r.width, height: r.height, vw: window.innerWidth };
 });
 
 async function botTo(b: NetBot, at: Vec3 | readonly [number, number, number]): Promise<void> {
@@ -168,11 +168,11 @@ try {
   const team = [S1, S2, S3].map((b) => b.id).sort();
   check("eliminated: the spectate bar shows the three survivors still in play (not the hunter, not herself)",
     shown && b1.items.map((i) => i.id).sort().join() === team.join() && !b1.items.some((i) => i.id === H.id || i.id === aliceId), JSON.stringify(b1.items.map((i) => i.text)));
-  check("...in the bottom-right corner, laid out horizontally", b1.right < 40 && b1.bottom < 40 && b1.width > b1.height * 2, `right ${b1.right}px, bottom ${b1.bottom}px, ${b1.width}×${b1.height}`);
-  check("...names and number keys shown, the watched one highlighted", b1.items.every((i, k) => i.text.startsWith(String(k + 1))) && b1.items.filter((i) => i.selected).length === 1 &&
+  check("...in the bottom-left corner, laid out horizontally", b1.left < 60 && b1.bottom < 40 && b1.width > b1.height * 2, `left ${b1.left}px, bottom ${b1.bottom}px, ${b1.width}×${b1.height}`);
+  check("...names shown, the watched one highlighted", b1.items.every((i) => i.text.length > 0) && b1.items.filter((i) => i.selected).length === 1 &&
     b1.items.find((i) => i.selected)!.id === (await snap(page)).spectating, JSON.stringify(b1.items));
-  const banner = (await page.textContent("#match-banner")) ?? "";
-  check("the banner says who is being watched and how to switch", /out of this round/.test(banner) && /watching/.test(banner) && /1–9/.test(banner), banner);
+  const banner = (await page.textContent("#round-status")) ?? "";
+  check("the word under the clock says we are out", banner === "Out", banner);
   await page.screenshot({ path: `${OUT}/01-spectate-bar.png` });
 
   /** The camera is following `bot` (within the orbit distance of its body). */

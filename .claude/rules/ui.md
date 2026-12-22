@@ -25,11 +25,12 @@ These files make up, or directly drive, the game's UI.
 
 ## While editing
 
-- Colors, fonts and radii come from the variables in `:root`. Sizes are in `rem`.
-- Reuse `.panel`, `.overlay`, `.hud-card`, `.menu-item`, the button variants (`primary`, `danger`, `ghost`, `small`) and `.set-row` / `.set-group`.
+- Colors, the font and margins come from the variables in `:root`. Sizes are in `rem`.
+- Reuse `.screen`, `.page`, `.menu` / `.menu-item`, `.foot-btn`, `.icon-btn`, `.set-row`, `.bar`, `.ring` and `icon()`. No panels, borders or tabs.
+- Write a word, not a sentence. Show a hint only while its key does something.
 - Messages go through `Hud.flashNotice`, `Hud.feed`, `Hud.setPrompt` and the other existing surfaces; yes/no questions through `Confirm.ask`.
 - New overlays with controls register a `NavLayer` with `MenuNav`.
-- Key and button hints are built with `glyphs.ts` from `bindings`, never typed as literal key names for rebindable actions.
+- Key and button hints are `data-hint` spans (`hints.ts`) or built with `glyphs.ts` from `bindings`, never typed as literal key names for rebindable actions.
 - Enter is the Ready key in a room: do not leave buttons browser-focused in in-room UI.
 - Network-provided text is rendered with `textContent` or `renderRich`, never interpolated into `innerHTML`.
 - `Hud` setters that run every frame must skip DOM writes when nothing changed.

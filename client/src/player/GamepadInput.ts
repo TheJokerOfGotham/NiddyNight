@@ -152,6 +152,7 @@ export class GamepadInput {
     this.values = st.values;
     const any = this.down.some((d) => d) || this.axes.some((a, i) => Math.abs(a) > (i < 2 ? MOVE_DEADZONE : LOOK_DEADZONE));
     if (any) this.lastUsed = performance.now();
+    for (const i of this.spent) if (!this.down[i]) this.spent.delete(i);
     // Latch fresh presses so a tap shorter than a simulation tick still counts.
     this.latched |= this.heldButtons();
     if (this.navHeld) this.navHeld.t += dt;
@@ -161,6 +162,8 @@ export class GamepadInput {
   get active(): boolean {
     return this.connected && performance.now() - this.lastUsed < 30_000;
   }
+
+  private readonly spent = new Set<number>();
 
   /** The button went down this frame. */
   pressed(i: number): boolean {
@@ -195,9 +198,15 @@ export class GamepadInput {
     this.latched = 0;
   }
 
+  /** What is held now did its job (it closed a menu): it plays no part in the game until let go. */
+  spendHeld(): void {
+    this.down.forEach((d, i) => { if (d) this.spent.add(i); });
+    this.latched = 0;
+  }
+
   private heldButtons(): number {
     // Held pad buttons -> gameplay buttons, as bound (props can't sprint and humans can't roll, so one button does both).
-    let b = bindings.padButtons((i) => !!this.down[i]);
+    let b = bindings.padButtons((i) => !!this.down[i] && !this.spent.has(i));
     const [x, y] = [this.axes[0]!, this.axes[1]!];
     if (Math.hypot(x, y) > MOVE_DEADZONE) {
       // 8 directions (movement is digital, like WASD).

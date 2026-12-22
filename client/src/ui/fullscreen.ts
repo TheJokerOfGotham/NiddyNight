@@ -1,7 +1,9 @@
+import { el } from "./dom.js";
+
 /**
- * Full screen: the game is made for it. Any button with the `fs-btn` class
- * toggles it and shows the current state. (Esc first frees the mouse and
- * opens the menu; the browser leaves full screen on a second Esc or F11.)
+ * Full screen: the game is made for it. The Graphics page has the switch. Where the
+ * browser allows it (Chromium) Esc belongs to the game while in full screen, so it opens and closes the
+ * menu without leaving full screen; holding Esc, F11 or the switch leaves it. Elsewhere Esc leaves it.
  */
 
 export function isFullscreen(): boolean {
@@ -17,22 +19,23 @@ export async function toggleFullscreen(): Promise<void> {
   }
 }
 
+/** Not in TypeScript's DOM library: Chromium's Keyboard Lock. */
+interface KeyboardLock { lock?(codes: string[]): Promise<void>; unlock?(): void }
+
 function refresh(): void {
-  const on = isFullscreen();
-  for (const b of document.querySelectorAll<HTMLButtonElement>(".fs-btn")) {
-    const label = b.querySelector(".mi-label") ?? b;
-    label.textContent = on ? "Exit full screen" : "Full screen";
-    b.setAttribute("aria-pressed", String(on));
-  }
+  const keyboard = (navigator as Navigator & { keyboard?: KeyboardLock }).keyboard;
+  if (isFullscreen()) void keyboard?.lock?.(["Escape"]).catch(() => {});
+  else keyboard?.unlock?.();
+  el<HTMLInputElement>("fullscreen").checked = isFullscreen();
 }
 
-/** Wire every `.fs-btn` (once, at start-up). Hidden where the browser can't go full screen. */
-export function initFullscreenButtons(): void {
+/** Wire the switch (once, at start-up). Hidden where the browser can't go full screen. */
+export function initFullscreen(): void {
   const supported = typeof document.documentElement.requestFullscreen === "function" && document.fullscreenEnabled !== false;
-  for (const b of document.querySelectorAll<HTMLButtonElement>(".fs-btn")) {
-    if (!supported) { b.hidden = true; continue; }
-    b.addEventListener("click", () => void toggleFullscreen());
-  }
+  const box = el<HTMLInputElement>("fullscreen");
+  if (!supported) { box.closest<HTMLElement>(".set-row")!.hidden = true; return; }
+  // The browser may refuse: the switch follows what actually happened.
+  box.addEventListener("change", () => void toggleFullscreen().then(refresh));
   document.addEventListener("fullscreenchange", refresh);
   refresh();
 }

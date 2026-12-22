@@ -401,7 +401,7 @@ function createLabel(text: string): THREE.Sprite {
   canvas.width = 256;
   canvas.height = 64;
   const ctx = canvas.getContext("2d")!;
-  ctx.font = "bold 32px system-ui, sans-serif";
+  ctx.font = '600 34px "Barlow Semi Condensed", system-ui, sans-serif';
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillStyle = "rgba(0,0,0,0.55)";

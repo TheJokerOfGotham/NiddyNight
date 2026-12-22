@@ -40,8 +40,9 @@ export function setAir(heightFog: boolean, inlineGrade: boolean, scene: THREE.Sc
     const out = "gl_FragColor = linearToOutputTexel( gl_FragColor );\ngl_FragColor.rgb = nightGrade( gl_FragColor.rgb );";
     // A fogged material reaches its fog after this chunk: it leaves the conversion to that.
     chunk.colorspace_fragment = `#ifndef USE_FOG\n${out}\n#endif\n`;
-    // The fog colour arrives converted for the screen.
-    mix = `gl_FragColor.rgb = mix( gl_FragColor.rgb, sRGBTransferEOTF( vec4( fogColor, 1.0 ) ).rgb, fogFactor );\n${out}`;
+    // The fog colour uniform arrives converted for the screen: use the linear one. (It never changes.)
+    const f = scene.fog!.color;
+    mix = `gl_FragColor.rgb = mix( gl_FragColor.rgb, vec3(${[f.r, f.g, f.b].map((v) => v.toFixed(6)).join(", ")}), fogFactor );\n${out}`;
   }
   chunk.fog_fragment = chunk.fog_fragment.replace(MIX, mix);
   Object.assign(THREE.ShaderChunk, chunk);

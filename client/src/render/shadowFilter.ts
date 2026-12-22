@@ -66,10 +66,31 @@ for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) {
 }
 shadow /= 16.0;`;
 
+/** three.js's own falloff (getPointLightInfo), from the squared distance: no roots, one power, and nothing at all out of reach. */
+const LAMP_LIGHT = /* glsl */ `{
+vec3 toLamp = pointLight.position - geometryPosition;
+float away = dot( toLamp, toLamp ), share = pointLight.distance > 0.0 ? away / ( pointLight.distance * pointLight.distance ) : 0.0;
+if ( share < 1.0 ) {
+  directLight.direction = toLamp * inversesqrt( away );
+  directLight.color = pointLight.color * ( pow2( 1.0 - share * share ) / max( pow( away, 0.5 * pointLight.decay ), 0.01 ) );
+  directLight.visible = true;`;
+
+const CHANGED = "three.js changed its light and shadow chunks: see render/shadowFilter.ts";
+const DIRECT = "RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );";
+
+/** Rewrites the first occurrence of each text. */
+function edit(source: string, changes: Array<[string, (text: string) => string]>): string {
+  for (const [text, by] of changes) {
+    if (!source.includes(text)) throw new Error(CHANGED);
+    source = source.replace(text, () => by(text));
+  }
+  return source;
+}
+
 /** Replaces the text from `from` up to and including the first `to` after it. */
 function swap(source: string, from: string, to: string, by: string): string {
   const a = source.indexOf(from), b = a < 0 ? -1 : source.indexOf(to, a);
-  if (b < 0) throw new Error("three.js changed its shadow chunks: see render/shadowFilter.ts");
+  if (b < 0) throw new Error(CHANGED);
   return source.slice(0, a) + by + source.slice(b + to.length);
 }
 
@@ -81,27 +102,33 @@ export function setShadowFilter(kind: ShadowFilter): void {
   const at = pars.indexOf("float getShadow(");
   THREE.ShaderChunk.shadowmap_pars_fragment = pars.slice(0, at) + TENTS + (kind === "contact" ? WIDE : "") + "\n" + pars.slice(at);
 
-  // The moon (light 0) is dimmed by both maps; the map-only light 1 is not evaluated at all.
-  const begin = "#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )";
-  const loop = "#pragma unroll_loop_start\n\tfor ( int i = 0; i < NUM_DIR_LIGHTS; i ++ ) {\n";
-  const body = ORIGINAL.lights.slice(ORIGINAL.lights.indexOf(begin));
-  const close = "RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );";
-  if (!body.includes(loop) || !body.includes(close)) throw new Error("three.js changed its light loop: see render/shadowFilter.ts");
-  THREE.ShaderChunk.lights_fragment_begin = ORIGINAL.lights.replace(body, body
-    .replace(loop, `${loop}\n#if !( NUM_DIR_LIGHT_SHADOWS == 2 && UNROLLED_LOOP_INDEX == 1 )\n`)
-    .replace(close, `#if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS == 2 && UNROLLED_LOOP_INDEX == 0
-		directLight.color *= receiveShadow ? moverShadow() : 1.0;
+  // The moon (light 0) is dimmed by both maps; the map-only light 1 is not evaluated at all. And what can't
+  // change the picture isn't worked out: lamps out of reach of a pixel, moon shadows on faces turned away from it.
+  const at0 = ORIGINAL.lights.indexOf("#if ( NUM_POINT_LIGHTS > 0 )"), at1 = ORIGINAL.lights.indexOf("#if ( NUM_SPOT_LIGHTS > 0 )"), at2 = ORIGINAL.lights.indexOf("#if ( NUM_DIR_LIGHTS > 0 )");
+  if (at0 < 0 || at1 < at0 || at2 < at1) throw new Error(CHANGED);
+  const point = edit(ORIGINAL.lights.slice(at0, at1), [
+    ["getPointLightInfo( pointLight, geometryPosition, directLight );", () => LAMP_LIGHT],
+    [DIRECT, (t) => `${t}\n} }`],
+  ]);
+  const moon = edit(ORIGINAL.lights.slice(at2), [
+    ["for ( int i = 0; i < NUM_DIR_LIGHTS; i ++ ) {", (t) => `${t}\n#if !( NUM_DIR_LIGHT_SHADOWS == 2 && UNROLLED_LOOP_INDEX == 1 )\n`],
+    ["( directLight.visible && receiveShadow )", () => "( receiveShadow && dot( geometryNormal, directLight.direction ) > 0.0 )"],
+    [DIRECT, (t) => `#if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS == 2 && UNROLLED_LOOP_INDEX == 0
+		if ( receiveShadow && directLight.color.b > 0.0 && dot( geometryNormal, directLight.direction ) > 0.0 ) directLight.color *= moverShadow();
 		#endif
-		${close}\n#endif\n`));
+		${t}\n#endif\n`],
+  ]);
+  THREE.ShaderChunk.lights_fragment_begin = ORIGINAL.lights.slice(0, at0) + point + ORIGINAL.lights.slice(at1, at2) + moon;
   THREE.ShaderChunk.shadowmap_pars_fragment += /* glsl */ `
 #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS == 2
 float moverShadow() {
   DirectionalLightShadow s = directionalLightShadows[ 1 ];
-  vec3 at = vDirectionalShadowCoord[ 1 ].xyz;
+  // From the place in the farm's map: scale and shift, as ShadowRig hands them over.
+  vec3 at = vec3((vDirectionalShadowCoord[ 0 ].xy - 0.5) * vec2(s.shadowNormalBias, s.shadowRadius) + 0.5, vDirectionalShadowCoord[ 0 ].z) + directionalLights[ 1 ].color;
   // The map covers the surroundings of the camera: shadows fade out before its border.
   vec2 e = abs(at.xy - 0.5) * 2.0;
   float fade = s.shadowIntensity * (1.0 - smoothstep(0.8, 0.98, max(e.x, e.y)));
-  return fade <= 0.0 ? 1.0 : getShadow( directionalShadowMap[ 1 ], s.shadowMapSize, fade, s.shadowBias, s.shadowRadius, vDirectionalShadowCoord[ 1 ] );
+  return fade <= 0.0 ? 1.0 : getShadow( directionalShadowMap[ 1 ], s.shadowMapSize, fade, s.shadowBias, 1.0, vec4( at, 1.0 ) );
 }
 #endif
 `;

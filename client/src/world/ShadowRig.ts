@@ -14,6 +14,8 @@ const FARM = 1, MOVER = 2, INDOOR = 3;
 const REACH = 30, AHEAD = 0.35;
 /** Depth range of both moon maps (m). shadowFilter.ts counts in fractions of it. */
 const NEAR = 5, FAR = 155;
+/** Low and Medium draw that map every other frame (at 60 a second). */
+const RATE = 1 / 40;
 /** Seconds between looks for new characters. */
 const SCAN = 0.25;
 
@@ -32,8 +34,10 @@ const SCAN = 0.25;
  */
 export class ShadowRig {
   readonly moon = new THREE.DirectionalLight(0xbccdff, 1.5);
-  /** Shines nothing: it lends the moon its map of what moves (shadowFilter.ts). */
-  private readonly movers = new THREE.DirectionalLight(0x000000, 0);
+  /** Lends the moon its map of what moves, and is never shaded itself: its colour says where the map lies (shadowFilter.ts). */
+  private readonly movers = new THREE.DirectionalLight(0x000000, 1);
+  /** Half the size of the farm's map (m), across and up. */
+  private readonly half = new THREE.Vector2();
   private readonly right = new THREE.Vector3();
   private readonly up = new THREE.Vector3();
   private readonly toMoon = new THREE.Vector3();
@@ -41,9 +45,11 @@ export class ShadowRig {
   private readonly farm = new Set<THREE.Object3D>();
   private readonly solids = new Set<THREE.Object3D>();
   private all = false;
-  private casters = 0;
-  private drawn = -1;
+  /** Every skeleton in the scene. */
+  private readonly people: THREE.Object3D[] = [];
+  private readonly at = new THREE.Vector3();
   private scanned = -Infinity;
+  private drawn = -Infinity;
 
   constructor(private readonly scene: THREE.Scene, private readonly renderer: THREE.WebGLRenderer, map: MapDefinition) {
     const { moon, movers } = this, b = map.bounds;
@@ -62,6 +68,7 @@ export class ShadowRig {
       w = Math.max(w, Math.abs(p.dot(this.right)));
       h = Math.max(h, Math.abs(p.dot(this.up)));
     }
+    this.half.set(w, h);
     Object.assign(moon.shadow.camera, { left: -w, right: w, top: h, bottom: -h, near: NEAR, far: FAR });
     moon.shadow.camera.layers.set(FARM);
     Object.assign(movers.shadow.camera, { left: -REACH, right: REACH, top: REACH, bottom: -REACH, near: NEAR, far: FAR });
@@ -72,7 +79,12 @@ export class ShadowRig {
       l.shadow.normalBias = 0.03;
       l.shadow.bias = -0.0002;
     }
+    // Both maps look along the same line, so a place in one is a scale and a shift away from its place in the
+    // other. The shader works it out from these; one more interpolated coordinate costs far more on Low.
+    movers.shadow.normalBias = w / REACH;
+    movers.shadow.radius = h / REACH;
     // Order matters: the moon is shadow map 0, its helper shadow map 1.
+    moon.shadow.radius = 2;
     scene.add(moon, moon.target, movers, movers.target);
     renderer.shadowMap.autoUpdate = false;
 
@@ -128,14 +140,12 @@ export class ShadowRig {
     this.all = q.dynamicShadows === "all";
     for (const o of this.solids) o.traverse((c) => { if ((c as THREE.Mesh).isMesh && !(c as THREE.SkinnedMesh).isSkinnedMesh) c.castShadow = this.all; });
     for (const [l, size] of [[this.moon, q.shadowMapSize], [this.movers, q.moverShadowSize]] as const) {
-      l.shadow.radius = l === this.moon ? 2 : 1;
       if (l.shadow.mapSize.x === size) continue;
       l.shadow.mapSize.set(size, size);
       l.shadow.map?.dispose();
       l.shadow.map = null;
     }
     this.scanned = -Infinity;
-    this.drawn = -1;
     this.redraw();
   }
 
@@ -146,13 +156,19 @@ export class ShadowRig {
       this.scan();
     }
     const { movers, focus } = this;
-    // Nothing moves here: an empty map stays empty.
-    if (this.casters > 0 || this.drawn !== 0) {
-      this.drawn = this.casters;
-      camera.getWorldDirection(focus);
-      focus.y = 0;
-      focus.setLength(Math.min(1, focus.length() * 2) * REACH * AHEAD).add(camera.position);
-      focus.y = 0;
+    camera.getWorldDirection(focus);
+    focus.y = 0;
+    focus.setLength(Math.min(1, focus.length() * 2) * REACH * AHEAD).add(camera.position);
+    focus.y = 0;
+    // With nobody around, the map is neither drawn nor read.
+    const wanted = this.all || this.people.some((o) => {
+      this.at.setFromMatrixPosition(o.matrixWorld).sub(focus);
+      return Math.abs(this.at.dot(this.right)) < REACH + 1.5 && Math.abs(this.at.dot(this.up)) < REACH + 1.5;
+    });
+    // Out of date by more than a frame or two (nobody was around): draw it at once.
+    const due = this.all || now - this.drawn > RATE || now < this.drawn;
+    if ((wanted && due) || !movers.shadow.map) {
+      this.drawn = now;
       // Whole texels only, or every edge would crawl as the camera moves.
       const texel = (REACH * 2) / movers.shadow.mapSize.x;
       const r = Math.round(focus.dot(this.right) / texel) * texel, u = Math.round(focus.dot(this.up) / texel) * texel, d = focus.dot(this.toMoon);
@@ -160,24 +176,26 @@ export class ShadowRig {
       movers.position.copy(movers.target.position).addScaledVector(this.toMoon, 75);
       movers.updateMatrixWorld();
       movers.target.updateMatrixWorld();
+      const shift = this.at.copy(this.moon.target.position).sub(movers.target.position);
+      movers.color.setRGB(shift.dot(this.right) / (2 * REACH), shift.dot(this.up) / (2 * REACH), this.at.copy(movers.position).sub(this.moon.position).dot(this.toMoon) / (FAR - NEAR));
       movers.shadow.needsUpdate = true;
     }
+    movers.shadow.intensity = wanted ? 1 : 0;
     this.renderer.shadowMap.needsUpdate = lamps || movers.shadow.needsUpdate || this.moon.shadow.needsUpdate;
   }
 
   /** Characters come and go: whoever has a skeleton casts. */
   private scan(): void {
-    let n = 0;
+    this.people.length = 0;
     const look = (o: THREE.Object3D) => {
       if (!o.visible) return;
       if ((o as THREE.SkinnedMesh).isSkinnedMesh) {
         o.castShadow = true;
         o.layers.enable(MOVER);
-        n++;
+        this.people.push(o);
       }
       for (const c of o.children) look(c);
     };
     for (const o of this.scene.children) if (!this.farm.has(o)) look(o);
-    this.casters = n + (this.all ? this.solids.size : 0);
   }
 }

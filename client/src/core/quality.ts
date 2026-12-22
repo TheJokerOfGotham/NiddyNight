@@ -63,7 +63,7 @@ export const QUALITY_PRESETS: Record<QualityLevel, QualitySettings> = {
     level: "low", pixelRatio: 1, shadowMapSize: 2048, shadowFilter: "crisp", moverShadowSize: 1024, dynamicShadows: "none", lampShadows: 0, viewDistance: 0.75,
     heightFog: false, vegetation: 0.45, grassDistance: 28, post: "none", msaa: 0, mapDetail: "coarse", textureSize: 64, anisotropy: 1,
     propDistance: { small: 45, medium: 58, large: 75 },
-    pointLights: 6,
+    pointLights: 5,
   },
   medium: {
     level: "medium", pixelRatio: 1.25, shadowMapSize: 2048, shadowFilter: "soft", moverShadowSize: 1024, dynamicShadows: "none", lampShadows: 0, viewDistance: 1,

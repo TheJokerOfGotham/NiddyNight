@@ -268,7 +268,9 @@ export class TruckView {
     for (const { mesh, part } of this.loose) {
       const s = Math.sin(t * part.rate + part.at[0] * 3);
       const swing = part.axis === "y" ? -Math.abs(s) : part.axis === "x" ? Math.min(s, s * 0.2) : s;
-      mesh.rotation[part.axis] = part.rest + swing * (part.shake * shake + part.flail * this.rattle * (part.axis === "x" ? 1 : 0.4 + 0.6 * this.rattle));
+      // When the body crouches or sags the ground pushes the tailpipe up.
+      const ground = part.axis === "x" ? Math.min(0, this.body.position.y) * 0.5 : 0;
+      mesh.rotation[part.axis] = part.rest + ground + swing * (part.shake * shake + part.flail * this.rattle * (part.axis === "x" ? 1 : 0.4 + 0.6 * this.rattle));
     }
     // The one headlamp flickers while the engine turns.
     this.lamp.material.color.setHex(running && Math.sin(t * 9) + Math.sin(t * 23) > -1.2 ? 0xffd98a : 0x6b5a3a);

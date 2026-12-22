@@ -19,7 +19,7 @@ interface Snapshot {
   heading: number;
   tiltX: number;
   tiltZ: number;
-  /** Movement skill in progress (slam wind-up/recovery or burst), ticks left. */
+  /** Movement skill in progress (slam recovery or burst), ticks left. */
   riding: number; skillTicks: number;
 }
 

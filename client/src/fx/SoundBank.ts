@@ -20,7 +20,7 @@ const SOUNDS = {
   // Round and abilities
   cage: 1, unlock: 1, gate: 1, whoosh: 1, work: 2, bang: 1, bonk: 1, stun: 1,
   tick: 1, success: 1, fail: 1, chime_up: 1, chime_down: 1,
-  sonar: 1, windup: 1, slam: 1, burst: 1, decoy: 1,
+  sonar: 1, slam: 1, burst: 1, decoy: 1,
   // The farm dog
   dog_bark: 4, dog_growl: 3, dog_bite: 2, dog_sniff: 2, dog_whine: 2, dog_pant: 1, dog_pee: 1,
   // The horses

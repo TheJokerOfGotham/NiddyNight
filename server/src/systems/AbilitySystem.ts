@@ -60,8 +60,8 @@ const S = BALANCE.abilities;
  * Hunter and survivor abilities that the server resolves itself:
  *  - Prop Scan (hunter, Q): counts disguised survivors within range and which
  *    quarter around the hunter they are in. Nothing else leaves the server.
- *  - Ground Slam shockwave (hunter, F): the wind-up/recovery is movement (shared
- *    step); when the wind-up ends the room calls slam() to hit what is in range.
+ *  - Ground Slam shockwave (hunter, F): starting it and the recovery are movement
+ *    (shared step); on the tick it starts the room calls slam() to hit what is in range.
  *  - Decoys (survivor, Q): placed beside the survivor, simulated as prop bodies
  *    with no input, expire after a while.
  * Burst (survivor, F) is pure movement and needs nothing here.
@@ -117,7 +117,7 @@ export class AbilitySystem {
   }
 
   /**
-   * The slam's shockwave, at the moment the hunter's wind-up ends. Hits every
+   * The slam's shockwave, on the tick the hunter starts it. Hits every
    * active, unprotected survivor (disguised or in human form, like a swing) and
    * decoy inside a sphere around the hunter's body (so jumping or climbing on
    * something is no escape) that the slam can "see" (walls, floors and closed

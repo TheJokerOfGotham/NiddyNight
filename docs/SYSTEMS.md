@@ -71,7 +71,7 @@ Read the one section you need. Behaviour is described at length in the linked RE
 
 ## Abilities
 
-- **Code:** `server/src/systems/AbilitySystem.ts`; burst and slam wind-up live in the shared movement step; client `client/src/fx/AbilityFx.ts`
+- **Code:** `server/src/systems/AbilitySystem.ts`; burst and the slam's start and recovery live in the shared movement step (the server resolves the shockwave on the tick it starts); client `client/src/fx/AbilityFx.ts`
 - **Constraints:** scan results are `{count, quadrants}` and nothing more; scan and slam both
   measure 3D distance from the hunter's body centre (the slam also needs line of sight, the scan
   doesn't), and the slam's visuals show its real radius; decoys are bodies in

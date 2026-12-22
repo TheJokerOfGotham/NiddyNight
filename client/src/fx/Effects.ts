@@ -682,14 +682,9 @@ export class Effects {
     this.play("sonar", this.volumeAt(x, y, z), { vary: 0 });
   }
 
-  /** Ground Slam wind-up: a short riser. */
-  slamWindup(x: number, y: number, z: number): void {
-    this.play("windup", this.volumeAt(x, y, z), { vary: 0 });
-  }
-
   /** Ground Slam impact: a heavy thump and a ring of dust. */
   slamImpact(x: number, y: number, z: number): void {
-    this.emit("ring", x, y + 0.1, z, 5.5, 1.2, 0.7, 4, 0.11);
+    this.emit("ring", x, y + 0.1, z, 11, 1.2, 0.7, 4, 0.11);
     this.emit("dust", x, y + 0.1, z, 2.5, 2.8, 0.8, 5, 0.09);
     this.play("slam", this.volumeAt(x, y, z));
   }

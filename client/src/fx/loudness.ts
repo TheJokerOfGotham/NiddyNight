@@ -129,7 +129,6 @@ export const FILE_LOUDNESS: Readonly<Record<string, number>> = {
   whoosh_1: -17.1,
   win_1: -14.5,
   wind_1: -20.1,
-  windup_1: -8.5,
   work_1: -22.4,
   work_2: -21.3,
 };

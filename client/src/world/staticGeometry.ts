@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import {
   cylinderPoints, hipPoints,
-  eulerToQuat,
+  eulerToQuat, insideRect,
   prismPoints,
   rampPoints,
   type BoxShape,
@@ -17,6 +17,7 @@ import { bakeChunks, type BakeRange, type MapDetail, type Placed } from "./bake.
 import { Occluders } from "./occlusion.js";
 import { architecture, isRoof, redrawn } from "./architecture.js";
 import { chamferedBox } from "./chamfer.js";
+import { addPatch, patchKind } from "./patches.js";
 import { Cover, separate } from "./flush.js";
 
 /**
@@ -157,7 +158,9 @@ export function buildStaticGeometry(
  */
 export function buildMapView(map: MapDefinition, models: (name: string) => THREE.BufferGeometry | null, detail: MapDetail): { chunks: THREE.BufferGeometry[]; emissive: THREE.BufferGeometry; groups: Map<string, THREE.BufferGeometry> } {
   const modelled = (s: MapShape) => !!s.skin && !!models(s.skin.model);
-  const plain = redrawn(map.shapes), solids = new Occluders(plain, modelled);
+  // Puddles and straw have their own outline: they hide and shade nothing.
+  const patches = new Map<number, MapShape>();
+  const plain = redrawn(map.shapes).map((s, i) => (patchKind(s) ? (patches.set(i, s), { ...s, visible: false }) : s)), solids = new Occluders(plain, modelled);
   const extra = architecture(plain, solids);
   const drawn = [...plain, ...extra.trim], cover = new Cover(drawn.filter((s) => !modelled(s)));
   const separated = separate(drawn, cover), shapes = separated.slice(0, plain.length), trim = separated.slice(plain.length);
@@ -183,9 +186,23 @@ export function buildMapView(map: MapDefinition, models: (name: string) => THREE
     range(index, isSlender(shape) ? "light" : "full", () => addShape(b, shape, index, map.decor, solids, cover.hidden(drawn[index]!), detail !== "coarse"));
   });
   trim.forEach((shape, i) => range(-1, isSlender(shape) ? "light" : "full", () => addShape(b, shape, 5000 + i, map.decor, solids, cover.hidden(drawn[plain.length + i]!))));
+  for (const [i, s] of patches) range(i, "light", () => addPatch(b, s, i, floorColor(map, plain, s)));
   for (const m of extra.models) place(m.model, m.pos, m.yaw, m.scale);
   const glow = buildStaticGeometry({ ...map, shapes }, (s) => s.visible !== false && !!s.emissive);
   return { chunks: bakeChunks(b, ranges, [...placed.values()], solids, detail), emissive: glow.emissive, groups: glow.groups };
+}
+
+/** Colour of what lies under the middle of a thin shape on a floor. */
+function floorColor(map: MapDefinition, shapes: readonly MapShape[], s: MapShape): THREE.Color {
+  let best = -Infinity, color = map.decor.groundPatches.find((p) => insideRect(p.rect, s.pos[0], s.pos[2]))?.color ?? 0x352b20;
+  for (const o of shapes) {
+    if (o.kind !== "box" || o.visible === false || o.surface === "ground") continue;
+    const top = o.pos[1] + o.size[1] / 2;
+    if (top <= best || top > s.pos[1] + 0.02 || top < s.pos[1] - 0.1 || Math.abs(o.pos[0] - s.pos[0]) > o.size[0] / 2 || Math.abs(o.pos[2] - s.pos[2]) > o.size[2] / 2) continue;
+    best = top;
+    color = o.color;
+  }
+  return new THREE.Color(color);
 }
 
 /** Rails, posts, bars, boards and leaves: nothing for weathering to show on, and there are thousands of them. */

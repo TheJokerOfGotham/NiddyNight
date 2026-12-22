@@ -39,12 +39,36 @@ export function isRoof(s: MapShape): boolean {
 /** The map's shapes with the few that are drawn differently from how the map describes them. Same order, same indices. */
 export function redrawn(shapes: readonly MapShape[]): MapShape[] {
   return shapes.map((s, i) => {
+    if (milkTank(s)) return { ...s, segments: 24 };
     if (s.kind !== "box" || s.visible === false || s.emissive || s.skin || s.rot?.some((v) => v !== 0)) return s;
     // Painted damp streaks: weathering does that now, without an edge. (The dark patch is a missing board: it stays.)
     if (s.collide === false && s.detail === "concrete" && Math.min(...s.size) < 0.013 && s.color !== 0x3a3026) return { ...s, visible: false };
     if (parapet(s)) return { ...s, detail: "boards" };
     return cornerBoard(s) ?? step(s, shapes[i + 1]) ?? s;
   });
+}
+
+/** The bulk milk tank: a big steel drum on its side. */
+function milkTank(s: MapShape): s is Extract<MapShape, { kind: "cylinder" }> {
+  return s.kind === "cylinder" && s.color === 0xa9aeb0 && s.radius > 0.5 && !!s.rot && Math.abs(s.rot[2] - Math.PI / 2) < 1e-6;
+}
+
+/** What makes the drum a tank: dished ends, weld bands, a saddle, the lid with its clamp, a gauge and the outlet. */
+function tank(s: Extract<MapShape, { kind: "cylinder" }>, add: (...s: MapShape[]) => void): void {
+  const [x, y, z] = s.pos, r = s.radius, l = s.height / 2, lying: Vec3 = [0, 0, Math.PI / 2], STEEL = 0x8b9194, WORN = 0xb9bec0, IRON = 0x3b3936;
+  const round = (cx: number, cy: number, cz: number, radius: number, height: number, color: number, rot?: Vec3, radiusTop = radius, segments = 24) =>
+    add({ kind: "cylinder", pos: [cx, cy, cz], radius, radiusTop, height, segments, color, detail: "metal", ...(rot ? { rot } : {}) });
+  // Turned on its side, the top of a cylinder points to -x.
+  round(x - l - 0.02, y, z, r * 0.95, 0.04, WORN, lying, r * 0.72);
+  round(x + l + 0.02, y, z, r * 0.72, 0.04, WORN, lying, r * 0.95);
+  for (const t of [-0.93, -0.34, 0.34, 0.93]) round(x + t * l, y, z, r + 0.012, t * t > 0.5 ? 0.07 : 0.045, STEEL, lying);
+  for (const dx of [-1.1, 1.1]) add({ kind: "box", pos: [x + dx, 0.17, z], size: [0.14, 0.34, 0.5], color: 0x6c7378, detail: "metal" });
+  round(x, y + r + 0.11, z, 0.28, 0.035, WORN, undefined, 0.22, 16);
+  add({ kind: "box", pos: [x, y + r + 0.14, z], size: [0.34, 0.025, 0.05], color: IRON, detail: "metal" });
+  // On the side of the room: a sight gauge and the maker's plate.
+  add({ kind: "box", pos: [x + 0.62, y, z - r - 0.012], size: [0.045, 0.62, 0.03], color: IRON, detail: "metal" }, { kind: "box", pos: [x + 0.62, y - 0.08, z - r - 0.026], size: [0.02, 0.4, 0.01], color: 0xd8cfc0, detail: "flat" });
+  add({ kind: "box", pos: [x - 0.1, y + 0.02, z - r - 0.004], size: [0.42, 0.2, 0.02], color: 0x7a3a34, detail: "metal" });
+  round(x - l - 0.035, y - r * 0.62, z, 0.05, 0.07, IRON, lying, 0.05, 8);
 }
 
 /** Every step of a stair in the map runs on under all the higher ones, side on side: keep the part that shows. */
@@ -88,6 +112,7 @@ export function architecture(shapes: readonly MapShape[], solids: Occluders): Ar
   for (const h of holes) casing(h, solids, add);
   for (const s of boxes) if (isRoof(s)) roof(s, solids, add);
   for (const s of boxes) if (parapet(s)) rail(s, add);
+  for (const s of shapes) if (milkTank(s)) tank(s, add);
   shapes.forEach((s, i) => { if (s.kind === "ramp") treads(shapes, i, add); });
   for (const r of ROOMS) room(r, holes, add);
   for (const b of BARNS) barnInside(b, holes, add);

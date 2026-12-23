@@ -2,7 +2,8 @@
  * Full rounds over the real protocol:  npm run test:net-round
  *
  * Starts its own servers with TEST_HOOKS=1 (ports ROUND_PORT, default 2573,
- * and ROUND_PORT+1 with 80 ms latency). Rooms use the short test timings
+ * and ROUND_PORT+1 with 80 ms latency), from source, or the built ones with
+ * BUILT_SERVER=1 (after `npm run build`); SERVER_URL is not used. Rooms use the short test timings
  * (FAST_TEST_TIMING: 3 s head start, 3 s per objective, 2 s rescue...) so a
  * whole round takes about a minute; bots use the teleport hook to get around
  * quickly. Everything else is the real thing: input frames, the server's
@@ -20,11 +21,12 @@
 import { Client, type Room } from "@colyseus/sdk";
 import { spawn, type ChildProcess } from "node:child_process";
 import {
-  BALANCE, Button, ClientMessage, DoorColliders, FAST_TEST_TIMING, FARM_MAP, NO_PROP, PROP_RULES, PropColliders, ROOM_NAME, createPhysicsWorld, generatePropLayout, initPhysics, propType, type NetRoomState, type Vec3,
+  BALANCE, Button, ClientMessage, DOG, DoorColliders, FAST_TEST_TIMING, FARM_MAP, NO_PROP, PROP_RULES, PropColliders, ROOM_NAME, createPhysicsWorld, generatePropLayout, initPhysics, propType, type NetRoomState, type Vec3,
 } from "@niddynight/shared";
 import { NetBot, prisonAt, sleep } from "./support/netBot.js";
 
 const PORT = Number(process.env.ROUND_PORT ?? 2573);
+const SERVER_ARGS = process.env.BUILT_SERVER === "1" ? ["server/dist/index.js"] : ["--import", "tsx", "--conditions=source", "server/src/index.ts"];
 const T = FAST_TEST_TIMING;
 const sites = FARM_MAP.round;
 await initPhysics();
@@ -46,7 +48,7 @@ async function waitFor(pred: () => boolean, ms: number): Promise<boolean> {
 type R = Room<any, NetRoomState>;
 
 async function startServer(port: number, latency: number): Promise<ChildProcess> {
-  const server = spawn(process.execPath, ["--import", "tsx", "--conditions=source", "server/src/index.ts"], {
+  const server = spawn(process.execPath, SERVER_ARGS, {
     env: { ...process.env, PORT: String(port), HOST: "127.0.0.1", TEST_HOOKS: "1", SIMULATED_LATENCY_MS: String(latency) },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -99,15 +101,37 @@ async function down(h: NetBot, v: NetBot): Promise<void> {
     await sleep((BALANCE.melee.cooldownTicks / 60) * 1000 + 120);
   }
 }
+/**
+ * Hold E until it is done, for `ticks` network ticks a try. A bite of the farm dog, a shove or a lost input
+ * breaks a hold; like a player, the bot lets go, steps back to where it stood and tries again. The rules of
+ * interruption have checks of their own (section A and round-unit).
+ */
+async function holdUntil(b: NetBot, done: () => boolean, ticks: number, yaw = 0, pitch = 0): Promise<boolean> {
+  const at: Vec3 = [b.server.x, b.server.y - b.form.centerToBase, b.server.z];
+  for (let k = 0; k < 4 && !done(); k++) {
+    if (k > 0) await tp(b, at);
+    const { health, x, z } = b.server;
+    for (let i = 0; i < ticks && !done(); i++) await b.tick(Button.Interact, yaw, pitch);
+    await b.tick(0, yaw);
+    if (await waitFor(done, 1000)) break;
+    const dog = b.room.state.dogs?.get(DOG.key);
+    console.log(`      [${b.name}] hold ${k + 1} was broken: health ${health} -> ${b.server.health}, moved ${Math.hypot(b.server.x - x, b.server.z - z).toFixed(2)} m, dog ${dog ? `${Math.hypot(dog.x - b.server.x, dog.z - b.server.z).toFixed(1)} m away` : "not in sight"}`);
+    // The farm dog is on them: out of its reach it gives up, then leaves everyone alone for a while (BALANCE.dog.calmTicks).
+    if (dog && Math.hypot(dog.x - b.server.x, dog.z - b.server.z) < BALANCE.dog.noticeRange) {
+      await tp(b, [at[0], 0, at[2] > -30 ? -60 : 0]);
+      for (let i = 0; i < 25; i++) await b.tick(0, yaw);
+    }
+  }
+  return done();
+}
 /** Hunter picks a downed survivor up (hold E next to them): they're carried. */
 async function pickUp(h: NetBot, v: NetBot): Promise<boolean> {
   // A bowled-over drum or barrel may still be rolling to a stop: step up once it is at rest.
   await waitFor(() => Math.hypot(v.server.vx, v.server.vz) < 0.05, 5000);
   await tp(h, [v.server.x, 0, v.server.z + 1.4]);
   const aim = h.aimAtPlayer(v.id);
-  for (let i = 0; i < ((T.captureTicks / 60) * 30 + 15) && v.server.status === "downed"; i++) await h.tick(Button.Interact, aim.yaw, aim.pitch);
-  await h.tick(0, aim.yaw);
-  return waitFor(() => v.server.status === "carried", 2000);
+  await holdUntil(h, () => v.server.status !== "downed", (T.captureTicks / 60) * 30 + 15, aim.yaw, aim.pitch);
+  return v.server.status === "carried";
 }
 /** Prison with room nearest to a point. */
 function nearestFreePrison(h: NetBot, x: number, z: number): number {
@@ -122,9 +146,8 @@ function nearestFreePrison(h: NetBot, x: number, z: number): number {
 /** Hunter, carrying someone, goes to a prison's lock and holds E there until they're locked in. */
 async function lockUp(h: NetBot, v: NetBot, prison: number): Promise<boolean> {
   await tp(h, sites.prisons[prison]!.lock.stand);
-  for (let i = 0; i < ((T.imprisonTicks / 60) * 30 + 15) && v.server.status === "carried"; i++) await h.tick(Button.Interact, 0, 0);
-  await h.tick(0, 0);
-  return waitFor(() => v.server.status === "captured" || v.server.status === "eliminated", 2000);
+  await holdUntil(h, () => v.server.status !== "carried", (T.imprisonTicks / 60) * 30 + 15);
+  return v.server.status === "captured" || v.server.status === "eliminated";
 }
 /** Hunter captures a downed survivor: picks them up and locks them in a prison (by default the nearest with room). */
 async function capture(h: NetBot, v: NetBot, prison?: number): Promise<boolean> {
@@ -134,8 +157,7 @@ async function capture(h: NetBot, v: NetBot, prison?: number): Promise<boolean> 
 /** A survivor opens an escape gate at its switch (the gates must have power). */
 async function openGate(s: NetBot, gate: number): Promise<boolean> {
   await tp(s, sites.escapes[gate]!.lever.stand);
-  await s.hold((T.gateWorkTicks / 60) * 30 + 20);
-  return waitFor(() => !!s.room.state.gates.at(gate)?.done, 2000);
+  return holdUntil(s, () => !!s.room.state.gates.at(gate)?.done, (T.gateWorkTicks / 60) * 30 + 20);
 }
 /** A survivor disguises as the nearest copyable prop of a type. */
 async function disguise(s: NetBot, type: string, near: [number, number]): Promise<boolean> {
@@ -268,7 +290,7 @@ try {
 
   // S4 rescues S1.
   await tp(S4, (prisonAt(S1.server.x, S1.server.z) ?? { site: sites.prisons[0]! }).site.lock.stand);
-  await S4.hold((T.rescueTicks / 60) * 30 + 10);
+  await holdUntil(S4, () => S1.server.status !== "captured", (T.rescueTicks / 60) * 30 + 10);
   const rescued = await waitFor(() => everyone(all, S1.id, "active"), 2000);
   check("a teammate rescues them at the cage lock: back with reduced health", rescued && S1.server.health === BALANCE.rescue.health && S1.server.protectedUntil > H.room.state.tick - 120);
   await S1.settle(6);
@@ -356,10 +378,14 @@ try {
     // Leaving while working an objective.
     await tp(w, fuse.stand);
     await w.hold(20);
-    const wasBusy = h.room.state.objectives.at(0)!.busy;
+    // A skill check pauses the work (nobody busy) and may start by now, depending on chance and the timer's pace: work through it.
+    const station = () => h.room.state.objectives.at(0)!;
+    for (let i = 0; i < 100 && !station().busy; i++) await w.hold(1);
+    const wasBusy = station().busy, workDone = station().progress;
     await w.room.leave(true);
     await sleep(300);
-    check("active: leaving while working frees the station and keeps its progress", wasBusy && !h.room.state.objectives.at(0)!.busy && h.room.state.objectives.at(0)!.progress > 0);
+    check("active: leaving while working frees the station and keeps its progress", wasBusy && !station().busy && workDone > 0 && station().progress >= workDone,
+      `busy ${wasBusy} -> ${station().busy}, progress ${(workDone * 100).toFixed(0)}% -> ${(station().progress * 100).toFixed(0)}%`);
     // Reconnecting while downed.
     await disguise(d, "drum", [-6.5, 3]);
     await down(h, d);
@@ -408,25 +434,27 @@ try {
     check("objectives complete despite latency and lost inputs", open, `inputs lost: ${x.dropped + y.dropped + z.dropped}`);
     await disguise(x, "drum", [-6.5, 3]);
     await down(h, x);
-    // The change of pace while walking: the client hears of a pick-up or a drop a round trip late, so it is off by a little.
+    // The change of pace while walking: the client hears of a pick-up or a drop a round trip late, so it is off by
+    // the change of pace over the frames it had not heard back about (their number depends on the machine and its timers), never more.
     await tp(h, [x.server.x, 0, x.server.z + 2]);
     const was = h.maxCorrection;
     const onTheMove = async (until: () => boolean) => {
       h.maxCorrection = 0;
+      const n = h.corrections;
       for (let i = 0; i < 6; i++) await h.tick(Button.Forward, 0, 0);
       for (let i = 0; i < 2; i++) await h.tick(Button.Forward | Button.Interact, 0, 0);
       for (let i = 0; i < 20; i++) await h.tick(Button.Forward, 0, 0);
-      return { ok: until(), off: h.maxCorrection, pace: Math.hypot(h.state.vx, h.state.vz) };
+      const most = (BALANCE.hunter.walkSpeed * (1 - BALANCE.carry.speedFactor) * h.maxCorrectionFrames) / 60 + 0.01;
+      return { ok: until(), off: h.maxCorrection, most, corrections: h.corrections - n, pace: Math.hypot(h.state.vx, h.state.vz) };
     };
     const grab = await onTheMove(() => h.server.carrying === true), drop = await onTheMove(() => h.server.carrying === false);
     h.maxCorrection = Math.max(was, h.maxCorrection);
-    check("picking up and putting down on the move: the hunter's prediction is corrected by centimetres, then agrees",
-      grab.ok && drop.ok && grab.off < 0.15 && drop.off < 0.15 && Math.abs(grab.pace - BALANCE.hunter.walkSpeed * BALANCE.carry.speedFactor) < 0.05 && Math.abs(drop.pace - BALANCE.hunter.walkSpeed) < 0.05,
-      `largest ${(grab.off * 1000).toFixed(0)} and ${(drop.off * 1000).toFixed(0)} mm, ${grab.pace.toFixed(2)} then ${drop.pace.toFixed(2)} m/s`);
+    check("picking up and putting down on the move: the hunter's prediction is corrected by no more than the news was late, then agrees",
+      grab.ok && drop.ok && grab.off <= grab.most && drop.off <= drop.most && Math.abs(grab.pace - BALANCE.hunter.walkSpeed * BALANCE.carry.speedFactor) < 0.05 && Math.abs(drop.pace - BALANCE.hunter.walkSpeed) < 0.05,
+      `${grab.corrections} + ${drop.corrections} corrections, largest ${(grab.off * 1000).toFixed(0)} of at most ${(grab.most * 1000).toFixed(0)} and ${(drop.off * 1000).toFixed(0)} of at most ${(drop.most * 1000).toFixed(0)} mm, ${grab.pace.toFixed(2)} then ${drop.pace.toFixed(2)} m/s`);
     const capt = await capture(h, x);
     await tp(y, (prisonAt(x.server.x, x.server.z) ?? { site: sites.prisons[0]! }).site.lock.stand);
-    // Lost inputs can break the hold: keep holding (letting go between tries) until the lock opens.
-    for (let k = 0; k < 3 && x.server.status === "captured"; k++) { await y.hold((T.rescueTicks / 60) * 30 + 40); await y.tick(0, 0); await y.tick(0, 0); }
+    await holdUntil(y, () => x.server.status !== "captured", (T.rescueTicks / 60) * 30 + 40);
     const resc = await waitFor(() => x.server.status === "active", 3000);
     check("down, capture and rescue work under latency and loss", capt && resc, `captured ${capt} · rescued ${resc} · x ${x.server.status}`);
     const gateOk = await openGate(z, 0);

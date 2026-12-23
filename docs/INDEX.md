@@ -66,6 +66,7 @@ The type says how far to trust a document. Source code beats all of them.
 | [ASSET_INVENTORY.md](ASSET_INVENTORY.md) | Inventory + art review | Every visual asset and its source |
 | [ASSET_IMPROVEMENT_PLAN.md](ASSET_IMPROVEMENT_PLAN.md) | Historical plan | Priorities of the visual overhaul |
 | [PERFORMANCE_BASELINE.md](PERFORMANCE_BASELINE.md) | Measurements | Frame cost before and after the visual overhaul |
+| [GRAPHICS_OVERHAUL_REPORT.md](GRAPHICS_OVERHAUL_REPORT.md) | Report (December 2026) | What the graphics overhaul changed, its cost per preset, tests and known limits |
 | [milestone-7-network-security.md](milestone-7-network-security.md) | Specification / audit, maintained | What each client is sent, and open anti-cheat issues |
 | [milestone-6-plan.md](milestone-6-plan.md) | Historical plan | Abilities, doors, lights, distractions. Its anti-camping section was later removed |
 | [milestone-7-plan.md](milestone-7-plan.md) | Historical plan + phase reports | Visual overhaul, network filtering, measurements at the time |

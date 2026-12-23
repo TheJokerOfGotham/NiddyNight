@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { weather } from "./weather.js";
 import { WIND_GLSL, wind } from "./wind.js";
 
 /**
@@ -308,7 +309,42 @@ export const detailUniforms = {
 export const SWAY_IN_LAYER = 0.4;
 const CROWN_REACH = 0.16;
 
-export function applyDetail(material: THREE.Material): void {
+/**
+ * Rain on the map (Medium/High: AIR_MAP, heightFog.ts): what faces up under the open sky gets darker, more so in
+ * patches, and takes on a cold sheen. Only for the map mesh: never props, so originals, copies and decoys can't differ.
+ * The dark and the sheen about cancel out: a wet farm is as bright as a dry one.
+ */
+const WET_SURFACE = /* glsl */ `
+#include <normal_fragment_maps>
+#ifdef AIR_MAP
+float wet = 0.0;
+if (airMist.z > 0.0) {
+  // Up in view space is the second column of the view matrix.
+  wet = airMist.z * smoothstep(0.55, 0.9, dot(normal, viewMatrix[1].xyz));
+  if (wet > 0.0) {
+    float roof = roofAt(textureLod(airMap, airAt(vAir.xz), 0.0).r);
+    wet *= smoothstep(roof - 0.7, roof - 0.3, vAir.y) * (0.45 + 0.55 * smoothstep(0.42, 0.72, textureLod(airMap, vAir.xz * 0.09, 0.0).b));
+    diffuseColor.rgb *= 1.0 - 0.34 * wet;
+  }
+}
+#endif`;
+const WET_SHEEN = /* glsl */ `
+#ifdef AIR_MAP
+if (wet > 0.0) {
+  vec3 eye = normalize(cameraPosition - vAir);
+  // The surface's own grain ripples the reflection.
+  vec3 bounce = normalize(vec3(-eye.x, max(eye.y, 0.0), -eye.z) + vec3(detailShade - 0.5, 0.0, 0.5 - detailShade) * 0.35);
+  float graze = 1.0 - max(eye.y, 0.0);
+  // Rough ground smears the moon into a long path towards it: strict sideways, loose up and down.
+  float glint = pow(max(dot(normalize(bounce.xz + 1e-4), normalize(moonDir.xz)), 0.0), 14.0) * (1.0 - 0.75 * abs(bounce.y - moonDir.y));
+  vec3 light = reflectedLight.directDiffuse / max(diffuseColor.rgb, 0.03); // keeps the glint out of shadows
+  outgoingLight += wet * (vec3(0.010, 0.014, 0.028) * graze * graze * graze + vec3(0.7, 0.85, 1.1) * light * glint * wet * 0.13);
+}
+#endif
+#include <opaque_fragment>`;
+
+/** `outdoors`: the material of the map itself, which gets wet. */
+export function applyDetail(material: THREE.Material, outdoors = false): void {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.detailMap = detailUniforms.detailMap;
     shader.uniforms.detailStrength = detailUniforms.detailStrength;
@@ -322,7 +358,13 @@ float leafSway = fract(detailLayer) * ${(CROWN_REACH / SWAY_IN_LAYER).toFixed(3)
 if (leafSway > 0.0) transformed.xz += windAt(transformed.xz, dot(transformed.xz, vec2(0.9, 1.3))) * leafSway;`);
     shader.fragmentShader = shader.fragmentShader
       .replace("#include <common>", "#include <common>\nuniform highp sampler2DArray detailMap;\nuniform float detailStrength;\nvarying vec2 vDetailUv;\nflat varying float vDetailLayer;")
-      .replace("#include <color_fragment>", "#include <color_fragment>\n{ float d = texture(detailMap, vec3(vDetailUv, vDetailLayer)).r;\n  diffuseColor.rgb *= 1.0 + (d - 0.5) * 2.0 * detailStrength; }");
+      .replace("#include <color_fragment>", "#include <color_fragment>\nfloat detailShade = texture(detailMap, vec3(vDetailUv, vDetailLayer)).r;\ndiffuseColor.rgb *= 1.0 + (detailShade - 0.5) * 2.0 * detailStrength;");
+    if (!outdoors) return;
+    shader.uniforms.moonDir = weather.moon;
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\nuniform vec3 moonDir;")
+      .replace("#include <normal_fragment_maps>", WET_SURFACE)
+      .replace("#include <opaque_fragment>", WET_SHEEN);
   };
-  material.customProgramCacheKey = () => "niddy-detail";
+  material.customProgramCacheKey = () => (outdoors ? "niddy-detail-wet" : "niddy-detail");
 }

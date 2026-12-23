@@ -20,11 +20,13 @@ import { BlobShadows } from "./BlobShadows.js";
 import { ShadowRig } from "./ShadowRig.js";
 import { applyDetail, buildDetailTexture, detailUniforms } from "../render/detailTextures.js";
 import { recompile, setAir } from "../render/heightFog.js";
+import { showMist, updateWeather, weather } from "../render/weather.js";
 import { setShadowFilter } from "../render/shadowFilter.js";
 import { loadQuality, type QualitySettings } from "../core/quality.js";
 import { modelGeometry } from "../assets/modelLibrary.js";
 import { AssetLoader } from "../assets/AssetLoader.js";
 import { KITS } from "../assets/kits.js";
+import { buildAirMap } from "./Mist.js";
 import { Rain } from "./Rain.js";
 
 export interface EnvironmentViews {
@@ -54,7 +56,9 @@ export interface EnvironmentViews {
   windy: boolean;
   /** Per-frame animation of environment details (the wind pump's rotor, plants in the wind). */
   update(dt: number): void;
-  /** Weather: rain (Medium/High) follows the server tick; `underRoof` fades it out indoors. */
+  /** Tests: the weather of this server tick instead of the current one. */
+  weatherTick: number | null;
+  /** Weather: clouds, rain, wet ground and mist follow the server tick. */
   updateWeather(serverTick: number, dt: number, camera: THREE.Vector3, underRoof: boolean): void;
   readonly rain: Rain;
 }
@@ -83,15 +87,21 @@ export function buildEnvironment(scene: THREE.Scene, renderer: THREE.WebGLRender
   scene.add(new THREE.AmbientLight(0x384468, 0.95));
 
   const shadows = new ShadowRig(scene, renderer, map);
+  weather.moon.value.copy(shadows.direction);
   scene.add(buildSky(renderer, ZENITH, HORIZON, shadows.direction));
 
   // One material description for the whole static map AND every prop (originals, copies, decoys): identical look by construction.
   const material = new THREE.MeshLambertMaterial({ vertexColors: true });
   applyDetail(material);
-  const world = new MapMesh(material);
+  // The map alone gets wet in the rain (props, copies and decoys never do: they must stay alike).
+  const mapMaterial = material.clone();
+  applyDetail(mapMaterial, true);
+  const world = new MapMesh(mapMaterial);
   scene.add(world);
   const geo = world.build(map, loadQuality().mapDetail);
   shadows.addFarm(world);
+  // Before the first shader: they take the texture and its extent as they are built.
+  weather.airMap.value = buildAirMap(map.bounds, world.children.map((c) => (c as THREE.Mesh).geometry));
   const glow = new THREE.Mesh(geo.emissive, new THREE.MeshBasicMaterial({ vertexColors: true }));
   glow.matrixAutoUpdate = false;
   glow.name = "map-emissive";
@@ -128,7 +138,7 @@ export function buildEnvironment(scene: THREE.Scene, renderer: THREE.WebGLRender
   const blobs = new BlobShadows();
   scene.add(blobs.mesh);
   const rain = new Rain();
-  scene.add(rain.mesh);
+  scene.add(rain.mesh, rain.splashes);
   let weatherTime = 0;
 
   const decorMeshes = scene.children.filter((o): o is THREE.InstancedMesh => (o as THREE.InstancedMesh).isInstancedMesh && o.userData.decor === true);
@@ -200,17 +210,24 @@ export function buildEnvironment(scene: THREE.Scene, renderer: THREE.WebGLRender
   scene.onBeforeRender = (_r, _s, camera) => {
     const now = performance.now() / 1000;
     shadows.update(camera, now, lights.assign(camera, now));
+    showMist(true);
   };
+  scene.onAfterRender = () => showMist(false);
+  const calm = hemi.intensity;
 
   const views = {
     props, round, lights, doors, devices, blobs, assets, assetsReady, rain, tractor, truck, dog, horses, cows, milking, droppings,
     updateWeather: (serverTick: number, dt: number, camera: THREE.Vector3, underRoof: boolean) => {
       weatherTime += dt;
-      rain.update(serverTick, weatherTime, dt, camera, underRoof);
+      const tick = views.weatherTick ?? serverTick;
+      rain.update(tick, weatherTime, camera, underRoof);
+      // Lightning lights the rain as it does the farm (LightView raises the sky light). Rain off: a still, clear night.
+      updateWeather(tick, hemi.intensity / calm - 1, !rain.enabled);
     },
     quality: null as unknown as QualitySettings,
     applyQuality: (q: QualitySettings) => applyQuality(q),
     windy: true,
+    weatherTick: null as number | null,
     update: (dt: number) => {
       if (rotor) rotor.rotation.z += dt * 0.7;
       if (!views.windy) return;
@@ -238,7 +255,7 @@ export function buildEnvironment(scene: THREE.Scene, renderer: THREE.WebGLRender
     }
     // Props and vehicles cast real shadows only when everything does (originals and copies alike); otherwise blob shadows.
     blobs.enabled = q.dynamicShadows !== "all";
-    rain.enabled = q.level !== "low";
+    rain.setAmount(q.rainDrops, q.rainSplashes);
     lights.setPoolSize(q.pointLights, q.lampShadows);
     shadows.applyQuality(q);
     recompile(scene);

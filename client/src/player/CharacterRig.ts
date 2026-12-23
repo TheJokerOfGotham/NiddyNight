@@ -121,6 +121,9 @@ function reachFor(side: number, hip: number, lean: number, x: number, y: number,
   return { arm: Math.atan2(fwd, down) + lean - Math.atan2(FORE * Math.sin(elbow), UPPER + FORE * Math.cos(elbow)), elbow, inward: Math.asin(Math.min(1, Math.max(-1, across / d))) };
 }
 
+const goal = new THREE.Vector3(), at = new THREE.Vector3(), pole = new THREE.Vector3(), axisX = new THREE.Vector3(), axisY = new THREE.Vector3(), axisZ = new THREE.Vector3(), basis = new THREE.Matrix4(), turnE = new THREE.Euler();
+const rootQ = new THREE.Quaternion(), footQ = new THREE.Quaternion(), jointQ = new THREE.Quaternion();
+
 export class CharacterRig {
   readonly root = new THREE.Group();
   private readonly hips: THREE.Group;
@@ -310,10 +313,14 @@ export class CharacterRig {
   private sit = 0;
   /** Seated at a steering wheel (the tractor): when sitting, the hands reach forward to it. */
   drive = false;
-  /** On a horse's back: sits astride and clings to the mane; `mountPitch` is how far the horse tips (rad, nose up positive). */
+  /** On a horse's back, having got on from `mountSide` (1: its right); `mountPitch` is how far the horse tips (rad, nose up positive). */
   riding = false;
   mountPitch = 0;
+  mountSide: 1 | -1 = -1;
   private ride = 0;
+  /** How far the upper body is thrown against the horse's own tipping (rad), and how fast. */
+  private whip = 0;
+  private whipV = 0;
   /** Milking a cow: how far along (MilkingSet), or null. */
   milk: MilkPose | null = null;
   private milkK = 0;
@@ -438,33 +445,34 @@ export class CharacterRig {
       bob *= 1 - k; flat *= 1 - k;
     }
 
-    // Astride a horse: thighs round its barrel, hands in the mane; on the way up one leg swings
-    // over. As it bucks the chest whips against it, the legs fly and one hand keeps losing its grip.
-    this.ride = Math.min(1, Math.max(0, this.ride + (this.riding ? dt / 0.45 : -dt / 0.2)));
-    let splayL = 0, splayR = 0, reach = 0;
+    // Astride a horse: up from one side with the far leg swung over its croup, then sitting deep with one
+    // hand on the reins and the other thrown up for balance. The body answers the horse late, like a rider's:
+    // back as it kicks, forward as it rears. Boots and hand are put in place by `astride`.
+    this.ride = Math.min(1, Math.max(0, this.ride + (this.riding ? dt / 0.5 : -dt / 0.2)));
+    let splayL = 0, splayR = 0, inL = 0, inR = 0;
     if (this.ride > 0) {
-      const k = smooth(this.ride), p = this.mountPitch, t = this.time;
-      const wild = Math.min(1, Math.abs(p) * 3);
-      const loose = Math.max(0, Math.sin(t * 5.1)) ** 2 * wild, kick = Math.sin(t * 10.2) * wild;
-      const flyL = Math.max(0, kick), flyR = Math.max(0, -kick);
-      hipsY = mix(hipsY, 0.05 * wild * Math.max(0, Math.sin(t * 10.2)), k);
-      legL = mix(legL, 1.1 + 0.65 * flyL, k); legR = mix(legR, 1.1 + 0.65 * flyR, k);
-      kneeL = mix(kneeL, -1.0 + 0.85 * flyL, k); kneeR = mix(kneeR, -1.0 + 0.85 * flyR, k);
-      splayL = -0.62 * k - 0.3 * flyL; splayR = 0.62 * k + 0.3 * flyR + 3.4 * k * (1 - k);
-      armL = mix(armL, 1.2 + p * 0.3, k); elbowL = mix(elbowL, 0.45, k);
-      armR = mix(armR, 1.2 + p * 0.3 + 1.1 * loose, k); elbowR = mix(elbowR, 0.45 + 0.3 * loose, k);
-      reach = 0.36 * k;
-      chestX = mix(chestX, -0.22 - p * 0.55, k);
-      chestY = mix(chestY, Math.sin(t * 5.1 + 1) * 0.18 * wild, k);
-      headX = mix(headX, 0.2 + p * 0.25, k); headY *= 1 - k;
+      const k = smooth(Math.min(1, this.ride * 2.5)), p = this.mountPitch, h = Math.min(dt, 0.04), up = smooth(clamp01((this.ride - 0.75) * 4));
+      this.whipV += ((-0.95 * Math.min(p, 0.6) - this.whip) * 210 - this.whipV * 15) * h;
+      this.whip += this.whipV * h;
+      const wild = Math.min(1, Math.abs(p) * 2.5), wave = up * (0.35 + 0.65 * wild) * (1 - smooth(clamp01((p - 0.45) * 4))), over = Math.sin(Math.PI * clamp01((this.ride - 0.3) / 0.6));
+      const farL = this.mountSide > 0 ? over : 0, farR = this.mountSide < 0 ? over : 0;
+      legL = mix(legL, 1.05 - 1.5 * farL, k); legR = mix(legR, 1.05 - 1.5 * farR, k);
+      kneeL = mix(kneeL, -1.0, k); kneeR = mix(kneeR, -1.0, k);
+      splayL = -0.6 * k - 0.95 * farL; splayR = 0.6 * k + 0.95 * farR;
+      armL = mix(armL, 1.0, k); elbowL = mix(elbowL, 0.7, k);
+      armR = mix(armR, mix(1.15, 2.25 - this.whip * 0.9, wave), k); elbowR = mix(elbowR, mix(0.5, 0.75 + 0.02 * this.whipV, wave), k);
+      inR = mix(0.05, -0.55, wave) * k;
+      chestX = mix(chestX, -0.12 + this.whip - 0.35 * over, k);
+      chestY = mix(chestY, 0.14 * wave + 0.012 * this.whipV, k);
+      // The eyes stay on the horse's ears.
+      headX = mix(headX, 0.05 - (0.65 * p + this.whip) * 0.6, k); headY *= 1 - k;
       bob *= 1 - k; flat *= 1 - k;
-    }
+    } else this.whip = this.whipV = 0;
 
     // Milking: low on the stool, knees apart round the bucket, leaning in, the hands pulling in turn;
     // then the bucket comes up between both hands and is tipped back.
     if (this.milk) { this.lastMilk.t = this.milk.t; this.lastMilk.drinkT = this.milk.drinkT; }
     this.milkK = Math.min(1, Math.max(0, this.milkK + (this.milk ? dt / 0.6 : -dt / 0.35)));
-    let inL = 0, inR = 0;
     if (this.milkK > 0) {
       const k = smooth(this.milkK), b = bucketPose(this.lastMilk), tug = pull(this.lastMilk);
       const hip = COW.stoolHeight + 0.1, lean = 0.25 - 0.3 * b.up - 0.08 * b.tip;
@@ -670,7 +678,7 @@ export class CharacterRig {
     this.footL.rotation.x = ankle(fl.pitch, legL, kneeL);
     this.footR.rotation.x = ankle(fr.pitch, legR, kneeR);
     const out = (0.06 + breathe * 0.8) * still + 0.05 * this.stride + 0.35 * this.air;
-    const pose: ArmPose = [armL, reach + inL + inHead - out * (1 - this.milkK), elbowL, armR, out * (1 - this.milkK) - reach - inR, elbowR];
+    const pose: ArmPose = [armL, inL + inHead - out * (1 - this.milkK), elbowL, armR, out * (1 - this.milkK) - inR, elbowR];
     // Out of a blow the arms come back by themselves: no jump from its last moment.
     if (this.action) { this.held = pose; this.release = 1; }
     else if (this.release > 0) {
@@ -694,6 +702,42 @@ export class CharacterRig {
   private air = 0;
   private release = 0;
   private held: ArmPose = [0, 0, 0, 0, 0, 0];
+
+  /**
+   * After `update`, with the root in the saddle: boots on the stirrup treads, left hand on the reins, as far as the
+   * climb (`k`, from `side`) has got. `hand` is set to where that hand is.
+   */
+  astride(treads: readonly THREE.Object3D[], grip: THREE.Object3D, k: number, side: 1 | -1, hand: THREE.Vector3): void {
+    this.root.updateWorldMatrix(true, true);
+    const near = smooth(clamp01(k / 0.25)), far = smooth(clamp01((k - 0.78) / 0.2));
+    const level = this.root.getWorldQuaternion(rootQ);
+    for (const right of [false, true]) {
+      const w = right === side > 0 ? near : far, s = right ? 1 : -1, hip = right ? this.legR : this.legL, knee = right ? this.kneeR : this.kneeL, foot = right ? this.footR : this.footL;
+      if (w <= 0) continue;
+      // The ball of the foot on the tread, heel down, toes a little out.
+      footQ.setFromEuler(turnE.set(0.14, -s * 0.22, 0)).premultiply(level);
+      treads[right ? 1 : 0]!.getWorldPosition(goal).add(at.set(0, 0.095, 0.075).multiplyScalar(this.scale).applyQuaternion(footQ));
+      this.reachOut(hip, knee, HALF_LEG, HALF_LEG, goal, pole.set(s * 0.95, 0.25, -1), -1, w);
+      foot.quaternion.slerp(knee.getWorldQuaternion(jointQ).invert().multiply(footQ), w);
+    }
+    this.reachOut(this.armL, this.elbowL, UPPER, FORE, grip.getWorldPosition(goal), pole.set(-0.7, -0.6, 0.5), 1, near);
+    this.elbowL.localToWorld(hand.set(0, -FORE, 0));
+  }
+
+  /** Two bones reach for `to` (world), their joint toward `pole` (in the space of the first one's parent); `way`: which way the second bends. */
+  private reachOut(first: THREE.Group, second: THREE.Group, a: number, b: number, to: THREE.Vector3, pole: THREE.Vector3, way: 1 | -1, weight: number): void {
+    first.parent!.worldToLocal(at.copy(to)).sub(first.position);
+    const d = Math.min(a + b - 0.004, Math.max(Math.abs(a - b) + 0.05, at.length()));
+    at.normalize();
+    pole.addScaledVector(at, -pole.dot(at)).normalize();
+    axisX.crossVectors(at, pole).multiplyScalar(-way);
+    const cos = (d * d + a * a - b * b) / (2 * d * a);
+    axisY.copy(at).multiplyScalar(-cos).addScaledVector(pole, -Math.sqrt(Math.max(0, 1 - cos * cos)));
+    axisZ.crossVectors(axisX, axisY);
+    first.quaternion.slerp(jointQ.setFromRotationMatrix(basis.makeBasis(axisX, axisY, axisZ)), weight);
+    second.rotation.x = mix(second.rotation.x, way * Math.acos(Math.min(1, Math.max(-1, (d * d - a * a - b * b) / (2 * a * b)))), weight);
+    first.updateWorldMatrix(false, true);
+  }
 
   /** Head pitch follows the view a little (looking up tips the head back). */
   look(pitch: number): void {

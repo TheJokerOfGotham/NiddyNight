@@ -112,81 +112,6 @@ def horse():
     return parts, placed
 
 
-# ---------------------------------------------------------------- cow
-def cow():
-    n = 14
-    # In the cow's own space (feet at y = 0): square and bony, hips and spine showing, a barrel of a belly.
-    trunk = Part("cow.trunk")
-    def bones(i, j, t):
-        up = across(j, n)
-        spine = 0.035 if up == 6 else 0.0
-        hooks = 0.05 if up == 5 and i in (2, 3) else 0.0          # hip bones
-        hollow = -0.05 if up in (4, 5) and i in (4, 5) else -0.025 if up == 5 and i == 6 else 0.0  # flank, behind the ribs
-        blade = 0.03 if up in (3, 4) and i == 9 else 0.0          # shoulder
-        return 1 + spine + hooks + hollow + blade
-    # Along the top: tail head, high hips, a dipped back, withers; below: the belly hangs, and tucks up before the udder.
-    trunk.loft([
-        ring(1.14, 0.94, 0.1, (0.15, 0.17), 2.3, FWD), ring(1.1, 0.885, 0.23, (0.27, 0.235), 2.4, FWD), ring(1.07, 0.77, 0.3, (0.31, 0.31), 2.4, FWD), ring(1.05, 0.6, 0.325, (0.33, 0.345), 2.4, FWD),
-        ring(1.03, 0.4, 0.33, (0.35, 0.335), 2.3, FWD, egg=-0.05), ring(1.01, 0.18, 0.345, (0.375, 0.337), 2.2, FWD, egg=-0.08), ring(1.0, -0.04, 0.35, (0.385, 0.348), 2.2, FWD, egg=-0.09), ring(1.01, -0.24, 0.338, (0.37, 0.35), 2.2, FWD, egg=-0.08),
-        ring(1.03, -0.42, 0.305, (0.345, 0.345), 2.2, FWD, egg=-0.06), ring(1.05, -0.57, 0.275, (0.345, 0.335), 2.2, FWD, egg=-0.04), ring(1.05, -0.71, 0.225, (0.325, 0.285), 2.2, FWD), ring(1.03, -0.81, 0.125, (0.21, 0.18), 2.1, FWD),
-    ], lambda i, j: MID if across(j, n) < 2 else LIT, COAT, n, half=True, fold=bones)
-    # Udder: teats exactly where the milker's hands go (client/src/player/milkPose.ts).
-    trunk.loft([ring(0.76, 0.5, 0.2, (0.2, 0.2), 2.6), ring(0.67, 0.5, 0.262, (0.215, 0.2), 2.6), ring(0.57, 0.5, 0.268, (0.2, 0.19), 2.7), ring(0.505, 0.5, 0.235, (0.155, 0.15), 2.6), ring(0.478, 0.5, 0.15, 0.09, 2.3)], PINK, "flat", 10, half=True, caps=(False, True))
-    for x in (-0.204, 0.204):
-        for z in (0.415, 0.585):
-            trunk.loft([ring(0.525, z, 0.032, 0.032, x=x), ring(0.47, z, 0.023, 0.023, x=x), ring(0.405, z, 0.02, 0.02, x=x), ring(0.385, z, 0.011, 0.011, x=x)], TEAT, "flat", 5, caps=(False, True))
-    # Neck: deep and short, with a dewlap; it runs forward from its pivot at the shoulders.
-    neck = Part("cow.neck")
-    neck.loft([
-        ring(-0.02, 0.12, 0.2, (0.27, 0.23), 2.3, FWD), ring(-0.01, 0.0, 0.172, (0.27, 0.19), 2.2, FWD), ring(0.0, -0.1, 0.14, (0.235, 0.165), 2.2, FWD), ring(0.01, -0.2, 0.12, (0.18, 0.145), 2.2, FWD), ring(0.01, -0.29, 0.1, (0.12, 0.12), 2.1, FWD),
-    ], lambda i, j: MID if across(j, 10) < 1 else LIT, lambda i, j: COAT if i < 1 else FACE, 10, half=True, caps=(False, True))
-    head = Part("cow.head")
-    h = 10
-    head.loft([
-        ring(0.02, 0.08, 0.075, (0.08, 0.09), 2.2, FWD), ring(0.015, 0.03, 0.115, (0.115, 0.125), 2.6, FWD), ring(0.01, -0.06, 0.118, (0.12, 0.118), 2.6, FWD), ring(0.0, -0.14, 0.096, (0.1, 0.098), 2.5, FWD),
-        ring(-0.004, -0.23, 0.08, (0.07, 0.088), 2.4, FWD), ring(-0.006, -0.275, 0.088, (0.066, 0.08), 2.4, FWD), ring(-0.01, -0.33, 0.1, (0.062, 0.074), 2.5, FWD), ring(-0.012, -0.365, 0.078, (0.045, 0.055), 2.4, FWD),
-    ], LIT, lambda i, j: MUZZLE if i >= 5 else BLAZE if across(j, h) == 4 and i >= 1 else FACE, h, half=True, angle=50)
-    for s in (-1, 1):
-        head.blob((s * 0.052, 0.012, -0.362), (0.036, 0.03, 0.02), NOSTRIL, "flat", 1, 0, (0, 0, s * 0.4), smooth=True, jitter=0)
-        head.tube([(s * 0.07, 0.125, 0.035), (s * 0.14, 0.15, 0.035), (s * 0.19, 0.195, 0.02), (s * 0.195, 0.25, 0.0)], [0.03, 0.026, 0.02, 0.006], HORN, "flat", 6, jitter=0)
-        head.loft([ring(0.066, -0.125, 0.012, 0.01, 2, FWD, x=s * 0.1), ring(0.076, -0.075, 0.024, 0.018, 2, FWD, x=s * 0.104), ring(0.066, -0.025, 0.012, 0.01, 2, FWD, x=s * 0.108)], LIT, FACE, 5)
-    head.blob((0, 0.142, 0.015), (0.13, 0.075, 0.12), MID, HAIR, 1, 0.12, jitter=0)
-    jaw = Part("cow.jaw")
-    jaw.loft([ring(0.02, 0.05, 0.07, 0.03, 2.2, FWD), ring(-0.004, -0.06, 0.068, (0.034, 0.03), 2.3, FWD), ring(-0.008, -0.17, 0.062, (0.024, 0.03), 2.3, FWD), ring(-0.002, -0.24, 0.05, (0.018, 0.02), 2.2, FWD)], LOW, lambda i, j: MUZZLE if i else FACE, 7)
-    ear = Part("cow.ear")
-    ear.loft([ring(0, 0, 0.02, 0.018), ring(0.05, 0, 0.046, 0.022), ring(0.11, 0, 0.05, 0.02), ring(0.175, 0, 0.012, 0.008)], lambda i, j: PINK if j in (0, 5) and i else LIT, lambda i, j: "flat" if j in (0, 5) and i else FACE, 6, half=True)
-    turn(ear)
-    tail = Part("cow.tail")
-    tail.loft([ring(0.04, -0.03, 0.04, 0.035), ring(0.0, 0.0, 0.036, 0.034), ring(-0.1, 0, 0.026, 0.026), ring(-0.36, 0, 0.02, 0.02)], LIT, COAT, 6, caps=(True, False))
-    end = Part("cow.tailend")
-    end.loft([ring(0, 0, 0.02, 0.02), ring(-0.24, 0, 0.018, 0.018)], LIT, COAT, 6, caps=(False, False))
-    end.loft([ring(-0.22, 0, 0.022, 0.022), ring(-0.32, 0, 0.044, 0.042), ring(-0.42, 0, 0.038, 0.036), ring(-0.52, 0, 0.006, 0.006)], LIT, HAIR, 7, fold=strands_of(0.15), angle=35)
-    front = Part("cow.foreleg")
-    front.loft([ring(0.46, 0.05, 0.03, 0.06, x=-0.1), ring(0.31, 0.035, 0.08, (0.12, 0.11), 2.2, x=-0.04), ring(0.15, 0.015, 0.097, (0.145, 0.13), 2.2, x=-0.008), ring(-0.02, 0, 0.09, (0.11, 0.105), 2.2), ring(-0.2, 0, 0.066, (0.07, 0.072), 2.2), ring(-0.31, 0, 0.06, 0.062, 2.4), ring(-0.355, 0, 0.063, 0.065, 2.3), ring(-0.4, 0, 0.03, 0.03)], LIT, COAT, 8, half=True)
-    hind = Part("cow.hindleg")
-    hind.loft([ring(0.46, -0.09, 0.03, 0.07, x=-0.12), ring(0.33, -0.065, 0.085, (0.15, 0.1), 2.2, x=-0.05), ring(0.18, -0.04, 0.11, (0.18, 0.11), 2.2, x=-0.012), ring(0.06, -0.025, 0.114, (0.18, 0.115), 2.2, x=-0.004), ring(-0.16, 0.0, 0.068, (0.09, 0.09), 2.2), ring(-0.29, 0.0, 0.056, (0.058, 0.074), 2.3), ring(-0.355, 0.0, 0.062, (0.063, 0.074), 2.3), ring(-0.4, 0, 0.03, 0.03)], LIT, COAT, 8, half=True)
-    def lower(name, back):
-        m = Part(name)
-        m.loft([ring(0.05, 0, 0.03, 0.03), ring(0.01, 0, 0.058, (0.06, 0.056 + back), 2.3), ring(-0.05, 0.002, 0.052, (0.052, 0.054 + back), 2.3), ring(-0.1, 0.002, 0.04, 0.045, 2.2), ring(-0.2, 0.002, 0.04, 0.045, 2.2), ring(-0.245, 0.0, 0.052, 0.056, 2.2), ring(-0.275, -0.008, 0.05, 0.052, 2.2)],
-               LIT, lambda i, j: SOCK if i >= 3 else COAT, 8, half=True, caps=(True, False))
-        for s in (-1, 1):  # cloven
-            m.loft([ring(-0.262, -0.012, 0.026, (0.055, 0.048), 2.4, x=s * 0.028), ring(-0.35, -0.02, 0.034, (0.085, 0.056), 2.4, x=s * 0.035)], HOOF, "flat", 7, half=True, angle=40)
-        return m
-    foreshin, hindshin = lower("cow.foreshin", 0.0), lower("cow.hindshin", 0.012)
-    # What is left of the hay in front of it: a loose heap about its own middle.
-    heap = Part("cow.hay")
-    heap.blob((0, -0.005, 0), (0.6, 0.14, 0.28), 0xb09a4e, "flat", 1, 0.12, jitter=0)
-    for x, z, a in ((-0.18, 0.02, 0.5), (0.14, -0.04, -0.4)):
-        heap.box((x, 0.045, z), (0.17, 0.012, 0.014), 0xc4ae62, "flat", 0, (0, a, 0.25), jitter=0)
-    heap.shaded = True
-    parts = [trunk, neck, head, jaw, ear, tail, end, front, hind, foreshin, hindshin, heap]
-    placed = [(trunk, (0, 0, 0), 0), (neck, (0, 1.14, -0.62), 0), (head, (0, 1.14, -0.88), 0), (jaw, (0, 1.07, -0.98), 0), (tail, (0, 1.34, 0.94), 0), (end, (0, 0.98, 0.94), 0)]
-    for s in (1, -1):
-        side = lambda q: q if s > 0 else q.mirrored()
-        placed += [(side(front), (s * 0.22, 0.7, -0.55), 0), (side(foreshin), (s * 0.22, 0.35, -0.55), 0), (side(hind), (s * 0.22, 0.7, 0.8), 0), (side(hindshin), (s * 0.22, 0.35, 0.8), 0), (side(ear), (s * 0.115, 1.22, -0.85), 0)]
-    return parts, placed
-
-
 def strands_of(k):
     return lambda i, j, t: 1 + (k if j % 2 else -k)
 
@@ -272,8 +197,8 @@ if __name__ == "__main__":
     everything, bodies = [], []
     tints = dict(
         horse={COAT: 0x8a3f1c, HAIR: 0x1d1917, MUZZLE: 0x5b504b, BLAZE: 0xe6e1d8, SOCK: 0xe6e1d8},
-        cow={COAT: 0xe4dfd5, HAIR: 0x8d4724, MUZZLE: 0xd99a92, BLAZE: 0xe4dfd5, SOCK: 0xe4dfd5, FACE: 0x8d4724}, dog={})
-    for name, make in (("horse", horse), ("cow", cow), ("dog", dog)):
+dog={})
+    for name, make in (("horse", horse), ("dog", dog)):
         parts, placed = make()
         shade_together(placed)
         print(name, {m.name.split(".")[1]: m.triangles() for m in parts})

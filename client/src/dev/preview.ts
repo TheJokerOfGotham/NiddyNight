@@ -5,7 +5,7 @@ import { CharacterRig, type RigAction } from "../player/CharacterRig.js";
 import { clubInHand } from "../player/clubInHand.js";
 import { DazedView } from "../player/dazed.js";
 import { RemotePlayer } from "../player/RemotePlayer.js";
-import { seatRider } from "../player/riding.js";
+import { holdOn, seatRider } from "../player/riding.js";
 import type { QualityLevel } from "../core/quality.js";
 import { buildDetailTexture, detailUniforms } from "../render/detailTextures.js";
 import { setFleshLevel } from "../render/flesh.js";
@@ -138,7 +138,7 @@ function subject(scene: THREE.Scene, shot: Shot): Subject {
       milker.root.rotation.y = Math.PI / 2;
       scene.add(milker.root);
     }
-    return { root: cow.root, size: 2.5, height: 0.85, face: new THREE.Vector3(0, 1.3, -1), step: (dt) => {
+    return { root: cow.root, size: 2.5, height: 0.85, face: new THREE.Vector3(0, 1.25, -1.0), step: (dt) => {
       cow.set({ mode: valueOf(CowMode, state), moos: 0 } as never);
       cow.update(dt);
       if (!milker) return;
@@ -162,11 +162,13 @@ function subject(scene: THREE.Scene, shot: Shot): Subject {
       go(dt);
       droppings.update(dt);
       if (!rig) return;
-      k = Math.min(1, k + dt / 0.45);
+      k = Math.min(1, k + dt / 0.5);
       rig.riding = true;
+      rig.mountSide = 1;
       rig.mountPitch = horse.pitch;
       rig.update(dt, 0, false, false);
       seatRider(rig.root, horse, k, { x: 0.9, y: 0, z: HORSES.seat }, 0, 0);
+      holdOn(rig, horse, k, 1);
     },
     dispose: () => { rig?.dispose(); horse.root.removeFromParent(); droppings.mesh.removeFromParent(); },
   };

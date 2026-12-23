@@ -1,57 +1,48 @@
 import * as THREE from "three";
 import { BALANCE, HORSES, HorseMode, type NetHorse } from "@niddynight/shared";
 import { bakeSkinned } from "../player/bakeSkinned.js";
-import { eyes, limb, neckBind, part } from "../player/figure.js";
+import { fleshMaterial, skinnedModel } from "../render/flesh.js";
 import { burst, Leg, Legs, under, type FreeLeg, type LegShape, type Stride } from "./gait.js";
 import { AnimalTrack, type AnimalSnapshot } from "./AnimalTrack.js";
 
 export type HorseSound = "neigh" | "snort" | "hoof" | "graze" | "plop" | "buck";
 
-const box = (w: number, h: number, d: number, x = 0, y = 0, z = 0) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
-const lambert = (color: number) => new THREE.MeshLambertMaterial({ color, flatShading: true });
-const HOOF = lambert(0x2a2422);
-const SOCK = lambert(0xe6e1d8);
-const EYE = 0x0c0a0a;
-/** Coat, its shaded parts, mane and tail, muzzle. */
+/** Coat and its dark points, mane and tail, muzzle, blaze, socks (and the one leg without); saddle blanket and its stripes. */
 const COATS = {
-  brown: { coat: lambert(0x8a3f1c), shade: lambert(0x642a12), hair: lambert(0x1d1917), muzzle: lambert(0x5b504b) },
-  white: { coat: lambert(0xd9d6cf), shade: lambert(0xb5b1aa), hair: lambert(0x9a958e), muzzle: lambert(0x7a706c) },
+  brown: { coat: 0x5e3a24, points: 0x241a16, hair: 0x1a1512, muzzle: 0x3a2e2a, blaze: 0xe6e1d8, sock: 0xe0dace, bare: 0x241a16, blanket: 0x7d2a20, stripe: 0xd8c8a4 },
+  white: { coat: 0xd6d2ca, points: 0xa39d95, hair: 0xb8b1a5, muzzle: 0x6c605c, blaze: 0xd6d2ca, sock: 0xa39d95, bare: 0xa39d95, blanket: 0x2c4a5c, stripe: 0xd8c8a4 },
 };
 
-const mesh = (g: THREE.BufferGeometry, m: THREE.Material) => new THREE.Mesh(g, m);
 const pivot = (x: number, y: number, z: number, ...kids: THREE.Object3D[]) => {
   const g = new THREE.Group();
   g.position.set(x, y, z);
   if (kids.length) g.add(...kids);
   return g;
 };
-/** A box leaning about its own middle (rad, nose up positive). */
-const tilted = (m: THREE.Mesh, x: number, y: number, z: number, rx: number) => {
-  m.position.set(x, y, z);
-  m.rotation.x = rx;
-  return m;
-};
-
-/** Hip height, half a leg, and how far the shoulders are in front of the hips. */
+/**
+ * Hip height, and how far the shoulders are in front of the hips. The legs' joints and every pivot must match
+ * blender/scripts/models/horse.py, which models the body in the pose set in the constructor.
+ */
 const HIP = 1.12;
-const BONE = 0.56;
 const SPINE = 1.05;
 /** The hocks point back; the knees of the forelegs fold forward. */
-const FORE: LegShape = { upper: BONE, lower: 0.44, ankle: 0.12, toe: 0.08, bend: -1 };
-const HIND: LegShape = { ...FORE, bend: 1 };
+const FORE: LegShape = { upper: 0.608, lower: 0.34, ankle: 0.165, toe: 0.12, bend: -1, slack: 0.01 };
+const HIND: LegShape = { upper: 0.55, lower: 0.42, ankle: 0.165, toe: 0.12, bend: 1 };
+const LEGS = { x: 0.165, fore: { y: -0.012, z: -1.03, foot: -0.505 }, hind: { y: -0.02, z: 0, foot: 0.625 } };
+const NECK = -0.62, HEAD = -0.1;
 
-/** Where each part wants to be: how far (m) the hooves stand in front of shoulders and hips, one foreleg in front of the other; neck and head against the trunk; tail up, and its hair hanging down from there. */
-interface Pose { drop: number; pitch: number; front: number; split: number; hind: number; neck: number; head: number; tail: number; curl: number }
-const STAND: Pose = { drop: 0, pitch: 0, front: 0, split: 0, hind: 0, neck: -0.62, head: -0.1, tail: 0, curl: 0 };
+/** Where each part wants to be: how far (m) the hooves stand in front of shoulders and hips, one foreleg in front of the other; neck against the trunk, its upper half against that, and the head; tail up, and its hair hanging down from there. */
+interface Pose { drop: number; pitch: number; front: number; split: number; hind: number; neck: number; bend: number; head: number; tail: number; curl: number }
+const STAND: Pose = { drop: 0, pitch: 0, front: 0, split: 0, hind: 0, neck: -0.5, bend: -0.16, head: -0.1, tail: 0, curl: 0 };
 const POSES: Partial<Record<number, Partial<Pose>>> = {
-  [HorseMode.Graze]: { pitch: -0.05, front: 0.04, split: 0.16, neck: -2.5, head: 0.95 },
-  [HorseMode.Walk]: { neck: -0.8, head: 0 },
-  [HorseMode.Trot]: { neck: -0.55, head: -0.15, tail: 0.5 },
-  [HorseMode.Look]: { neck: -0.42, head: -0.12, tail: 0.15 },
-  [HorseMode.Rear]: { drop: 0.08, pitch: 0.95, hind: 0.06, neck: -0.75, head: 0.1, tail: 0.5 },
-  [HorseMode.Buck]: { neck: -0.7, head: -0.1, tail: 0.7 },
-  [HorseMode.Bolt]: { neck: -0.95, head: 0.3, tail: 1.1 },
-  [HorseMode.Poop]: { pitch: 0.03, hind: -0.05, neck: -0.7, head: -0.05, tail: 1.45, curl: 0.55 },
+  [HorseMode.Graze]: { pitch: -0.07, front: 0.04, split: 0.2, neck: -2.35, bend: -0.45, head: 1.3 },
+  [HorseMode.Walk]: { neck: -0.75, bend: -0.1, head: 0 },
+  [HorseMode.Trot]: { neck: -0.4, bend: -0.2, head: -0.15, tail: 0.5 },
+  [HorseMode.Look]: { neck: -0.3, bend: -0.14, head: -0.1, tail: 0.15 },
+  [HorseMode.Rear]: { drop: 0.08, pitch: 0.95, hind: 0.06, neck: -0.55, bend: -0.25, head: 0.1, tail: 0.5 },
+  [HorseMode.Buck]: { neck: -0.6, bend: -0.2, head: -0.2, tail: 0.7 },
+  [HorseMode.Bolt]: { neck: -0.95, bend: 0.05, head: 0.35, tail: 1.1 },
+  [HorseMode.Poop]: { pitch: 0.03, hind: -0.05, neck: -0.65, head: -0.05, tail: 1.45, curl: 0.55 },
 };
 const REAR_SECONDS = BALANCE.horse.rearTicks / 60;
 /** One buck: up in front, then down on the forelegs with the hind legs lashing out (s). Starts once the rider is up. */
@@ -172,32 +163,87 @@ export class Droppings {
   }
 }
 
+/** The two reins: a flat strap from each side of the bit, along the neck, to one hand (or lying over the saddle horn). */
+class Reins {
+  private static readonly STEPS = 9;
+  readonly mesh: THREE.Mesh;
+  private readonly at = new THREE.BufferAttribute(new Float32Array(2 * (Reins.STEPS + 1) * 4 * 3), 3).setUsage(THREE.DynamicDrawUsage);
+  private readonly a = new THREE.Vector3();
+  private readonly b = new THREE.Vector3();
+  private readonly p = new THREE.Vector3();
+  private readonly to = new THREE.Vector3();
+
+  constructor(private readonly root: THREE.Object3D, private readonly bits: readonly THREE.Object3D[], private readonly sides: readonly THREE.Object3D[]) {
+    const g = new THREE.BufferGeometry(), index: number[] = [], ring = Reins.STEPS + 1;
+    for (let s = 0; s < 2; s++) for (let i = 0; i < Reins.STEPS; i++) for (let c = 0; c < 4; c++) {
+      const o = (s * ring + i) * 4, a = o + c, b = o + ((c + 1) % 4);
+      index.push(a, b, b + 4, a, b + 4, a + 4);
+    }
+    const normal = new Float32Array(this.at.count * 3);
+    for (let i = 0; i < this.at.count; i++) normal.set([[1, 0, 0], [0, 1, 0], [-1, 0, 0], [0, -1, 0]][i % 4]!, i * 3);
+    g.setAttribute("position", this.at);
+    g.setAttribute("normal", new THREE.BufferAttribute(normal, 3));
+    g.setIndex(index);
+    this.mesh = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color: 0x3a2415 }));
+    this.mesh.frustumCulled = false;
+    root.add(this.mesh);
+  }
+
+  /** `hand`: where they are held (world). */
+  update(hand: THREE.Vector3): void {
+    const { a, b, p, to } = this;
+    this.root.worldToLocal(to.copy(hand));
+    for (let s = 0; s < 2; s++) {
+      this.root.worldToLocal(this.bits[s]!.getWorldPosition(a));
+      this.root.worldToLocal(this.sides[s]!.getWorldPosition(b));
+      // A curve through all three.
+      b.multiplyScalar(2).addScaledVector(a, -0.5).addScaledVector(to, -0.5);
+      for (let i = 0; i <= Reins.STEPS; i++) {
+        const t = i / Reins.STEPS, u = 1 - t, o = (s * (Reins.STEPS + 1) + i) * 4;
+        p.set(0, 0, 0).addScaledVector(a, u * u).addScaledVector(b, 2 * u * t).addScaledVector(to, t * t);
+        this.at.setXYZ(o, p.x + 0.004, p.y, p.z); this.at.setXYZ(o + 1, p.x, p.y + 0.009, p.z);
+        this.at.setXYZ(o + 2, p.x - 0.004, p.y, p.z); this.at.setXYZ(o + 3, p.x, p.y - 0.009, p.z);
+      }
+    }
+    this.at.needsUpdate = true;
+  }
+}
+
 /**
- * One of the horses in the field: modelled parts (blender/scripts/models/animals.py) on pivots like the
- * people and the dog, one draw call plus its eyes; the brown one with a black mane, a white blaze and white socks, the other white and
- * grey. Drawn in the past between server snapshots; every motion is code, chosen by the synced mode.
+ * One of the horses in the field: one skin on a skeleton of groups (blender/scripts/models/horse.py) with
+ * saddle and bridle, and its reins; the brown one with black points, a white blaze and socks, the other
+ * white and grey. Drawn in the past between server snapshots; every motion is code, chosen by the synced mode.
  */
 export class HorseView {
   readonly root = new THREE.Group();
   readonly track = new AnimalTrack();
-  /** On its back, at a rider's hips; moves with the body. */
-  readonly seat = new THREE.Object3D();
+  /** In the saddle, at a rider's hips; moves with the back. */
+  readonly seat = pivot(0, 0.32, -0.08);
+  /** Where a rider's boots stand (left, right) and where the reins are held. */
+  readonly treads = [pivot(-0.056, -0.5, 0), pivot(0.056, -0.5, 0)] as const;
+  readonly grip = pivot(-0.04, 0.47, -0.33);
   /** Drawn bucking and rearing only a little: we are on it, with "Reduce motion" set. */
   calm = false;
   /** How far its body tips (rad, nose up positive). */
   pitch = 0;
+  /** How far a rider is off the saddle just now (m): the back drops away faster than they fall. */
+  hop = 0;
   onSound: ((sound: HorseSound, x: number, y: number, z: number, strength: number) => void) | null = null;
 
-  private readonly body: THREE.Group;
-  private readonly neck: THREE.Group;
-  private readonly head: THREE.Group;
-  private readonly ears: THREE.Group[] = [];
-  private readonly tail: THREE.Group;
-  private readonly tailEnd: THREE.Group;
+  private readonly body = pivot(0, HIP, SPINE / 2);
+  private readonly back = pivot(0, 0.23, -SPINE / 2);
+  private readonly neck = pivot(0, 0.28, -1.13);
+  private readonly neck2 = pivot(0, 0.42, 0);
+  private readonly head = pivot(0, 0.38, 0);
+  private readonly jaw = pivot(0, -0.065, -0.065);
+  private readonly ears = [pivot(-0.065, 0.127, 0.054), pivot(0.065, 0.127, 0.054)];
+  private readonly tail = [pivot(0, 0.35, 0.24), pivot(0, -0.27, 0.065), pivot(0, -0.3, 0.03)] as const;
+  private readonly stirrups = [pivot(-0.262, 0.08, -0.2), pivot(0.262, 0.08, -0.2)] as const;
+  private readonly horn = pivot(0, 0.375, -0.33);
+  private readonly reins: Reins;
   /** Front left, front right, hind left, hind right. */
   private readonly legs: Legs;
   private readonly skin: THREE.SkinnedMesh;
-  private readonly material = new THREE.MeshLambertMaterial({ vertexColors: true });
   private readonly at: AnimalSnapshot = { t: 0, x: 0, y: 0, z: 0, heading: 0, mode: 0 };
   private readonly pose: Pose = { ...STAND };
   private mode: number = HorseMode.Graze;
@@ -215,79 +261,80 @@ export class HorseView {
   private grazing = 0;
   private idle = 0;
   private resting = 0;
+  /** The saddle's height and how fast it rises; the rider's own speed. */
+  private saddleY = 0;
+  private riderV = 0;
+  private swingX = 0;
+  private swingV = 0;
 
   constructor(scene: THREE.Scene, index: number, private readonly droppings: Droppings) {
-    const brown = HORSES.home[index]!.coat === "brown";
-    const { coat, shade, hair, muzzle } = COATS[brown ? "brown" : "white"];
+    const c = COATS[HORSES.home[index]!.coat === "brown" ? "brown" : "white"], color = (hex: number) => new THREE.Color(hex);
     this.time = index * 7.3; // the two never move in step
-    const f = -SPINE; // the shoulders, from the hips
-    const tints = { fabric: coat.color, hay: hair.color, soil: muzzle.color, tile: brown ? SOCK.color : coat.color, concrete: coat.color };
-    const trunk = part("horse.trunk", () => [
-      mesh(box(0.5, 0.5, 1.12, 0, 0.16, f / 2), coat), // barrel
-      mesh(box(0.44, 0.14, 0.95, 0, -0.13, f / 2 + 0.02), shade), // belly
-      mesh(box(0.54, 0.54, 0.42, 0, 0.17, 0.02), coat), // rump
-      mesh(box(0.42, 0.1, 0.34, 0, 0.46, 0.0), coat),
-      mesh(box(0.2, 0.32, 0.08, 0, 0.08, 0.25), shade),
-      mesh(box(0.5, 0.56, 0.36, 0, 0.17, f + 0.02), coat), // shoulders
-      mesh(box(0.22, 0.1, 0.34, 0, 0.47, f + 0.08), coat), // withers
-      mesh(box(0.36, 0.4, 0.12, 0, 0.1, f - 0.2), shade), // chest
-    ], { tints });
-    const ear = (side: number) => {
-      const e = pivot(side * 0.075, 0.13, 0.07, ...part("horse.ear", () => [mesh(box(0.06, 0.13, 0.05, 0, 0.06), coat), mesh(box(0.035, 0.08, 0.012, 0, 0.055, -0.028), shade)], { mirror: side < 0, tints }));
-      this.ears.push(e);
-      return e;
+    const legs: Leg[] = [], bones: Record<string, THREE.Object3D> = {
+      body: this.body, back: this.back, neck: this.neck, neck2: this.neck2, head: this.head, jaw: this.jaw, tail: this.tail[0], tail2: this.tail[1], tail3: this.tail[2],
+      "ear.l": this.ears[0]!, "ear.r": this.ears[1]!, "stirrup.l": this.stirrups[0], "stirrup.r": this.stirrups[1],
     };
-    // Head: straight ahead at rest (-z), turned down by its own pitch.
-    this.head = pivot(0, 0.8, 0, ...part("horse.head", () => [
-      mesh(box(0.23, 0.27, 0.28, 0, 0, 0.0), coat), // skull and cheeks
-      mesh(box(0.19, 0.2, 0.24, 0, 0.005, -0.25), coat),
-      mesh(box(0.185, 0.17, 0.15, 0, -0.012, -0.42), muzzle),
-      mesh(box(0.12, 0.05, 0.12, 0, -0.11, -0.38), muzzle), // chin
-      ...(brown ? [mesh(box(0.075, 0.012, 0.36, 0, 0.11, -0.28), SOCK), mesh(box(0.1, 0.06, 0.02, 0, 0.05, -0.5), SOCK)] : []),
-      mesh(box(0.1, 0.07, 0.2, 0, 0.15, 0.02), hair), mesh(box(0.09, 0.03, 0.12, 0, 0.145, -0.12), hair), // forelock
-    ], { tints }), eyes([-1, 1].map((s) => [new THREE.IcosahedronGeometry(1).scale(0.016, 0.022, 0.028).translate(s * 0.106, 0.045, -0.07), EYE])), ear(-1), ear(1));
-    this.head.scale.setScalar(1.12);
-    this.body = pivot(0, HIP, SPINE / 2, ...trunk);
-    this.neck = pivot(0, 0.28, f - 0.08);
-    this.neck.add(this.head, ...part("horse.neck", () => [
-      mesh(box(0.3, 0.42, 0.42, 0, 0.12, 0.02), coat), mesh(box(0.25, 0.36, 0.34, 0, 0.42, 0.01), coat), mesh(box(0.21, 0.26, 0.27, 0, 0.68, 0.0), coat),
-      // Mane: uneven locks down the crest, falling to one side.
-      ...[0.1, 0.27, 0.44, 0.6, 0.76].map((y, i) => mesh(box(0.1, 0.2, 0.11, 0.01, y, 0.24 - i * 0.022), hair)),
-      ...[0.14, 0.33, 0.52, 0.69].map((y, i) => tilted(mesh(box(0.035, 0.26 - (i % 2) * 0.05, 0.2), hair), -0.16 + i * 0.012, y - 0.05, 0.12, 0.35)),
-    ], { tints, bind: neckBind(this.neck, this.body, "up", 0.2) }));
-    this.neck.rotation.x = -0.7; // as it is mostly held: where it joins the trunk without a crease
-    // Tail: a short dock, then long hair that swings behind it.
-    this.tailEnd = pivot(0, -0.3, 0.02);
-    this.tail = pivot(0, 0.36, 0.24, this.tailEnd);
-    this.tailEnd.add(...part("horse.tailend", () => [mesh(box(0.18, 0.42, 0.16, 0, -0.18), hair), mesh(box(0.14, 0.22, 0.12, 0.01, -0.47), hair), mesh(box(0.07, 0.14, 0.07, -0.02, -0.63), hair)],
-      { tints, bind: limb(this.tailEnd, { bone: this.tail, r: 0.1 }) }));
-    this.tail.add(...part("horse.tail", () => [mesh(box(0.11, 0.34, 0.11, 0, -0.15, 0.02), hair)], { tints, bind: limb(this.tail, null, { bone: this.tailEnd, at: -0.3, r: 0.1 }) }));
-    const legs: Leg[] = [];
     for (const front of [true, false]) for (const side of [-1, 1]) {
-      const sock = brown && !(front && side < 0) ? SOCK : shade;
-      const mirror = side < 0, name = front ? "horse.fore" : "horse.hind", white = brown && sock === SOCK;
-      // The hind legs are never quite straight: the hocks stand a little behind.
-      const leg = new Leg(front ? FORE : HIND, side * 0.17, front ? -0.012 : -0.02, front ? f + 0.02 : 0);
-      leg.knee.add(...part(`${name}shin`, () => [mesh(box(0.13, 0.13, 0.14, 0, 0), coat), mesh(box(0.1, BONE - 0.14, 0.11, 0, -BONE / 2 + 0.04), brown ? shade : coat),
-        mesh(box(0.115, 0.12, 0.125, 0, -BONE + 0.14), sock), mesh(box(0.14, 0.09, 0.17, 0, -BONE + 0.045, -0.015), HOOF)],
-        { mirror, tints: { ...tints, concrete: white ? SOCK.color : brown ? shade.color : coat.color }, bind: leg.bindLower(0.05, 0.03) }));
-      leg.hip.add(...part(`${name}leg`, () => front ? [mesh(box(0.17, BONE, 0.19, 0, -BONE / 2 + 0.03), coat)] : [mesh(box(0.19, 0.34, 0.32, 0, -0.1, 0), coat), mesh(box(0.16, 0.32, 0.2, 0, -0.38, 0.01), coat)],
-        { mirror, tints, bind: limb(leg.hip, null, { bone: leg.knee, at: -BONE, r: 0.05 }) }));
+      const at = front ? LEGS.fore : LEGS.hind, leg = new Leg(front ? FORE : HIND, side * LEGS.x, at.y, at.z), name = front ? "fore" : "hind", s = side < 0 ? "l" : "r";
       legs.push(leg);
+      Object.assign(bones, { [`${name}.${s}`]: leg.hip, [`${name}shin.${s}`]: leg.knee, [`${name}foot.${s}`]: leg.foot });
     }
     this.legs = new Legs(legs);
-    this.body.add(this.neck, this.tail, ...legs.map((l) => l.hip));
+    const bits = [pivot(-0.06, -0.054, -0.416), pivot(0.06, -0.054, -0.416)], sides = [pivot(-0.15, 0.2, -0.02), pivot(0.17, 0.2, -0.02)];
+    this.stirrups.forEach((s, i) => s.add(this.treads[i]!));
+    this.back.add(this.seat, this.grip, this.horn, ...this.stirrups);
+    this.tail[0].add(this.tail[1]);
+    this.tail[1].add(this.tail[2]);
+    this.head.add(this.jaw, ...this.ears, ...bits);
+    this.neck2.add(this.head);
+    this.neck.add(this.neck2, ...sides);
+    this.body.add(this.back, this.neck, this.tail[0], ...legs.map((l) => l.hip));
     this.root.add(this.body);
     this.root.name = `horse-view-${index}`;
-    this.skin = bakeSkinned(this.root, this.material, new THREE.Sphere(new THREE.Vector3(0, 1.3, 0), 2.4));
-    this.seat.position.set(0, 0.5, -SPINE / 2 + HORSES.seat * -1);
-    this.body.add(this.seat);
+    // The pose the skin was modelled in: standing square.
+    this.legs.update({ dt: 0, root: this.root, body: this.body, rest: legs.map((l, i) => [l.hip.position.x, i < 2 ? LEGS.fore.foot : LEGS.hind.foot]), stride: null, free: [null, null, null, null], slack: 1 });
+    this.neck.rotation.x = NECK;
+    this.head.rotation.x = HEAD;
+    this.root.updateMatrixWorld(true);
+    const bounds = new THREE.Sphere(new THREE.Vector3(0, 1.3, 0), 2.4);
+    const tints = { fabric: color(c.coat), grass: color(c.points), hay: color(c.hair), soil: color(c.muzzle), tile: color(c.blaze), concrete: color(c.sock), stone: color(c.bare), shingles: color(c.blanket), siding: color(c.stripe) };
+    const skin = skinnedModel("horse", { bones, bounds, tints, material: fleshMaterial() });
+    if (skin) this.root.add(skin);
+    this.skin = skin ?? this.plain(c, legs, bounds);
+    this.reins = new Reins(this.root, bits, sides);
+    this.legs.reset();
     this.root.visible = false;
     scene.add(this.root);
   }
 
+  /** Its bundle didn't load: a horse of plain blocks on the same bones. */
+  private plain(c: (typeof COATS)["brown"], legs: readonly Leg[], bounds: THREE.Sphere): THREE.SkinnedMesh {
+    const box = (to: THREE.Object3D, hex: number, w: number, h: number, d: number, x = 0, y = 0, z = 0) => to.add(new THREE.Mesh(new THREE.BoxGeometry(w, h, d).translate(x, y, z), new THREE.MeshLambertMaterial({ color: hex })));
+    box(this.body, c.coat, 0.48, 0.56, 1.5, 0, 0.14, -SPINE / 2);
+    box(this.back, c.blanket, 0.54, 0.1, 0.6, 0, 0.18, -0.12);
+    box(this.neck, c.coat, 0.22, 0.6, 0.34, 0, 0.16);
+    box(this.neck2, c.coat, 0.17, 0.42, 0.25, 0, 0.2);
+    box(this.neck2, c.hair, 0.06, 0.5, 0.08, 0, 0.14, 0.13);
+    box(this.head, c.coat, 0.19, 0.24, 0.3, 0, 0, -0.04);
+    box(this.head, c.muzzle, 0.14, 0.15, 0.34, 0, -0.02, -0.33);
+    this.ears.forEach((e) => box(e, c.points, 0.05, 0.14, 0.04, 0, 0.06));
+    this.tail.forEach((t, i) => box(t, c.hair, 0.1, 0.32, 0.1, 0, i === 2 ? -0.18 : -0.15));
+    legs.forEach((l, i) => {
+      box(l.hip, c.coat, i < 2 ? 0.14 : 0.18, l.shape.upper, i < 2 ? 0.17 : 0.24, 0, -l.shape.upper / 2 + 0.04);
+      box(l.knee, i ? c.sock : c.bare, 0.09, l.shape.lower + 0.08, 0.1, 0, -l.shape.lower / 2);
+      box(l.foot, 0x2b2422, 0.12, 0.13, 0.15, 0, -0.1, -0.05);
+    });
+    return bakeSkinned(this.root, new THREE.MeshLambertMaterial({ vertexColors: true }), bounds);
+  }
+
+  /** Someone holds the reins: their hand (world), for this frame. */
+  held(hand: THREE.Vector3): void {
+    this.reins.update(hand);
+  }
+
   setCastShadow(on: boolean): void {
     this.skin.castShadow = on;
+    this.reins.mesh.castShadow = on;
   }
 
   /** The server isn't telling us where it is. */
@@ -387,15 +434,38 @@ export class HorseView {
     this.body.rotation.set(pitch, Math.sin(bp * 0.5) * 0.12 * this.wild, Math.sin(g) * 0.02 * walk * step + Math.sin(bp * 0.5 + 0.8) * 0.2 * this.wild);
     this.stand(dt, moved > 0 && !riding && this.speed > 0.15 ? { turns: this.gait, ground, reach: (stride * ground) / 2, lift: 0.075 + 0.075 * trot + 0.12 * run, offsets: offsets(trot, run) } : null, heave, nose, trot, run);
 
+    // The back arches and hollows; the stirrups hang from it and swing on.
+    const flex = 0.07 * run * step * Math.sin(g + 0.6) + 0.12 * (heave - nose) + 0.012 * breath;
+    this.back.rotation.set(flex, 0, 0);
+    const swell = 1 + breath * 0.006;
+    this.back.scale.set(swell, 1, 1);
+    const hang = Math.min(dt, 0.04);
+    this.swingV += ((-(pitch + flex) + 0.5 * b - this.swingX) * 150 - this.swingV * 11) * hang;
+    this.swingX += this.swingV * hang;
+    this.stirrups.forEach((s, i) => s.rotation.set(Math.max(-0.75, Math.min(0.75, this.swingX)), 0, (i ? 1 : -1) * (0.04 + 0.22 * Math.abs(b))));
+    // Someone in the saddle is thrown up by it and comes down again by their own weight.
+    const saddle = this.body.position.y + Math.sin(pitch) * (SPINE / 2 + 0.08) + Math.cos(pitch) * 0.55, rise = (saddle - this.saddleY) / dt;
+    this.saddleY = saddle;
+    this.riderV = Math.max(this.riderV - 9.8 * dt, -4);
+    this.hop = Math.min(0.11, this.hop + (this.riderV - rise) * dt);
+    if (this.hop <= 0 || this.hop >= 0.11) { this.riderV = Math.min(rise, 2.2); this.hop = Math.max(0, this.hop); }
+
     // Head: nodding along, cropping grass, looking about, tossed now and then with a snort.
     this.shake += dt / 0.7;
     const toss = (this.shake < 1 ? Math.sin(this.shake * Math.PI * 5) * (1 - this.shake) : 0) + Math.sin(bp * 1.5) * 0.5 * this.wild;
     this.grazing += ((m === HorseMode.Graze ? 1 : 0) - this.grazing) * near(3);
     this.idle += ((m === HorseMode.Stand || m === HorseMode.Look ? 1 : 0) - this.idle) * near(3);
     const graze = this.grazing, idle = this.idle;
-    this.neck.rotation.x = q.neck - pitch * (m === HorseMode.Rear ? 0.55 : 1 - 0.8 * this.wild) + Math.sin(g * 2) * 0.05 * walk * go - Math.sin(g) * 0.08 * run + graze * Math.sin(t * 0.8) * 0.06;
-    this.neck.rotation.y = graze * Math.sin(t * 0.35) * 0.3 + idle * Math.sin(t * 0.43) * Math.sin(t * 0.19) * 0.6;
-    this.head.rotation.x = q.head - graze * 0.08 * Math.max(0, Math.sin(t * 5.2)) + breath * 0.02;
+    const nod = Math.sin(g * 2) * 0.05 * walk * go - Math.sin(g) * 0.08 * run + Math.cos(g * 2) * 0.015 * jog;
+    const level = pitch * (m === HorseMode.Rear ? 0.55 : 1 - 0.8 * this.wild), aside = graze * Math.sin(t * 0.35) * 0.3 + idle * Math.sin(t * 0.43) * Math.sin(t * 0.19) * 0.6;
+    this.neck.rotation.set(q.neck - level * 0.7 + nod * 0.6 + graze * Math.sin(t * 0.8) * 0.05 - 0.18 * nose, aside * 0.55, 0);
+    this.neck2.rotation.set(q.bend - level * 0.3 + nod * 0.5 - 0.22 * nose + 0.12 * heave, aside * 0.45, 0);
+    this.neck.position.z = -1.13 - 0.06 * graze;
+    // Cropping: a tug at each mouthful, then it chews.
+    this.head.rotation.x = q.head - graze * 0.08 * Math.max(0, Math.sin(t * 5.2)) + breath * 0.02 - nod * 0.4 + 0.25 * nose;
+    this.head.rotation.y = aside * 0.3;
+    const open = m === HorseMode.Buck || m === HorseMode.Rear ? 0.16 + 0.1 * Math.sin(t * 7) : 0;
+    this.jaw.rotation.set(-graze * 0.09 * (1 + Math.sin(t * 5.2)) - open - 0.1 * Math.max(0, toss), graze * 0.08 * Math.cos(t * 5.2), 0);
     this.head.rotation.z = toss * 0.5;
     const back = m === HorseMode.Buck || m === HorseMode.Rear || m === HorseMode.Bolt ? 0.9 : 0;
     this.ears.forEach((e, i) => {
@@ -405,13 +475,17 @@ export class HorseView {
       const listen = back > 0 ? 0 : Math.sin(t * 0.61 + i * 2.7) * Math.sin(t * 0.23 + i) * 0.7;
       e.rotation.y += (listen - e.rotation.y) * Math.min(1, dt * 5);
     });
-    // Tail: hangs and swishes at flies; streams out at speed; lifted for obvious reasons.
-    const swish = Math.sin(t * 2.6) * (0.16 + 0.4 * Math.max(0, Math.sin(t * 0.47)) ** 3);
+    // Tail: hangs and swishes at flies, its end after its root; streams out at speed; lifted for obvious reasons.
+    const flies = 0.16 + 0.4 * Math.max(0, Math.sin(t * 0.47)) ** 3, wave = (lag: number) => Math.sin(t * 2.6 - lag) + 0.5 * this.wild * Math.sin(bp * 0.5 - lag);
     // Held still while it is lifted.
-    const loose = (1 - run) * (1 - Math.min(1, q.curl * 2));
-    this.tail.rotation.set(-0.12 - q.tail * 0.9 - pitch, 0, swish * loose);
-    this.tailEnd.rotation.set(q.tail * 0.15 + q.curl + Math.sin(t * 2.6 - 0.9) * 0.08, 0, Math.sin(t * 2.6 - 0.9) * 0.3 * (0.4 + Math.max(0, Math.sin(t * 0.47))) * loose);
+    const loose = (1 - 0.8 * run) * (1 - Math.min(1, q.curl * 2)) * flies;
+    this.tail[0].rotation.set(-0.05 - q.tail * 0.85 - pitch, 0, wave(0) * loose);
+    this.tail[1].rotation.set(q.tail * 0.12 + q.curl + (run * 0.1 + 0.15 * this.wild) * Math.sin(g * 2 + bp - 0.9), 0, wave(0.8) * loose * 1.1);
+    this.tail[2].rotation.set(q.tail * 0.16 + q.curl * 0.6 + (run * 0.14 + 0.2 * this.wild) * Math.sin(g * 2 + bp - 1.8), 0, wave(1.6) * loose * 1.4);
+    this.horn.getWorldPosition(this.hornAt);
+    this.reins.update(this.hornAt);
   }
+  private readonly hornAt = new THREE.Vector3();
 
   /** Its legs: stepping, planted, tucked up in front of a rear, lashing out in a buck, or one at rest. */
   private stand(dt: number, stride: Stride | null, heave: number, nose: number, trot: number, run: number): void {
@@ -434,7 +508,7 @@ export class HorseView {
     });
     this.legs.update({
       dt, root: this.root, body: this.body, stride, free, slack: 0.07,
-      rest: all.map((l, i) => under(l, this.body, i < 2 ? q.front + (i % 2 ? -split : split) : q.hind)),
+      rest: all.map((l, i) => under(l, this.body, i < 2 ? q.front + (i % 2 ? -split : split) : q.hind - (stride ? 0.06 : LEGS.hind.foot - SPINE / 2))),
     });
     // A hoof lands.
     for (const l of all) if (l.landed) this.sound("hoof", 0.45 + 0.35 * trot + 0.3 * run);

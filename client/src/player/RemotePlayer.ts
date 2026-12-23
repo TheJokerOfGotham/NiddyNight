@@ -3,7 +3,7 @@ import { NO_PROP, PLAYER_CENTER_HEIGHT, PLAYER_COLORS, PLAYER_SHAPE, type Role }
 import type { SeenPlayer } from "../networking/views.js";
 import type { MilkPose } from "./milkPose.js";
 import type { HorseView } from "../world/HorseView.js";
-import { climb, seatRider } from "./riding.js";
+import { climb, seatRider, holdOn, sideOf } from "./riding.js";
 import { CharacterRig } from "./CharacterRig.js";
 
 interface Snapshot {
@@ -361,6 +361,7 @@ export class RemotePlayer {
     this.rig.milk = this.milk?.pose ?? null;
     this.rig.riding = riding > 0;
     this.rig.mountPitch = this.horse?.pitch ?? 0;
+    if (this.horse && riding > 0 && this.onHorse < 0.1) this.rig.mountSide = sideOf(this.horse, { x, z });
     // Animation inputs from the interpolated motion (smoothed), the synced skill and scan state, and status.
     if (dt > 0) {
       const sp = Math.hypot(x - this.lastPos.x, z - this.lastPos.z) / dt;
@@ -377,6 +378,7 @@ export class RemotePlayer {
     if (this.root.visible) {
       this.rig.update(dt, riding || this.milk ? 0 : sprinting ? Math.max(this.speed, 6) : this.speed, !riding && Math.abs(this.vy) > 1.2, this.status === "captured", this.seated && this.speed < 0.3, this.bodyDowned || this.status === "downed" || this.status === "carried");
       if (!this.milk) this.rig.look(pitch);
+      if (this.horse && this.onHorse > 0) holdOn(this.rig, this.horse, this.onHorse, this.rig.mountSide);
     }
   }
 

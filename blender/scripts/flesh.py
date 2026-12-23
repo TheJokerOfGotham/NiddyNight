@@ -36,7 +36,16 @@ class Flesh:
         self.softness = {}
         self.bodies = {"": []}  # separate surfaces (a jaw that must open): name -> shapes
         self.hard = []          # (Part, bone, pattern, gloss)
+        self.sheets = []        # leather and cloth lying on the body
         self.body = ""
+        self.frame = Matrix.Identity(4)
+
+    def within(self, at=(0, 0, 0), tilt=0.0):
+        """What follows is given in the space of a bone at `at`, tilted (rad about X) in the pose the body is modelled in."""
+        self.frame = Matrix.Translation(at) @ Matrix.Rotation(tilt, 4, "X")
+
+    def _at(self, p):
+        return np.array(self.frame @ Vector(p))
 
     def surface(self, name):
         """What follows is a surface of its own."""
@@ -59,20 +68,69 @@ class Flesh:
     def ell(self, bone, at, r, k=0.06, rot=(0, 0, 0), pair=False, dent=False):
         """An ellipsoid; `k`: how far it melts into the rest. rot: (x, y, z) radians. dent: taken away instead."""
         r = np.array(r if isinstance(r, (tuple, list)) else (r, r, r), float)
-        m = np.array(_three_euler(rot).to_3x3())
-        self._put(bone, "ell", (np.array(at, float), r, m), k, pair, dent)
+        m = np.array(self.frame.to_3x3() @ _three_euler(rot).to_3x3())
+        self._put(bone, "ell", (self._at(at), r, m), k, pair, dent)
 
     def cone(self, bone, a, b, ra, rb, k=0.05, flat=1.0, pair=False, dent=False):
         """A limb from a to b, its radius going from ra to rb. flat: its width (x) over its depth."""
-        self._put(bone, "cone", (np.array(a, float), np.array(b, float), ra, rb, flat), k, pair, dent)
+        self._put(bone, "cone", (self._at(a), self._at(b), ra, rb, flat), k, pair, dent)
 
     def path(self, bone, points, k=0.05, flat=1.0, pair=False):
         """Cones through (point, radius) pairs."""
         for (a, ra), (b, rb) in zip(points, points[1:]):
             self.cone(bone, a, b, ra, rb, k, flat, pair)
 
+    def drape(self, grid, thick, color, slot="flat", pattern="leather", gloss=0.3, bone=None, closed=False):
+        """A sheet lying on the body: rows of points (body space) near where it goes, `thick` metres of cloth or leather.
+        color: linear, or one per point (rows, columns, 3). bone: rigid to that one instead of following the flesh."""
+        g = np.array([[self._at(v) for v in row] for row in grid])
+        rows, cols = g.shape[:2]
+        top = self.onto(g.reshape(-1, 3), thick)
+        i = np.arange(rows * cols).reshape(rows, cols)
+        t = []
+        last = cols if closed else cols - 1
+        for a in range(rows - 1):
+            for b in range(last):
+                c = (b + 1) % cols
+                t += [(i[a, b], i[a, c], i[a + 1, c]), (i[a, b], i[a + 1, c], i[a + 1, b])]
+        t = np.array(t)
+        n = np.cross(top[t[:, 1]] - top[t[:, 0]], top[t[:, 2]] - top[t[:, 0]])
+        if (n * self.normals(top[t].mean(axis=1))).sum() < 0:
+            t = t[:, ::-1]
+        # An edge all round, down into the skin.
+        rim = [list(i[0]), list(i[-1])] if closed else [list(i[0]) + list(i[1:, -1]) + list(i[-1, -2::-1]) + list(i[-2:0:-1, 0])]
+        p, c = [top], [np.tile(color, (len(top), 1)) if np.ndim(color) == 1 else np.array(color, float).reshape(-1, 3)]
+        count = len(top)
+        for loop in rim:
+            low = self.onto(top[loop], -0.004)
+            m = len(loop)
+            p += [top[loop], low]
+            c += [c[0][loop] * 0.75, c[0][loop] * 0.5]
+            side = []
+            for k in range(m):
+                j = (k + 1) % m
+                side += [(count + k, count + j, count + m + j), (count + k, count + m + j, count + m + k)]
+            side = np.array(side)
+            q = np.concatenate(p)
+            f = np.cross(q[side[:, 1]] - q[side[:, 0]], q[side[:, 2]] - q[side[:, 0]])
+            out = q[side].mean(axis=1) - top.mean(axis=0) if not closed else q[side].mean(axis=1) - top[i[rows // 2]].mean(axis=0)
+            # Away from the middle of the sheet.
+            mids = top.reshape(rows, cols, 3)
+            near = mids.reshape(-1, 3)[np.argmin(((q[side].mean(axis=1)[:, None] - mids.reshape(-1, 3)[None]) ** 2).sum(axis=2) + 1e3 * np.isin(np.arange(len(top)), loop)[None], axis=1)] if rows * cols > len(loop) else top.mean(axis=0)[None]
+            flip = (f * (q[side].mean(axis=1) - near)).sum(axis=1) < 0
+            side[flip] = side[flip][:, ::-1]
+            t = np.concatenate([t, side])
+            count += 2 * m
+        self.sheets.append((np.concatenate(p), t, np.concatenate(c), slot, pattern, gloss, bone))
+
     def add(self, part, bone, pattern="flat", gloss=0.0):
-        """A rigid piece (horn, hoof, eye), modelled in body space."""
+        """A rigid piece (horn, hoof, eye)."""
+        if self.frame != Matrix.Identity(4):
+            moved = type(part)(part.name)
+            r = self.frame.to_3x3()
+            for vs, ns, cs, s, ao, fn in part.faces:
+                moved.faces.append(([self.frame @ v for v in vs], [r @ n for n in ns], cs, s, ao, r @ fn))
+            part = moved
         self.hard.append((part, bone, pattern, gloss))
 
     # ---- distance ---------------------------------------------------------------
@@ -106,6 +164,13 @@ class Flesh:
     def normals(self, p, body="", h=0.0015):
         n = np.stack([self.distance(p + e, body) - self.distance(p - e, body) for e in np.eye(3) * h], axis=1)
         return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
+
+    def onto(self, p, out=0.0, body=""):
+        """Points moved onto the surface, `out` metres off it (straps, blankets)."""
+        p = np.array(p, float)
+        for _ in range(12):
+            p = p - self.normals(p, body) * (self.distance(p, body) - out)[:, None] * 0.8
+        return p
 
     def weights(self, p, body=""):
         """Bones by how close their flesh is: rows of {bone: share}."""
@@ -192,9 +257,22 @@ class Flesh:
                 skin.put(p, n, t, bones, w, *paint(p, n, b))
             for part, bone, pattern, gloss in self.hard:
                 skin.put_part(part, bone, pattern, gloss)
+            for p, t, color, slot, pattern, gloss, bone in self.sheets:
+                bones, w = self.weights(p) if bone is None else ([bone], np.ones((len(p), 1)))
+                n = vertex_normals(p, t)
+                full = lambda v: np.full(len(p), v)
+                skin.put(p, n, t, bones, w, np.tile(color, (len(p), 1)) if np.ndim(color) == 1 else color, full(SURFACES.index(slot)), full(SURFACES.index(pattern)), full(gloss))
             skin.occlude(ao, reach)
             skins.append(skin)
         return skins
+
+
+def vertex_normals(p, t):
+    n = np.zeros_like(p)
+    f = np.cross(p[t[:, 1]] - p[t[:, 0]], p[t[:, 2]] - p[t[:, 0]])
+    for k in range(3):
+        np.add.at(n, t[:, k], f)
+    return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
 
 
 def smooth(w, tris, times):

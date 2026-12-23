@@ -72,7 +72,7 @@ export class LampGlow {
       const start = at.clone().addScaledVector(out, 0.14), land = at.clone().addScaledVector(out, 2.7).setY(0.1);
       // On the outside only: the wall it is on is that of the pane.
       add(HALO, start, half * 1.9, start, 0, p.color, 0.05, p.lightGroup, [[out.x, out.y, out.z, 0.1 - out.dot(start)]]);
-      add(BEAM, start, half * 0.95, land, half * 1.35, p.color, 0.085, p.lightGroup);
+      add(BEAM, start, half * 0.95, land, half * 1.35, p.color, 0.045, p.lightGroup);
       add(WINDOW_POOL, at.clone().addScaledVector(out, 0.9).setY(0), half, at.clone().addScaledVector(out, 4.4).setY(0), half * 1.9, p.color, 0.07, p.lightGroup);
     }
     for (const d of DOORWAYS) {

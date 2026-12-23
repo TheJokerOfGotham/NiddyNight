@@ -892,8 +892,18 @@ export class GameSession {
     this.effects.setEffectsVolume(v);
   }
 
+  /** Sound was switched on or off, by the menu or its key. */
+  onMuteToggled: (() => void) | null = null;
+
+  /** Lineup, warm-up and countdown: no round yet. */
+  get waiting(): boolean {
+    const phase = this.room?.phase;
+    return !phase || phase === "lobby" || phase === "countdown";
+  }
+
   toggleMute(): void {
     const muted = this.effects.toggleMute();
+    this.onMuteToggled?.();
     this.hud.setVolumeUI(this.effects.volume, muted, this.effects.ambientVolume, this.effects.effectsVolume);
     this.hud.flashNotice(muted ? "Sound off" : "Sound on");
   }
@@ -2423,6 +2433,7 @@ export class GameSession {
     this.dreadValue = smoothDread(this.dreadValue, target, dt);
     this.hud.setDread(vignetteOpacity(this.dreadValue));
     this.effects.setDread(this.dreadValue);
+    this.effects.setWaiting(this.waiting);
     // Each heartbeat makes the black edge throb (stronger the closer the hunter is).
     this.hud.setDreadPulse(this.dreadValue > 0.01 ? Math.min(1, this.dreadValue * 1.2) * this.effects.beatPulse() : 0);
     const downed = survivor && (this.status === "downed" || this.status === "carried");

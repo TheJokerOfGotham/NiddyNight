@@ -5,7 +5,7 @@
  *  - Title screen at 1280x720, 1920x1080 and 2560x1440: the wordmark
  *    and the menu fully on screen, no server warning, no overflow; joining on
  *    its own page; How to play and Settings by keyboard alone.
- *  - Menu music and sounds: both tracks take turns on the title screen and stop in a room; every
+ *  - Menu music and sounds: both tracks take turns on the title screen and play on in a room until the round; every
  *    menu action sounds once; a (pretend) controller taps, unless Vibration is off.
  *  - In-room lobby panel: code, roster with ready ticks, the
  *    Ready button (real click), the countdown.
@@ -186,7 +186,15 @@ for (const n of ["Bot1", "Bot2", "Bot3"]) {
   await b.init();
   bots.push(b);
 }
-check("title music: fades out and stops once in a room", await waitFor(async () => !(await menuAudio()).playing, 4000));
+const inRoom = await menuAudio();
+await sleep(1500);
+const later = await menuAudio();
+const roomBed = (await snap(page)).dread.audio.musicGain;
+check("menu music: plays on in the room, alone (the in-game music waits for the round)", inRoom.playing && later.playing && later.level === 1 && later.time !== inRoom.time && roomBed < 0.0005, `level ${later.level}, in-game music ${roomBed.toFixed(4)}`);
+await page.keyboard.press("KeyN");
+const keyMuted = await waitFor(async () => (await menuAudio()).master < 0.001, 2000);
+await page.keyboard.press("KeyN");
+check("the mute key in the room silences the menu music and brings it back", keyMuted && (await waitFor(async () => (await menuAudio()).master > 0.05, 2000)));
 type LineupDbg = { shown: boolean; slots: Array<{ id: string; kind: string; x: number; tag: string; tagVisible: boolean }> };
 const lineup = () => page.evaluate(() => (window as any).__niddy.lineup()) as Promise<LineupDbg>;
 // An invite link opens Join room with the code filled in.
@@ -311,6 +319,8 @@ const countdown = await waitFor(async () => !(await page.isHidden("#lp-countdown
 await page.screenshot({ path: `${OUT}/lobby-countdown.png` });
 check("all ready: a big countdown in the lobby panel", countdown);
 const live = await waitFor(async () => (await snap(page))?.phase === "active", 15000);
+const handover = await waitFor(async () => !(await menuAudio()).playing && (await snap(page)).dread.audio.musicGain > 0.001, 6000);
+check("the round starts: the menu music leaves and the in-game music comes in", handover);
 await sleep(500);
 check("the round starts: the lobby panel goes away", live && (await page.isHidden("#lobby-panel")));
 

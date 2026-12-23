@@ -23,7 +23,7 @@ Where things live. Important files only; paths are from the repository root.
 | Machines, prisons, gates positions | `shared/src/map/farm/sitePositions.ts`, `shared/src/map/farm/objectives.ts` | `tests/round-unit.ts` |
 | Doors, switches, devices | `shared/src/map/farm/interactives.ts` | `server/src/systems/InteractionSystem.ts` |
 | Character look or animation | `client/src/player/CharacterRig.ts`; first-person hands while downed: `client/src/player/CrawlHands.ts`; milking: `client/src/player/milkPose.ts`, `milking.ts` | `client/src/player/RemotePlayer.ts`, `client/src/core/GameSession.ts` |
-| Title music, menu sounds | `client/src/fx/MenuAudio.ts`, `client/src/ui/MenuNav.ts` (`onFeedback`) | [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) |
+| Menu music, menu sounds | `client/src/fx/MenuAudio.ts`, `client/src/ui/MenuNav.ts` (`onFeedback`) | [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) |
 | A sound | `client/src/fx/mix.ts` (how loud), `client/src/fx/Effects.ts` (when, and distance falloff), `client/src/fx/SoundBank.ts` and `client/public/assets/audio/` (the recordings) | — |
 | Lighting, shadows, sky, weather | `client/src/world/Environment.ts`, `client/src/world/ShadowRig.ts`, `client/src/world/LightView.ts`, `client/src/world/LampGlow.ts` (halos, shafts), `client/src/render/weather.ts` (what the weather is), `client/src/world/sky.ts`, `client/src/world/Rain.ts`, `client/src/world/Mist.ts` | `client/src/core/quality.ts`, `client/src/render/shadowFilter.ts` |
 | Ground, grass, stones and leaves | `client/src/world/ground.ts`, `client/src/world/decor.ts`, `client/src/world/clutter.ts` | `client/src/core/quality.ts`, `client/src/render/detailTextures.ts` |

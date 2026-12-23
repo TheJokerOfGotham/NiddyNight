@@ -34,6 +34,8 @@ One accent per object. Pure white and pure black are never used.
 One shared material: vertex colour × a greyscale detail pattern (planks, metal, fabric…). Shading is
 baked into the vertex colours: dark in corners and under things, a little lighter on worn edges.
 No gloss, normal maps, transparency or per-object materials.
+Living bodies have a material of their own (`flesh.ts`): the same kind of patterns (fur, cloth, leather, hair) laid on without uvs, with
+relief from Medium up and a soft shine on High. Skin is plain; it gets its life from the colours of the model.
 
 ## Light and air
 
@@ -48,10 +50,13 @@ No gloss, normal maps, transparency or per-object materials.
 
 ## Characters
 
-- **Survivors are cowboys:** creased tan hat, neckerchief, waistcoat, jeans, tooled boots, a friendly face, no
-  weapon. The player's colour is on the shirt, neckerchief, hat band and the back of the waistcoat.
-- **The hunter** is the dark opposite: long coat, black hat pulled low, a gaunt grey face with a scar through one
-  eye, embers behind slitted lids, a rag over the mouth, a spiked club.
+- **Survivors are cowboys:** black flat-brimmed hat with a feather, thick moustache, poncho with cream bands, bare
+  forearms, leather gloves, brown trousers with turn-ups, boots, no weapon. The player's colour is the poncho and the feather.
+- **The hunter** is the dark opposite: long coat with a torn hem and cape, collar up, a wide hat pulled low, a gaunt grey
+  face with a scar through one eye, embers behind slitted lids, a rag over the mouth, a spiked club.
+- **The dog** is a tricolour beagle, **the cows** black-and-white Holsteins (each with its own patches), **the horses**
+  saddled and bridled, each with its own coat.
+- **One skin, real proportions:** no joint shows a seam or a ball. Check a silhouette against photographs, not memory.
 - **Faces are sculpted, not assembled:** one skin with brow, sockets, nose, cheeks, lips and jaw, coloured from
   corner to corner, and eyeballs behind lids (`blender/scripts/face.py`).
 - The pickup is a joke and has to look like one: four odd wheels, loose parts that flap, repairs with whatever was lying about.

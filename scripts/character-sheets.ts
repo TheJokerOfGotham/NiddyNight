@@ -1,7 +1,7 @@
 /**
  * Contact sheets of people and animals from the dev preview page (client/preview.html):
  *   npm run preview:characters -- <out dir> [sheet ...]      (the client dev server must be running; CLIENT_URL)
- * Sheets: models, faces, cowboy, huntsman, swing, humans, poses, crawl, dog, cow, horse, gaits, rider, carry, stun, night.
+ * Sheets: models, faces, cowboy, huntsman, swing, humans, poses, crawl, dog, cow, horse, gaits, rider, carry, hands, stun, night.
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { chromium } from "playwright";
@@ -34,6 +34,7 @@ const sheets: Record<string, { shots: Shot[]; cols: number; w: number; h: number
   horseface: { cols: 4, w: 480, h: 420, shots: [...[0, 40, 90, 270].map((yaw) => ({ who: "horse" as const, state: "stand", yaw, zoom: 0.36 })), ...[40, 90].map((yaw) => ({ who: "horse1" as const, state: "look", yaw, zoom: 0.4 })), { who: "horse" as const, state: "stand", yaw: 40, zoom: 0.5, light: "night" as const }, { who: "horse" as const, state: "stand", yaw: 130 }] },
   rider: { cols: 6, w: 330, h: 360, shots: [...at("rider", "mount", over(0.02, 0.6, 6), { yaw: 60 }), ...at("rider", "buck", over(2, 0.62, 6), { yaw: 88 }), ...at("rider", "buck", over(2, 0.62, 6), { yaw: 25 }), ...at("rider", "rear", over(0.05, 0.8, 6), { yaw: 70 })] },
   carry: { cols: 5, w: 400, h: 420, shots: [0, 60, 120, 180, 270].map((yaw) => ({ who: "carry" as const, state: "idle", yaw })).concat([0, 60, 120, 180, 270].map((yaw) => ({ who: "carry" as const, state: "walk", t: 1.3, yaw })) as never) },
+  hands: { cols: 4, w: 480, h: 300, shots: at("pov", "crawl", over(1.5, 2, 4)) },
   stun: { cols: 4, w: 480, h: 300, shots: [...at("pov", "stunned", [0.02, 0.08, 0.2, 0.45, 0.8, 1.4, 2, 2.75]), ...at("hunter", "stunned", over(0.2, 2.4, 4), { yaw: 20 })] },
   night: { cols: 3, w: 560, h: 460, shots: [...ALL, "horse1" as Who].map((who) => ({ who, state: REST[who]!, yaw: 35, light: "night" as const })) },
 };

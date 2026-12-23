@@ -22,13 +22,13 @@ Where things live. Important files only; paths are from the repository root.
 | A building or area | `shared/src/map/farm/` | `tests/map-validation.ts`, `tests/routes.ts` |
 | Machines, prisons, gates positions | `shared/src/map/farm/sitePositions.ts`, `shared/src/map/farm/objectives.ts` | `tests/round-unit.ts` |
 | Doors, switches, devices | `shared/src/map/farm/interactives.ts` | `server/src/systems/InteractionSystem.ts` |
-| Character look or animation | `client/src/player/CharacterRig.ts`; first-person hands while downed: `client/src/player/CrawlHands.ts`; milking: `client/src/player/milkPose.ts`, `milking.ts` | `client/src/player/RemotePlayer.ts`, `client/src/core/GameSession.ts` |
+| Character look or animation | `client/src/player/CharacterRig.ts` (movement), `blender/scripts/models/survivor.py`, `hunter.py` (body), `client/src/render/flesh.ts` (shader); first-person hands while downed: `client/src/player/CrawlHands.ts`; milking: `client/src/player/milkPose.ts`, `milking.ts` | `client/src/player/RemotePlayer.ts`, `client/src/core/GameSession.ts` |
 | Menu music, menu sounds | `client/src/fx/MenuAudio.ts`, `client/src/ui/MenuNav.ts` (`onFeedback`) | [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) |
 | A sound | `client/src/fx/mix.ts` (how loud), `client/src/fx/Effects.ts` (when, and distance falloff), `client/src/fx/SoundBank.ts` and `client/public/assets/audio/` (the recordings) | — |
 | Lighting, shadows, sky, weather | `client/src/world/Environment.ts`, `client/src/world/ShadowRig.ts`, `client/src/world/LightView.ts`, `client/src/world/LampGlow.ts` (halos, shafts), `client/src/render/weather.ts` (what the weather is), `client/src/world/sky.ts`, `client/src/world/Rain.ts`, `client/src/world/Mist.ts` | `client/src/core/quality.ts`, `client/src/render/shadowFilter.ts` |
 | Ground, grass, stones and leaves | `client/src/world/ground.ts`, `client/src/world/decor.ts`, `client/src/world/clutter.ts` | `client/src/core/quality.ts`, `client/src/render/detailTextures.ts` |
 | How a model looks | `blender/scripts/models/`, then rebuild ([ASSET_PIPELINE](ASSET_PIPELINE.md)) | `client/src/assets/modelLibrary.ts`, `tests/models-unit.ts` |
-| How an animal moves | its view in `client/src/world/`, `client/src/world/gait.ts` (feet) | `blender/scripts/models/animals.py` |
+| How an animal moves | its view in `client/src/world/`, `client/src/world/gait.ts` (feet) | `blender/scripts/models/dog.py`, `cow.py`, `horse.py`; `client/src/render/flesh.ts` |
 
 ## `shared/src/`
 

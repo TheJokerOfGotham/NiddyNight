@@ -182,13 +182,15 @@ export function skinnedModel(name: string, o: SkinOptions): THREE.SkinnedMesh | 
 
 /**
  * A piece of a body as a plain mesh, for a view of one's own hands: what follows these bones, with `pivot`
- * (its place in the body as modelled) at the origin. Null if the bundle didn't load.
+ * (its place in the body as modelled) at the origin, without what has the tint slot `leave`. Null if the bundle didn't load.
  */
-export function bodyPiece(name: string, bones: string[], pivot: readonly [number, number, number], material: THREE.Material): THREE.Mesh | null {
+export function bodyPiece(name: string, bones: string[], pivot: readonly [number, number, number], material: THREE.Material, leave?: Surface): THREE.Mesh | null {
   if (!skinModel(name)) return null;
   const shape = () => {
-    const m = skinModel(name + SUFFIX[level]) ?? skinModel(name)!, own = new Set(bones.map((b) => m.bones.indexOf(b)));
+    // Close to the eye all the time: never the coarsest shapes.
+    const m = skinModel(name + SUFFIX[level === "low" ? "medium" : level]) ?? skinModel(name)!, own = new Set(bones.map((b) => m.bones.indexOf(b))), off = leave ? surfaceIndex(leave) : -1;
     const follows = (i: number) => {
+      if (m.surf.getY(i) === off) return false;
       let share = 0;
       for (let k = 0; k < 4; k++) if (own.has(m.bone.getComponent(i, k))) share += m.weight.getComponent(i, k);
       return share > 0.5;

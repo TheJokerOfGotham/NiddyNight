@@ -36,9 +36,7 @@ The same scripts run in an open Blender through the Blender MCP server: put `ble
 - No two faces in one plane (they flicker). `Model.drop_hidden()` removes faces nobody can see; `test:models`
   checks every model and the whole map; there are no exceptions.
 - Shapes already in world coordinates (`objectives.ts`) take a model with `skinnedAt()`.
-- Characters and animals: one model per moving part around the pivots of its view. A surface name is a tint slot
-  (`fabric` = the player's colour; see the head of `people.py` and `animals.py`), and `client/src/player/figure.ts`
-  binds the parts into one skinned mesh. An extra mesh goes on after `bakeSkinned`, or it is merged into the body.
+- Characters and animals are [skins](#skins).
 - A prop that rolls is round about its roll axis and centred on it (`test:rolling`). `PropView` presses what stands
   proud (a tap, a handle) in while it rolls, and leaves the keg's cradle behind.
 - The pickup is one body (`truck_body`) and the parts that shake loose, each about its own pivot in `TruckView`:
@@ -51,9 +49,31 @@ The same scripts run in an open Blender through the Blender MCP server: put `ble
   survey to read, not a pass or fail.
 - three.js strips dots from node names; `modelLibrary.ts` reads the original from `userData.name`.
 
+## Skins
+
+People and animals (`survivor.py`, `hunter.py`, `dog.py`, `cow.py`, `horse.py`) are one closed body each, made by `blender/scripts/flesh.py`:
+
+1. Bones, muscle and cloth are laid down as soft shapes (`ell`, `cone`, `path`), each belonging to a bone. They melt into one surface;
+   `surface(name)` starts another (a coat over a shirt), `trims` cut a hem, `folds` crease it.
+2. The surface is meshed and thinned to three levels: `<name>` (High), `<name>@medium`, `<name>@low`.
+3. Every corner follows the bones whose flesh is nearest. `apart` keeps things that only hang side by side from following each other
+   (a sleeve and the hip): check it with an arm raised.
+4. Faces, hats, tack and buttons are ordinary parts added with `add(part, bone)`.
+
+The pivots in the script and in the view (`CharacterRig.ts`, `DogView.ts`, `CowView.ts`, `HorseView.ts`) must be the same: the
+body is modelled in the pose the view builds its bones in. The view moves plain `Object3D`s; there are no animation clips.
+
+- `client/src/render/flesh.ts` draws them: `skinnedModel` puts a body on its bones and changes level with the quality setting,
+  `fleshMaterial` is the shader. A tint slot (`fabric`, `fur`…) takes a colour from the game; coat patches and woven bands are drawn per pixel.
+- What a player sees of their own hands is cut from the same body (`bodyPiece`), so there is no second model to keep in step.
+- `survivor.own` is the body seen from inside while milking: no head or chest, hands closed.
+- A bundle that didn't load is replaced by plain boxes (`bakeSkinned`).
+
+Look at every pose before a change is done: `npm run preview:characters` ([TESTING](TESTING.md)).
+
 ## How it reaches the player
 
-`npm run build` gzips the bundles in `client/dist` (`gzipModels` in `client/vite.config.ts`, 8.3 to 2.9 MB) under their
+`npm run build` gzips the bundles in `client/dist` (`gzipModels` in `client/vite.config.ts`, 14.5 to 5.7 MB) under their
 own names; `modelLibrary.ts` looks at the first bytes and unpacks what is still packed, so it doesn't matter whether
 the host does. A bundle that sends nothing for 8 s is given up and its models fall back to the code shapes; a slow one
 is waited for. New files in `client/public/assets` loaded by anything else must be left out of `gzipModels`.
@@ -75,8 +95,7 @@ Wind speeds in `wind.ts` must be multiples of 0.05 rad/s, or plants jump when it
 | Prop: small / medium / large | 500 / 800 / 1000, parts included |
 | Fixture | 1,000 typical, 2,500 for a hero piece; 90k for all placed ones |
 | Vehicle | 5,000 |
-| Animal | 3,000 |
-| Character | 6,500, half of it the head (one draw call each, six at most) |
+| Character or animal, High / Medium / Low | 18,000 / 12,000 / 5,500 (one draw call each) |
 | Tree (instanced) | 250 |
 | Bundle file | 2.5 MB |
 

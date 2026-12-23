@@ -32,7 +32,7 @@ export class CrawlHands {
       arm.rotation.set(Math.PI / 2, side * (Math.PI / 2 - 0.25), 0);
       arm.position.z = -0.06;
       arm.scale.setScalar(1.2);
-      const s = side < 0 ? "l" : "r", mesh = bodyPiece("survivor", [`elbow.${s}`, `hand.${s}`], [side * 0.26, 1.06, 0], this.material)
+      const s = side < 0 ? "l" : "r", mesh = bodyPiece("survivor", [`arm.${s}`, `elbow.${s}`, `hand.${s}`], [side * 0.26, 1.06, 0], this.material, "fabric")
         ?? new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.38, 0.09).translate(0, -0.19, 0), new THREE.MeshLambertMaterial({ color: 0xb08a6e }));
       mesh.renderOrder = 999;
       mesh.frustumCulled = false;

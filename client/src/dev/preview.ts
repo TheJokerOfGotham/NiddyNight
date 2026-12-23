@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { COW, CowMode, DogMode, HORSES, HorseMode } from "@niddynight/shared";
 import { loadModels } from "../assets/modelLibrary.js";
 import { CharacterRig, type RigAction } from "../player/CharacterRig.js";
+import { CrawlHands } from "../player/CrawlHands.js";
 import { clubInHand } from "../player/clubInHand.js";
 import { DazedView } from "../player/dazed.js";
 import { RemotePlayer } from "../player/RemotePlayer.js";
@@ -76,6 +77,13 @@ function subject(scene: THREE.Scene, shot: Shot): Subject {
       },
       dispose: () => rig.dispose(),
     };
+  }
+  if (shot.who === "pov" && state === "crawl") {
+    // A downed survivor's own hands.
+    const hands = new CrawlHands(scene), eye = new THREE.PerspectiveCamera();
+    eye.position.set(0, 0.45, 0);
+    eye.rotation.x = -0.12;
+    return { root: new THREE.Object3D(), size: 1, height: 0.45, face: new THREE.Vector3(), eye, step: (dt) => hands.update(dt, eye, true, 0.6, 0.6), dispose: () => hands.dispose() };
   }
   if (shot.who === "pov") {
     // The hunter's own view of a stun, looking at a cow.

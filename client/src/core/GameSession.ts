@@ -2,7 +2,9 @@ import RAPIER from "@dimforge/rapier3d-compat";
 import * as THREE from "three";
 import {
   BALANCE,
-  HUNTER_FORM,
+  HEAD_JUMP_DRAW_TICKS,
+  headJumpCrown,
+  headJumpReach,
   STAMINA,
   Button,
   ClientMessage,
@@ -750,7 +752,7 @@ export class GameSession {
     state.bodies?.forEach((b, id) => { if (id !== this.selfId && b.prop !== NO_PROP) this.occupied.add(b.prop); });
 
     if (pub && myBody) {
-      const src: LocalSource = { ...copyBody(myBody), role: pub.role, spawnSeq: pub.spawnSeq, quick: state.shortTimers };
+      const src: LocalSource = { ...copyBody(myBody), role: pub.role, spawnSeq: pub.spawnSeq, carrying: state.teams?.get(this.selfId)?.carrying ?? false, quick: state.shortTimers };
       if (!this.local) {
         this.local = new LocalPlayer(src);
         this.propState.forEach((p, id) => this.local!.syncProp(id, p));
@@ -2049,24 +2051,32 @@ export class GameSession {
    */
   /**
    * Aiming aid for the head-jump: we're a prop in the air, still above the crown of a hunter
-   * we can see, and inside the landing zone horizontally (the same rule the server applies,
-   * on our predicted position; it only shows where to land and decides nothing).
+   * we can see, and inside the landing zone horizontally (the same rule the server applies, to
+   * the hunter as drawn and to where they should be by now; it only shows where to land and
+   * decides nothing). Ping beyond the server's cap isn't made up for: the drawn hunter is then
+   * that much too late, and the zone lies ahead of them.
    */
   private updateHeadJumpCue(): void {
     const local = this.local;
     let on = false;
     if (local && local.form.type && this.inPlay && this.role === "survivor" && this.status === "active" && this.room?.phase === "active" && !local.state.grounded) {
-      const H = BALANCE.headJump;
-      const base = this.renderPos.y + local.form.centerToBase;
-      const reach = HUNTER_FORM.shape.radius + H.overlap * local.form.shape.radius;
+      const { x, y, z } = this.renderPos;
+      const base = y + local.form.centerToBase, reach = headJumpReach(local.form.shape.radius);
+      const late = Math.max(0, this.latestPing - BALANCE.headJump.maxPingTicks * FIXED_DT_MS);
+      const share = late / (this.latestPing + HEAD_JUMP_DRAW_TICKS * FIXED_DT_MS), now = this.cuePose;
       for (const r of this.remotes.values()) {
         if (r.role !== "hunter" || !r.isPresent) continue;
-        const crown = r.renderPos.y + HUNTER_FORM.shape.halfHeight + HUNTER_FORM.shape.radius - H.crownDrop;
-        if (base > crown && Math.hypot(this.renderPos.x - r.renderPos.x, this.renderPos.z - r.renderPos.z) <= reach) { on = true; break; }
+        const p = r.renderPos;
+        if (r.latestPose(this.latestPing + SIM_TICKS_PER_INPUT_SEND * FIXED_DT_MS, now) === null) continue;
+        const dx = now.x - p.x, dz = now.z - p.z;
+        on = (base > headJumpCrown(p.y) && Math.hypot(x - p.x - dx * share, z - p.z - dz * share) <= reach)
+          || (base > headJumpCrown(now.y) && Math.hypot(x - now.x, z - now.z) <= reach);
+        if (on) break;
       }
     }
     this.hud.setHeadJumpCue(on);
   }
+  private readonly cuePose = { x: 0, y: 0, z: 0, heading: 0, tiltX: 0, tiltZ: 0 };
 
   private updateCrosshair(): void {
     const local = this.local!;

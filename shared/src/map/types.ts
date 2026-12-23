@@ -273,7 +273,7 @@ export interface MapDefinition {
   props: PropInstance[];
   /** Feet positions (lobby / warm-up). */
   spawnPoints: Vec3[];
-  /** Match start: the hunter's spawn(s) and the survivors' spawns spread over the map (feet positions). */
+  /** Match start: the pools the server draws the hunter's and the survivors' spawns from (feet positions; see SpawnSystem). */
   roleSpawns: { hunter: Vec3[]; survivor: Vec3[] };
   /** Machines, prisons and escape doors (see farm/objectives.ts). */
   round: RoundSites;

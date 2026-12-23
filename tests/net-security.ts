@@ -302,7 +302,7 @@ try {
 
   // Down S2 (disguised) and capture: the hunter must never learn "downed".
   const v = S2;
-  for (let i = 0; i < 6 && v.server.status === "active"; i++) {
+  for (let i = 0; i < 9 && v.server.status === "active"; i++) {
     await tp(H, [v.server.x, 0, v.server.z + 1.6]);
     const aim = H.aimAtPlayer(v.id);
     await H.swing(aim.yaw, aim.pitch);
@@ -413,7 +413,7 @@ try {
   const evBefore = spectator.events.length;
   await tp(S4, [-6, 0, -12]);
   await disguise(S4, "drum", [-6.5, 3]);
-  for (let i = 0; i < 6 && S4.server.status === "active"; i++) {
+  for (let i = 0; i < 9 && S4.server.status === "active"; i++) {
     await tp(H, [S4.server.x, 0, S4.server.z + 1.6]);
     const a = H.aimAtPlayer(S4.id);
     await H.swing(a.yaw, a.pitch);

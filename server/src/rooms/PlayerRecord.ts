@@ -32,6 +32,10 @@ export class PlayerRecord implements MoveState {
   /** Health of the current disguise (0 in human form); see BALANCE.propHealth. */
   propHealth = 0;
   // server only
+  /** Full pool of that disguise, the share of it left (kept after reverting), and whether the last damage went there. */
+  propMax = 0;
+  propWear = 1;
+  poolHit = false;
   /** Tick of the last damage (or rescue / getting up): human health regenerates only well after it. */
   lastHurtTick = -Infinity;
   /** Fractional human health regenerated but not yet whole. */
@@ -91,6 +95,8 @@ export class PlayerRecord implements MoveState {
   pose = 0;
   poseTicks = 0;
   rollHeld = false;
+  jumpHeld = false;
+  airJumped = false;
   steer = 0;
   scanTick = 0;
   /** Disguised: the copy's prop flags (PROP_FLAG; mirrored from PropActions). */

@@ -19,15 +19,19 @@ Read the one section you need. Behaviour is described at length in the linked RE
   aim and outlines all read it, so change it there. After moving a body outside `stepMovement`, put its
   collider back with `placeCollider`, not at the upright height. Slippery shapes (`PhysicsWorld.slippery`)
   are never ground: `slideOff` takes a body off them.
+  A prop's one air jump (`airJumped`) comes back only through `setGrounded`, after a move that ended on
+  something; `PlayerBodies.setForm` keeps it through form changes. A state that depends on the player's
+  situation (crawling, carrying) is picked per step by `moveParams`, never stored on the body.
 - **Extend:** a new way of moving is a form (`formFor` in `shared/src/props/physics.ts`) with its own `MoveParams`.
 - **Tests:** `test:physics`, `test:prop-physics`, `test:clock`, `test:separation`, `test:solid`; with a server, `test:net`.
 - **More:** [README › Multiplayer synchronisation](../README.md#multiplayer-synchronisation)
 
 ## Match lifecycle and roles
 
-- **Code:** `server/src/systems/MatchSystem.ts`, `NiddyRoom.updateMatch`; client `client/src/ui/LineupView.ts`, `client/src/ui/Lobby.ts`
+- **Code:** `server/src/systems/MatchSystem.ts`, `server/src/systems/SpawnSystem.ts` (random spawns), `NiddyRoom.updateMatch`; client `client/src/ui/LineupView.ts`, `client/src/ui/Lobby.ts`
 - **State:** phase (`lobby → countdown → preparation → active → ended → lobby`), role picks, winner.
-- **Constraints:** exactly one hunter pick; roles are locked during a match; `MatchSystem` returns
+- **Constraints:** spawns are drawn on the server from the map's pools and never announced; a new
+  point must pass `test:map`; exactly one hunter pick; roles are locked during a match; `MatchSystem` returns
   events and the room performs the side effects. **Anything with per-round state must be reset on
   both `start` and `reset`, and cleaned up in `NiddyRoom.onLeave`.**
 - **Tests:** `test:match`, `test:social`; `test:net-match`, `test:net-lobby`
@@ -57,13 +61,15 @@ Read the one section you need. Behaviour is described at length in the linked RE
 
 ## Combat, health and head-jump
 
-- **Code:** `server/src/systems/CombatSystem.ts`, `server/src/systems/HealthSystem.ts`, `server/src/systems/HeadJumpSystem.ts`, `server/src/systems/PingMeter.ts` (the hunter's ping); orchestration in `NiddyRoom.swing` / `hurt`
+- **Code:** `server/src/systems/CombatSystem.ts`, `server/src/systems/HealthSystem.ts`, `server/src/systems/HeadJumpSystem.ts`, `server/src/systems/PingMeter.ts` (each player's ping), `server/src/systems/MotionHistory.ts` (where bodies were); head-jump geometry in `shared/src/headJump.ts`; orchestration in `NiddyRoom.swing` / `hurt`
 - **State:** swing cooldown, human and disguise health pools, stun (in the hunter's `MoveState.stun`).
 - **Constraints:** a swing's broadcast is identical for a wall, a prop, a decoy or a survivor;
-  only the hunter is told the health of a survivor or decoy they hit (`NiddyRoom.reportHits`, the
-  same for both, and as if a survivor had drunk no milk, `seenByHunter`; drawn by `client/src/ui/HitHealth.ts`);
-  health never refills by transforming; head-jump is a crossing test because colliders are
-  sensors; a swing is swept over the target's last `BALANCE.melee.sweepTicks` server ticks (a
+  only the hunter is told what a survivor or decoy they hit has left (`NiddyRoom.reportHits`, `seenByHunter`;
+  drawn by `client/src/ui/HitHealth.ts`): a copy's disguise pool, the same as a decoy's hit for hit, or in human
+  form health as if they had drunk no milk; a disguise takes all damage and its break costs a fixed penalty
+  (`HealthRules.hurt`); transforming never refills health nor mends a worn disguise (`propWear`); head-jump is a crossing test because colliders are
+  sensors, against the hunter now or as the jumper saw them (interpolation delay plus the jumper's
+  measured ping, at most `BALANCE.headJump.maxPingTicks`; the client's landing cue uses the same functions); a swing is swept over the target's last `BALANCE.melee.sweepTicks` server ticks (a
   fixed window, never client-claimed), moved back by the hunter's ping as the server measured it (at most
   `maxPingTicks`), and still needs the target in sight now.
 - **Tests:** `test:match`, `test:headjump`, `test:prop-physics`; `test:net-match`, `test:net-lag`
@@ -75,7 +81,8 @@ Read the one section you need. Behaviour is described at length in the linked RE
 - **Constraints:** scan results are `{count, quadrants}` and nothing more; scan and slam both
   measure 3D distance from the hunter's body centre (the slam also needs line of sight, the scan
   doesn't), and the slam's visuals show its real radius; decoys are bodies in
-  `PlayerBodies` with no input and are removed on round end and owner leave.
+  `PlayerBodies` with no input and are removed on round end and owner leave. A decoy has the disguise pool of
+  the prop it copies, as worn as its owner's, and is downed (frozen) when it is empty.
 - **Tests:** `test:chaos`; `test:net-chaos`
 - **More:** [README › Abilities](../README.md#abilities-milestone-6)
 
@@ -161,7 +168,7 @@ Read the one section you need. Behaviour is described at length in the linked RE
   press of a movement key, jump or E gets them up.
 - **Constraints:** a cow reacts to the hunter only; `CowSystem` is never even given anyone else. `cows` is gated for
   survivors too, because a restless cow gives the hunter's place away. Any new source of damage must go
-  through `takeDamage`, or it skips the milk. The cows' colliders are part of the map (`dairy.ts`, plain boxes, so
+  through `takeDamage`, or it skips the disguise and the milk. The cows' colliders are part of the map (`dairy.ts`, plain boxes, so
   headings are north or south only), and `placementKeepOut` keeps seeded props off them and their stools. The stool
   and bucket of a milking are not props: the loose ones may be players.
 - **Tests:** `test:cow`; `test:net-cow` (needs a `TEST_HOOKS=1` server)

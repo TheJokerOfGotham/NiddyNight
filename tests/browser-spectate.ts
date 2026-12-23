@@ -111,7 +111,7 @@ try {
   }
   /** The hunter bot downs Alice (swings from 1.6 m) and captures her. */
   async function downAndCapture(): Promise<boolean> {
-    for (let i = 0; i < 8 && aliceSeen().status === "active"; i++) {
+    for (let i = 0; i < 10 && aliceSeen().status === "active"; i++) {
       const a = aliceSeen();
       await botTo(H, [a.x, 0, a.z + 1.6]);
       const aim = aimAtAlice();
@@ -197,12 +197,11 @@ try {
   await page.screenshot({ path: `${OUT}/02-switched.png` });
 
   // The watched teammate is captured: they drop off the list and the camera moves to someone still in play.
-  // (A crate: a small disguise would break before they go down.)
   await botTo(thirdBot, [crate.pos[0] + 1.8, crate.pos[1], crate.pos[2]]);
   const tr = await thirdBot.transform(crate.id, { force: true });
   await thirdBot.settle(20);
   const caughtBefore = `${thirdBot.server.status}${tr.ok ? " (disguised)" : ` (${tr.code})`}`;
-  for (let i = 0; i < 8 && thirdBot.server.status === "active"; i++) {
+  for (let i = 0; i < 10 && thirdBot.server.status === "active"; i++) {
     await botTo(H, [thirdBot.server.x, 0, thirdBot.server.z + 1.6]);
     const aim = H.aimAtPlayer(third);
     await H.swing(aim.yaw, aim.pitch);

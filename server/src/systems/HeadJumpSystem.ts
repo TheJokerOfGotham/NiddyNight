@@ -1,5 +1,6 @@
-import { BALANCE, HUNTER_FORM, NO_PROP } from "@niddynight/shared";
+import { BALANCE, NO_PROP, headJumpCrown, headJumpDrift, headJumpReach, headJumpRewind, type MoveState } from "@niddynight/shared";
 import type { PlayerBodies } from "../physics/PlayerBodies.js";
+import type { MotionHistory } from "./MotionHistory.js";
 
 /** What the head-jump rules need to know about a player (or a decoy). */
 export interface HeadJumpPlayer {
@@ -31,9 +32,17 @@ interface JumperState {
  * has moved) it looks for a disguised survivor whose base passed down through
  * the hunter's crown while overlapping the hunter horizontally. Player
  * colliders are sensors (they pass through each other), so this is a crossing
- * test, not a contact: it fires once per descent, and a jumper must touch the
- * ground again before another landing counts. Stun state lives in the hunter's
- * MoveState (`stun`), counted down by the shared movement step.
+ * test, not a contact: above the crown a tick ago, at or below it now, each
+ * against the crown of its own tick (the hunter may be jumping too). It fires
+ * once per descent, and a jumper must touch the ground again before another
+ * landing counts. Stun state lives in the hunter's MoveState (`stun`), counted
+ * down by the shared movement step.
+ *
+ * The hunter counts where they are, and where the jumper saw them: drawn in the
+ * past, by the interpolation delay and the jumper's ping (measured by the
+ * server, capped; `headJumpRewind`). The rewound position comes from the
+ * server's own history, never across a teleport, and the jumper must be no
+ * further from the hunter's present position than a sprint over that time explains.
  */
 export class HeadJumpSystem {
   private readonly jumpers = new Map<string, JumperState>();
@@ -43,7 +52,8 @@ export class HeadJumpSystem {
   /** Per survivor, between successful head-jumps. Testing branch: the room's Short timers switch sets it. */
   cooldownTicks: number = BALANCE.headJump.cooldownTicks;
 
-  constructor(private readonly bodies: PlayerBodies) {}
+  /** `history` must hold this tick already when `update` runs. Without one, only the hunter's present position counts. */
+  constructor(private readonly bodies: PlayerBodies, private readonly history: MotionHistory | null = null) {}
 
   /** A hunter's stun ticks left (0 = free). */
   stunOf(id: string): number {
@@ -74,11 +84,12 @@ export class HeadJumpSystem {
   /**
    * One tick. Returns what happened; a "stun" has already stunned the hunter,
    * and the caller makes them drop whoever they carry and sends feedback.
+   * `pingTicks`: a jumper's round trip as the server measured it.
    */
-  update(tick: number, players: ReadonlyMap<string, HeadJumpPlayer>, active: boolean): HeadJumpOutcome[] {
+  update(tick: number, players: ReadonlyMap<string, HeadJumpPlayer>, active: boolean, pingTicks: (id: string) => number = () => 0): HeadJumpOutcome[] {
     const H = BALANCE.headJump;
     const out: HeadJumpOutcome[] = [];
-    const hunters: Array<[string, { x: number; y: number; z: number }]> = [];
+    const hunters: Array<[string, MoveState]> = [];
     for (const [id, p] of players) {
       if (p.role !== "hunter" || !p.alive || !p.connected) continue;
       const b = this.bodies.get(id);
@@ -107,11 +118,16 @@ export class HeadJumpSystem {
         continue;
       }
       if (!active || hunters.length === 0 || s.vy > -H.minFallSpeed) continue;
-      const radius = body.form.shape.radius;
+      const reach = headJumpReach(body.form.shape.radius);
+      const back = headJumpRewind(pingTicks(id));
       for (const [hid, hs] of hunters) {
-        const crown = hs.y + HUNTER_FORM.shape.halfHeight + HUNTER_FORM.shape.radius - H.crownDrop;
-        if (!(prevBase > crown && base <= crown)) continue;
-        if (Math.hypot(s.x - hs.x, s.z - hs.z) > HUNTER_FORM.shape.radius + H.overlap * radius) continue;
+        // Where they are (just placed there: as if they had stood there); else where the jumper saw them, if they can have come from there.
+        let crown = this.landing(prevBase, base, s, reach, hs, this.history?.at(hid, tick, 1) ?? hs);
+        if (crown === null && this.history && Math.hypot(s.x - hs.x, s.z - hs.z) <= reach + headJumpDrift(back)) {
+          const seen = this.history.at(hid, tick, back), before = this.history.at(hid, tick, back + 1);
+          if (seen && before) crown = this.landing(prevBase, base, s, reach, seen, before);
+        }
+        if (crown === null) continue;
         j.spent = true;
         // Bounce off the head (the client reconciles to this like any server-side push).
         s.vy = Math.fround(H.bounceSpeed);
@@ -134,6 +150,13 @@ export class HeadJumpSystem {
     }
     for (const id of [...this.jumpers.keys()]) if (!players.has(id)) this.jumpers.delete(id);
     return out;
+  }
+
+  /** The crown a jumper's base came down through, on a hunter at `h` who was at `before` a tick earlier; null if it didn't. */
+  private landing(prevBase: number, base: number, at: MoveState, reach: number, h: MoveState, before: MoveState): number | null {
+    const crown = headJumpCrown(h.y);
+    if (!(prevBase > headJumpCrown(before.y) && base <= crown)) return null;
+    return Math.hypot(at.x - h.x, at.z - h.z) <= reach ? crown : null;
   }
 
   /** Stuns a hunter for exactly `stunTicks` (cancelling a slam in progress); immunity starts when it ends. */

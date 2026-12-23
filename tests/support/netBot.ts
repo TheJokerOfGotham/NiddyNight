@@ -10,8 +10,8 @@ import type { Room } from "@colyseus/sdk";
 import type RAPIER from "@dimforge/rapier3d-compat";
 import {
   Button, ClientMessage, FARM_MAP, FIXED_DT, HUMAN_FORM, NO_PROP, PLAYER_CENTER_HEIGHT, PropColliders, DoorColliders, ServerMessage, TRACTOR, TRUCK, TractorCollider,
-  allowedButtons, insideRect, createFormCollider, createMoveState, createPhysicsWorld, encodeInputFrame, findTransformTarget, formFor, propType, setColliderForm, stepMovement, viewOrigin,
-  type AttackMessage, type DriveInput, type FormSpec, type HitMessage, type HurtMessage, type InputFrame, type MoveState, type NetRoomState, type NoticeMessage, type PhysicsWorld,
+  allowedButtons, insideRect, createFormCollider, createMoveState, createPhysicsWorld, encodeInputFrame, findTransformTarget, formFor, moveParams, propType, setColliderForm, stepMovement, viewOrigin,
+  type AttackMessage, type DriveInput, type FormSpec, type HitMessage, type HurtMessage, type InputFrame, type MoveParams, type MoveState, type NetRoomState, type NoticeMessage, type PhysicsWorld,
   type Role, type RoundEventMessage, type SurvivorStatus, type ScanResultMessage, type SkillCheckMessage, type VoiceSignalIn,
 } from "@niddynight/shared";
 
@@ -28,10 +28,10 @@ export type Seen = {
   name: string; colorIndex: number; connected: boolean; role: Role; alive: boolean; ready: boolean; spawnSeq: number; publicStatus: string; hunts: number; pick: string; mic: string;
   hasBody: boolean; hasTeam: boolean;
   x: number; y: number; z: number; vx: number; vy: number; vz: number; grounded: boolean; heading: number; tiltX: number; tiltZ: number; tiltVX: number; tiltVZ: number;
-  skillCd: number; skillTicks: number; stun: number; pose: number; poseTicks: number; yaw: number; pitch: number; sprinting: boolean; ack: number; prop: number; scanTick: number; flags: number; downed: boolean; rollHeld: boolean; steer: number; driving: boolean; truck: boolean; riding: number; milking: number; drinking: boolean;
+  skillCd: number; skillTicks: number; stun: number; pose: number; poseTicks: number; yaw: number; pitch: number; sprinting: boolean; ack: number; prop: number; scanTick: number; flags: number; downed: boolean; rollHeld: boolean; jumpHeld: boolean; airJumped: boolean; steer: number; driving: boolean; truck: boolean; riding: number; milking: number; drinking: boolean;
   health: number; status: string; captures: number; action: string; actionProgress: number; protectedUntil: number; abilityReadyTick: number; decoysLeft: number; propHealth: number; carrying: boolean; tractorUsed: boolean; tractorFuel: number; milkHealth: number; milked: boolean; milkProgress: number; downedTick: number; recoverTick: number;
 };
-const BODY_KEYS = ["x", "y", "z", "vx", "vy", "vz", "grounded", "heading", "tiltX", "tiltZ", "tiltVX", "tiltVZ", "skillCd", "skillTicks", "stun", "pose", "poseTicks", "yaw", "pitch", "sprinting", "ack", "prop", "scanTick", "flags", "downed", "rollHeld", "steer", "driving", "truck", "riding", "milking", "drinking"] as const;
+const BODY_KEYS = ["x", "y", "z", "vx", "vy", "vz", "grounded", "heading", "tiltX", "tiltZ", "tiltVX", "tiltVZ", "skillCd", "skillTicks", "stun", "pose", "poseTicks", "yaw", "pitch", "sprinting", "ack", "prop", "scanTick", "flags", "downed", "rollHeld", "jumpHeld", "airJumped", "steer", "driving", "truck", "riding", "milking", "drinking"] as const;
 const TEAM_KEYS = ["health", "status", "captures", "action", "actionProgress", "protectedUntil", "abilityReadyTick", "decoysLeft", "propHealth", "carrying", "tractorUsed", "tractorFuel", "milkHealth", "milked", "milkProgress", "downedTick", "recoverTick"] as const;
 const PUBLIC_KEYS = ["name", "colorIndex", "connected", "role", "alive", "ready", "spawnSeq", "publicStatus", "hunts", "pick", "mic", "lineup"] as const;
 
@@ -166,6 +166,12 @@ export class NetBot {
   /** On a horse or at a cow: the server holds our body. */
   private riding = false;
 
+  /** As LocalPlayer: a downed survivor crawls, a hunter carrying someone is slower. */
+  private get params(): MoveParams {
+    const s = this.server;
+    return moveParams(this.form, s.downed ?? false, s.carrying ?? false);
+  }
+
   /** Same algorithm as client/src/player/LocalPlayer.reconcile(). */
   private reconcile(): void {
     this.syncProps();
@@ -181,10 +187,10 @@ export class NetBot {
       setColliderForm(this.collider, this.form);
     }
     const before = { x: this.state.x, y: this.state.y, z: this.state.z, tiltX: this.state.tiltX, tiltZ: this.state.tiltZ };
-    Object.assign(this.state, { x: s.x, y: s.y, z: s.z, vx: s.vx, vy: s.vy, vz: s.vz, grounded: s.grounded, heading: s.heading, tiltX: s.tiltX, tiltZ: s.tiltZ, tiltVX: s.tiltVX, tiltVZ: s.tiltVZ, skillCd: s.skillCd, skillTicks: s.skillTicks, stun: s.stun ?? 0, pose: s.pose ?? 0, poseTicks: s.poseTicks ?? 0, rollHeld: s.rollHeld ?? false, steer: s.steer ?? 0 });
+    Object.assign(this.state, { x: s.x, y: s.y, z: s.z, vx: s.vx, vy: s.vy, vz: s.vz, grounded: s.grounded, heading: s.heading, tiltX: s.tiltX, tiltZ: s.tiltZ, tiltVX: s.tiltVX, tiltVZ: s.tiltVZ, skillCd: s.skillCd, skillTicks: s.skillTicks, stun: s.stun ?? 0, pose: s.pose ?? 0, poseTicks: s.poseTicks ?? 0, rollHeld: s.rollHeld ?? false, jumpHeld: s.jumpHeld ?? false, airJumped: s.airJumped ?? false, steer: s.steer ?? 0 });
     const held = !!s.riding || !!s.milking, seated = held || this.riding;
     this.riding = held;
-    if (!this.riding) for (const p of this.pending) stepMovement(this.phys, this.collider, this.state, p, FIXED_DT, this.form.params);
+    if (!this.riding) for (const p of this.pending) stepMovement(this.phys, this.collider, this.state, p, FIXED_DT, this.params);
     if (formChanged || seated) return; // moving into/out of a prop (or a server teleport) is not a misprediction
     this.maxTiltError = Math.max(this.maxTiltError, Math.abs(before.tiltX - this.state.tiltX), Math.abs(before.tiltZ - this.state.tiltZ));
     const err = Math.hypot(before.x - this.state.x, before.y - this.state.y, before.z - this.state.z);
@@ -211,12 +217,12 @@ export class NetBot {
     }
     // The same role/state rules as the server and the browser client (held hunter, downed survivor).
     const s = this.server;
-    buttons &= allowedButtons(s.role as Role, s.status as SurvivorStatus, this.room.state.phase);
+    buttons &= allowedButtons(s.role as Role, s.status as SurvivorStatus, this.room.state.phase, s.carrying ?? false);
     const frames: unknown[] = [];
     for (let k = 0; k < 2; k++) {
       let b = k === 0 ? buttons : buttons & ~Button.Attack; // a swing is one frame
       b = this.answerSkillCheck(b, this.seq + 1);
-      if (!this.riding) stepMovement(this.phys, this.collider, this.state, { buttons: b, yaw, pitch, drive: this.drive }, FIXED_DT, this.form.params);
+      if (!this.riding) stepMovement(this.phys, this.collider, this.state, { buttons: b, yaw, pitch, drive: this.drive }, FIXED_DT, this.params);
       const seq = ++this.seq;
       const frame: InputFrame = k === 0 && target !== undefined ? [seq, b, yaw, pitch, target] : encodeInputFrame(seq, { buttons: b, yaw, pitch, drive: this.drive });
       frames.push(k === 0 && raw ? [seq, ...raw] : frame);

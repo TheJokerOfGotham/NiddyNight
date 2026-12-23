@@ -1,5 +1,5 @@
 import RAPIER from "@dimforge/rapier3d-compat";
-import { CRAWL_MOVE, HUMAN_MOVE, HUNTER_MOVE, HUNTER_MOVE_QUICK, PLAYER_CENTER_HEIGHT, PLAYER_SHAPE, TRACTOR_MOVE, TRUCK_MOVE, type MoveParams } from "../constants/movement.js";
+import { CRAWL_MOVE, HUMAN_MOVE, HUNTER_CARRY_MOVE, HUNTER_CARRY_MOVE_QUICK, HUNTER_MOVE, HUNTER_MOVE_QUICK, PLAYER_CENTER_HEIGHT, PLAYER_SHAPE, TRACTOR_MOVE, TRUCK_MOVE, type MoveParams } from "../constants/movement.js";
 import type { Role } from "../types/player.js";
 import { NO_PROP, POSE, PROP_RULES, ROLLING } from "../constants/props.js";
 import type { PhysicsWorld } from "../physics/world.js";
@@ -126,10 +126,15 @@ export const TRUCK_FORM: FormSpec = {
 
 /**
  * The movement parameters a body steps with: its form's, except a downed survivor
- * (always in human form) crawls. Server and client prediction both choose through here.
+ * (always in human form) crawls and a hunter carrying a survivor is slower. Server and
+ * client prediction both choose through here, afresh for every step: nothing is stored on
+ * the body, so a slowdown can't stack or outlive its reason.
  */
-export function moveParams(form: FormSpec, downed: boolean): MoveParams {
-  return downed && !form.type && !form.params.vehicle ? CRAWL_MOVE : form.params;
+export function moveParams(form: FormSpec, downed: boolean, carrying = false): MoveParams {
+  if (downed && !form.type && !form.params.vehicle) return CRAWL_MOVE;
+  if (carrying && form.params === HUNTER_MOVE) return HUNTER_CARRY_MOVE;
+  if (carrying && form.params === HUNTER_MOVE_QUICK) return HUNTER_CARRY_MOVE_QUICK;
+  return form.params;
 }
 
 /** A player's form from their networked role, prop and whether they are driving (`truck`: the pickup, not the tractor; `quick`: testing branch, Short timers). */

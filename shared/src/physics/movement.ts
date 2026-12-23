@@ -35,6 +35,10 @@ export function stepMovement(
   const rollDown = (input.buttons & Button.Roll) !== 0;
   if (!rollDown) state.rollHeld = false;
   const rollPressed = rollDown && !state.rollHeld;
+  // The air jump takes a press made on this very step, in any pose or form.
+  const jumpDown = (input.buttons & Button.Jump) !== 0;
+  const jumpPressed = jumpDown && !state.jumpHeld;
+  state.jumpHeld = jumpDown;
   if (params.vehicle) {
     stepVehicle(phys, collider, state, input, dt, params, params.vehicle);
     return;
@@ -125,8 +129,13 @@ export function stepMovement(
 
   // --- Vertical: jump and gravity. Holding jump re-jumps on landing. ---
   const jumped = state.grounded && (b & Button.Jump) !== 0;
+  // Disguised: one more in the air, on a fresh press (also after walking off a ledge).
+  const airJumped = !jumped && !state.grounded && jumpPressed && (b & Button.Jump) !== 0 && !state.airJumped && params.airJumpSpeed > 0;
   if (jumped) {
     state.vy = params.jumpSpeed;
+  } else if (airJumped) {
+    state.vy = params.airJumpSpeed;
+    state.airJumped = true;
   }
   state.vy = Math.max(state.vy - MOVEMENT.gravity * dt, -MOVEMENT.maxFallSpeed);
   const fallSpeed = Math.max(0, -state.vy);
@@ -178,7 +187,7 @@ export function stepMovement(
   } else if (state.vy > 0 && moved.y < desired.y - 1e-4) {
     state.vy = 0; // bumped head on a ceiling
   }
-  state.grounded = groundedNow;
+  setGrounded(state, groundedNow);
 
   // Top-heavy props (a ladder) running into a wall hard enough go over, toward the wall.
   if (pose && params.tip && params.tip.bumpTopple > 0 && hitWall && groundedNow && grounded0) {
@@ -194,7 +203,7 @@ export function stepMovement(
   if (params.tip) {
     const landed = !grounded0 && groundedNow;
     // Only a real landing (from a jump or a drop) can tip it over, not the little hop of a knockback.
-    const topple = stepTip(state, params.tip, state.vx - vx0, state.vz - vz0, jumped ? { vx: vx0, vz: vz0 } : null, landed && fallSpeed >= TIPPING.toppleMinFall, landed ? Math.min(fallSpeed, TIPPING.maxLandingFall) : 0, dt);
+    const topple = stepTip(state, params.tip, state.vx - vx0, state.vz - vz0, jumped || airJumped ? { vx: vx0, vz: vz0 } : null, landed && fallSpeed >= TIPPING.toppleMinFall, landed ? Math.min(fallSpeed, TIPPING.maxLandingFall) : 0, dt);
     if (pose && topple) beginFall(state);
     // C (Roll): a rollable prop moving along tips over sideways onto its side and rolls on.
     else if (pose?.rollable && groundedNow && !jumped && !bursting && rollPressed && (b & Button.Roll) !== 0 && Math.hypot(state.vx, state.vz) >= ROLLING.tipIntoRollSpeed * params.walkSpeed) {
@@ -216,6 +225,12 @@ export function stepMovement(
   quantizeState(state);
 
   collider.setTranslation({ x: state.x, y: state.y, z: state.z });
+}
+
+/** After a move: whether it ended standing on something. Only that gives the air jump back (not a wall, a slippery top, a bounce or a new form). */
+function setGrounded(state: MoveState, grounded: boolean): void {
+  state.grounded = grounded;
+  if (grounded) state.airJumped = false;
 }
 
 /**
@@ -530,7 +545,7 @@ function stepVehicle(phys: PhysicsWorld, collider: RAPIER.Collider, state: MoveS
   }
   if (groundedNow) state.vy = 0;
   else if (state.vy > 0 && moved.y < desired.y - 1e-4) state.vy = 0;
-  state.grounded = groundedNow;
+  setGrounded(state, groundedNow);
   finishVehicle(collider, state);
 }
 
@@ -814,7 +829,7 @@ function stepDown(phys: PhysicsWorld, collider: RAPIER.Collider, state: MoveStat
       const moved = slide(phys, collider, state, dt, ignore);
       state.x += moved.x; state.y += moved.y; state.z += moved.z;
       if (touchedWall(phys.controller)) { state.vx = moved.x / dt; state.vz = moved.z / dt; }
-      state.grounded = !slideOff(phys, collider, state, dt) && phys.controller.computedGrounded() && state.vy <= 0;
+      setGrounded(state, !slideOff(phys, collider, state, dt) && phys.controller.computedGrounded() && state.vy <= 0);
       if (state.grounded) state.vy = 0;
     } else {
       state.vx = state.vz = 0;
@@ -936,7 +951,7 @@ function stepDown(phys: PhysicsWorld, collider: RAPIER.Collider, state: MoveStat
   const groundedNow = !slideOff(phys, collider, state, dt) && phys.controller.computedGrounded() && state.vy <= 0;
   if (groundedNow) state.vy = 0;
   else if (state.vy > 0 && moved.y < state.vy * dt - 1e-4) state.vy = 0;
-  state.grounded = groundedNow;
+  setGrounded(state, groundedNow);
   // The spin follows the distance actually rolled (no slip).
   if (p.rollable) state.heading = normalizeAngle(state.heading + (moved.x * ex + moved.z * ez) / p.radius);
   state.tiltX = ROLLING.lieTilt * dz;

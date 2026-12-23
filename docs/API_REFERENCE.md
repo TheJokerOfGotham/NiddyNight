@@ -39,7 +39,7 @@ message size (`server/src/index.ts`, sized for a WebRTC SDP).
 | `notice` | `NoticeMessage` (a refusal code) | the requester |
 | `attack` | `AttackMessage` | clients that can see or hear the swing |
 | `hurt` | `HurtMessage` (`by: "dog"` for a bite) | the survivor who was hit |
-| `hit` | `HitMessage` (`target`, `damage`, `health`) | the hunter, per survivor or decoy their swing or slam hit |
+| `hit` | `HitMessage` (`target`, `damage`, `health`, `max`: the disguise's pool for a copy or decoy, human health in human form) | the hunter, per survivor or decoy their swing or slam hit |
 | `event` | `RoundEventMessage` | per `kind`; recipients are documented on each kind in `messages.ts` |
 | `scan` | `ScanResultMessage` | the hunter |
 | `skill_check` | `SkillCheckMessage` | the survivor doing the check |
@@ -47,7 +47,7 @@ message size (`server/src/index.ts`, sized for a WebRTC SDP).
 | `voice_signal` | `VoiceSignalIn` | the addressed, permitted peer |
 | `voice_config` | `VoiceConfigMessage` (ICE servers) | each client, on join and reconnect |
 | `dread` | number (proximity level) | that survivor only |
-| `probe` | number (an id to send back) | the hunter, every 0.5 s during a round |
+| `probe` | number (an id to send back) | the hunter and every survivor, each on their own, every 0.5 s during a round |
 
 ## Synchronised state
 

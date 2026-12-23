@@ -11,7 +11,7 @@
 import { Client, type Room } from "@colyseus/sdk";
 import { spawn } from "node:child_process";
 import {
-  BALANCE, Button, FARM_MAP, FAST_TEST_TIMING, MAX_PLAYERS, NO_PROP, ROOM_NAME, initPhysics, type NetRoomState,
+  BALANCE, Button, ClientMessage, FARM_MAP, FAST_TEST_TIMING, MAX_PLAYERS, NO_PROP, ROOM_NAME, initPhysics, type NetRoomState, type Vec3,
 } from "@niddynight/shared";
 import { NetBot, seenIn, sleep } from "./support/netBot.js";
 
@@ -65,6 +65,9 @@ try {
   }
   await Promise.all(bots.slice(1).map((b) => b.init()));
   check(`${MAX_PLAYERS} players in the room`, host.state.players.size === MAX_PLAYERS);
+  const lobbySpots = (who: NetBot[]) => new Set(who.map((b) => FARM_MAP.spawnPoints.findIndex((sp) => Math.hypot(b.server.x - sp[0], b.server.z - sp[2]) < 0.05)));
+  const joined = lobbySpots(bots);
+  check("everyone joining gets a lobby spawn point of their own", joined.size === MAX_PLAYERS && !joined.has(-1), [...joined].join());
   bots.slice(1, 5).forEach((b) => b.setReady(true));
   await sleep(600);
   check("not everyone ready: still no match", host.state.phase === "lobby");
@@ -84,17 +87,24 @@ try {
   check("exactly one hunter; all other players are survivors", hunters.length === 1 && hunters[0] === H.id && [...bots].filter((b) => b !== H).every((b) => host.state.players.get(b.id)!.role === "survivor"));
   check("every client sees the same roles", roleViews.every((v) => v === roleViews[0]));
   await Promise.all(bots.map((b) => b.settle(10)));
-  const hs = FARM_MAP.roleSpawns.hunter[0]!;
-  const hunterAt = H.server;
-  check("the hunter spawns at the hunter spawn, survivors at survivor spawns", Math.hypot(hunterAt.x - hs[0], hunterAt.z - hs[2]) < 0.05 &&
-    bots.slice(1).every((b) => FARM_MAP.roleSpawns.survivor.some((sp) => Math.hypot(b.server.x - sp[0], b.server.z - sp[2]) < 0.05)));
+  const at = (b: NetBot, pool: Vec3[]) => pool.findIndex((sp) => Math.hypot(b.server.x - sp[0], b.server.z - sp[2]) < 0.05);
+  const pools = FARM_MAP.roleSpawns, taken = bots.slice(1).map((b) => at(b, pools.survivor));
+  check("the hunter starts at a hunter spawn, every survivor at a survivor spawn of their own", at(H, pools.hunter) >= 0 && !taken.includes(-1) && new Set(taken).size === taken.length, `hunter ${at(H, pools.hunter)}, survivors ${taken.join()}`);
+  const nearest = Math.min(...bots.slice(1).map((b) => Math.hypot(b.server.x - H.server.x, b.server.z - H.server.z)));
+  check(`no survivor starts within ${BALANCE.spawn.hunterDistance} m of the hunter`, nearest >= BALANCE.spawn.hunterDistance, `${nearest.toFixed(1)} m`);
   check("everyone starts with full health", bots.slice(1).every((b) => b.server.health === BALANCE.survivor.maxHealth && b.server.alive));
 
-  // Survivors are spread over the farm: S1 = the one who spawned in the yard, S2/S3 = two others.
-  const yard = FARM_MAP.roleSpawns.survivor[0]!;
-  const survivors = bots.slice(1);
-  const S1 = survivors.find((b) => Math.hypot(b.server.x - yard[0], b.server.z - yard[2]) < 0.1)!;
-  const [S2, S3] = survivors.filter((b) => b !== S1) as [NetBot, NetBot];
+  // Starts are random: from here on everyone stands where the scenes below need them. The hunter in the
+  // silo yard, S1 in the yard, the others spread over the farm.
+  const place = async (b: NetBot, p: Vec3) => {
+    const seq = b.server.spawnSeq;
+    b.room.send(ClientMessage.TestTeleport, p);
+    const t0 = Date.now();
+    while (b.server.spawnSeq === seq && Date.now() - t0 < 3000) await b.tick(0, 0);
+    await b.settle(8);
+  };
+  await Promise.all([place(H, pools.hunter[0]!), ...bots.slice(1).map((b, i) => place(b, pools.survivor[i]!))]);
+  const [S1, S2, S3] = bots.slice(1) as [NetBot, NetBot, NetBot];
 
   // ------------------------------------------------------------ disguise + tipping sync
   section("Disguise, tipping and the hunter's approach");
@@ -130,25 +140,23 @@ try {
   const hpOn = (r: R) => seenIn(r, victimId)!.health;
   const survivorRooms = rooms.filter((r) => r !== host);
   let aim = H.aimAtPlayer(victimId);
+  const worn = BALANCE.propHealth.medium - BALANCE.melee.damage; // a drum
   const before = { x: S1.server.x, z: S1.server.z };
   // The swing broadcast reaches whoever can see or hear the hunter (the victim, here); far, out-of-sight players get nothing.
   const nAttacks = S1.attacks.length;
   const farBefore = [S2, S3].map((b) => b.attacks.length);
   await H.swing(aim.yaw, aim.pitch);
-  const hit = await waitFor(() => survivorRooms.every((r) => hpOn(r) === BALANCE.survivor.maxHealth - BALANCE.melee.damage), 2000);
+  const hit = await waitFor(() => survivorRooms.every((r) => seenIn(r, victimId)!.propHealth === worn), 2000);
   await sleep(300);
-  check("a valid swing damages the disguised survivor; every survivor sees the new health, the hunter is never sent it", hit && !seenIn(host, victimId)!.hasTeam && hpOn(host) === undefined, rooms.map(hpOn).join(","));
+  check("a valid swing wears the disguise only: every survivor sees human health untouched, the hunter is never sent either", hit && survivorRooms.every((r) => hpOn(r) === BALANCE.survivor.maxHealth) && !seenIn(host, victimId)!.hasTeam && hpOn(host) === undefined, rooms.map(hpOn).join(","));
   const farOut = [S2, S3].filter((b) => !b.seen(H.id)!.hasBody && Math.hypot(b.server.x - H.server.x, b.server.z - H.server.z) > 25);
   check("clients that can see (or hear) the hunter are told about the swing; far, out-of-sight ones are not", S1.attacks.length === nAttacks + 1 && S1.attacks.at(-1)!.impact !== null && farOut.every((b) => b.attacks.length === farBefore[[S2, S3].indexOf(b)]), `${farOut.length} far survivor(s) got nothing`);
   const told = H.hits[0];
-  check("only the hunter is told the health of who they hit, named by the anonymous entity (never who it is)",
+  check("only the hunter is told what the disguise they hit has left, named by the anonymous entity (never who it is)",
     H.hits.length === 1 && bots.every((b) => b === H || b.hits.length === 0) && !!told && !!H.room.state.entities?.get(told.target) && !bots.some((b) => b.id === told.target) &&
-    Object.keys(told).sort().join() === "damage,health,target" && told.health === BALANCE.survivor.maxHealth - BALANCE.melee.damage && told.damage === BALANCE.melee.damage, JSON.stringify(H.hits));
-  check("only the victim is told it was hurt", S1.hurts.length === 1 && S2.hurts.length === 0 && S1.hurts[0]!.health === BALANCE.survivor.maxHealth - BALANCE.melee.damage);
-  // Prop physics update: the disguise has its own (team-only) health pool, worn down by the same hit.
-  const worn = BALANCE.propHealth.medium - BALANCE.melee.damage;
-  const propHpSynced = await waitFor(() => survivorRooms.every((r) => seenIn(r, victimId)!.propHealth === worn), 2000);
-  check("the hit also wears the disguise down (medium drum: 80 → 46); its health is team-only like human health", propHpSynced && S1.hurts[0]!.propHealth === worn && !S1.hurts[0]!.disguiseBroken && seenIn(host, victimId)!.propHealth === undefined,
+    Object.keys(told).sort().join() === "damage,health,max,target" && told.health === worn && told.max === BALANCE.propHealth.medium && told.damage === BALANCE.melee.damage, JSON.stringify(H.hits));
+  check("only the victim is told it was hurt", S1.hurts.length === 1 && S2.hurts.length === 0 && S1.hurts[0]!.health === BALANCE.survivor.maxHealth);
+  check("the disguise's health is team-only like human health", S1.hurts[0]!.propHealth === worn && !S1.hurts[0]!.disguiseBroken && seenIn(host, victimId)!.propHealth === undefined,
     rooms.map((r) => seenIn(r, victimId)!.propHealth).join(","));
   await S1.settle(20);
   const knocked = Math.hypot(S1.server.x - before.x, S1.server.z - before.z);
@@ -188,16 +196,22 @@ try {
   check("out of range: no damage", S3.server.health === s3hp, `${Math.hypot(S3.server.x - H.server.x, S3.server.z - H.server.z).toFixed(1)} m away`);
 
   // Finish S1 off: re-approach and swing until downed (each hit knocks it back).
-  for (let i = 0; i < 6 && S1.server.status === "active"; i++) {
+  let brokeAt = -1;
+  for (let i = 0; i < 9 && S1.server.status === "active"; i++) {
     await sleep((BALANCE.melee.cooldownTicks / 60) * 1000 + 50);
     await H.walk([[S1.server.x + 0.2, S1.server.z - 1.6]], Button.Forward);
     aim = H.aimAtPlayer(victimId);
     await H.swing(aim.yaw, aim.pitch);
     await sleep(250);
+    if (brokeAt < 0 && S1.server.prop === NO_PROP) brokeAt = S1.server.health;
   }
   const gone = await waitFor(() => survivorRooms.every((r) => seenIn(r, victimId)!.status === "downed"), 2000);
+  const M = BALANCE.survivor.maxHealth, broken = S1.hurts.find((h) => h.disguiseBroken);
+  check("the disguise breaks first, for a fixed price in human health", brokeAt === M - BALANCE.propHealth.breakPenalty && broken?.health === brokeAt && broken.propHealth === 0, `${brokeAt} health`);
+  const human = H.hits.filter((h) => h.target === victimId && h.max === M);
+  check("then the hunter is told the health of the human they hit", human[0]?.health === brokeAt - BALANCE.melee.damage && human.at(-1)?.health === 0, JSON.stringify(human));
   check("health reaches zero: the survivor is downed for their team; the hunter only knows they're still in play", gone && survivorRooms.every((r) => hpOn(r) === 0) && seenIn(host, victimId)!.publicStatus === "in_play" && seenIn(host, victimId)!.status === undefined, rooms.map(hpOn).join(","));
-  check("the downed survivor drops the disguise: down in human form where the copy was", await waitFor(() => S1.server.prop === NO_PROP, 1000) && S1.server.alive);
+  check("the downed survivor is in human form", await waitFor(() => S1.server.prop === NO_PROP, 1000) && S1.server.alive);
   check("the match goes on while survivors remain", host.state.phase === "active");
 
   // ------------------------------------------------------------ disconnects
@@ -215,6 +229,8 @@ try {
   let reset = true;
   watchers[0]!.state.players.forEach((p, id) => { if (p.role !== "none" || !p.alive || p.ready || seenIn(watchers[0]!, id)!.prop !== NO_PROP) reset = false; });
   check("after the result the room returns to the lobby with everyone reset", backToLobby && reset);
+  const back = lobbySpots(bots.filter((b) => watchers.includes(b.room)));
+  check("back in the lobby each of them has a spawn point of their own again", back.size === watchers.length && !back.has(-1), [...back].join());
   // Picks persist across matches; the hunter's slot was freed when they left, so it's open and nobody holds it.
   let hunterFree = true;
   watchers[0]!.state.players.forEach((p) => { if (p.pick === "hunter") hunterFree = false; });

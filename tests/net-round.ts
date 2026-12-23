@@ -91,7 +91,8 @@ const everyone = (bots: NetBot[], id: string, s: string) => statusOn(bots, id).e
 
 /** Hunter downs a (disguised) survivor: approach, swing until downed. */
 async function down(h: NetBot, v: NetBot): Promise<void> {
-  for (let i = 0; i < 6 && v.server.status === "active"; i++) {
+  // Its disguise first, then the human.
+  for (let i = 0; i < 9 && v.server.status === "active"; i++) {
     await tp(h, [v.server.x, 0, v.server.z + 1.6]);
     const aim = h.aimAtPlayer(v.id);
     await h.swing(aim.yaw, aim.pitch);
@@ -217,7 +218,7 @@ try {
   await disguise(S1, "barrel", [13.4, 5.2]);
   await down(H, S1);
   const downed = await waitFor(() => everyone(all, S1.id, "downed"), 2000);
-  check("three hits down the survivor for everyone; the disguise drops (down in human form)", downed && await waitFor(() => S1.server.prop === NO_PROP, 1000));
+  check("the hunter breaks the disguise, then downs the survivor for everyone (in human form)", downed && await waitFor(() => S1.server.prop === NO_PROP, 1000));
   check("teammates are told someone is down (the hunter isn't)", S3.events.some((e) => e.kind === "downed" && e.who === S1.id) && !H.events.some((e) => e.kind === "downed"));
   check("everyone who sees the downed survivor sees the collapse (body flag), the hunter included, still only \"in play\" for them",
     await waitFor(() => H.seen(S1.id)?.downed === true && S3.seen(S1.id)?.downed === true, 1000) && H.seen(S1.id)!.publicStatus === "in_play");
@@ -237,17 +238,27 @@ try {
   check("the hunter picks them up: carried for everyone, the hunter knows, everyone is told", picked && everyone(all, S1.id, "carried") && !!H.server.carrying && all.every((b) => b.events.some((e) => e.kind === "picked_up" && e.who === S1.id)));
   // Carried: the body rides on the hunter's shoulder as the hunter walks (sprint held: refused).
   let sprinted = false;
-  for (let i = 0; i < 30; i++) { await H.tick(Button.Forward | Button.Sprint, 0, 0); if (H.server.sprinting) sprinted = true; }
+  const c0 = H.maxCorrection, n0 = H.corrections;
+  H.maxCorrection = 0;
+  let carryPace = 0;
+  for (let i = 0; i < 30; i++) { await H.tick(Button.Forward | Button.Sprint, 0, 0); if (H.server.sprinting) sprinted = true; carryPace = Math.max(carryPace, Math.hypot(H.server.vx, H.server.vz)); }
   await sleep(200);
   const ride = Math.hypot(S1.server.x - H.server.x, S1.server.z - H.server.z);
   const above = S1.server.y - H.server.y;
   check("a hunter carrying a survivor can't sprint", !sprinted && H.server.carrying === true);
+  check("...walks at BALANCE.carry.speedFactor of their speed, and predicts it", Math.abs(carryPace - BALANCE.hunter.walkSpeed * BALANCE.carry.speedFactor) < 0.05 && H.corrections === n0 && H.maxCorrection < 0.01, `${carryPace.toFixed(2)} m/s, ${H.corrections - n0} corrections, largest ${(H.maxCorrection * 1000).toFixed(1)} mm`);
+  H.maxCorrection = Math.max(c0, H.maxCorrection);
   check("the carried survivor rides on the hunter's shoulder as they walk", ride < 1.2 && above > 0.3 && S1.server.prop === NO_PROP, `${ride.toFixed(2)} m behind, ${above.toFixed(2)} m above`);
   const pi = nearestFreePrison(H, H.server.x, H.server.z);
   const captured = await lockUp(H, S1, pi);
   const sp = S1.server;
   const prison = prisonAt(sp.x, sp.z);
   check("the hunter locks them in a prison at its lock: captured, copy removed", captured && everyone(all, S1.id, "captured") && sp.prop === NO_PROP && prison?.index === pi && !H.server.carrying, prison?.site.id ?? `at ${sp.x.toFixed(1)}, ${sp.z.toFixed(1)}`);
+  let freePace = 0;
+  await tp(H, [0, 0, -13]);
+  for (let i = 0; i < 15; i++) { await H.tick(Button.Forward, Math.PI, 0); freePace = Math.max(freePace, Math.hypot(H.server.vx, H.server.vz)); }
+  await H.settle();
+  check("having locked them up, the hunter walks at full speed again", Math.abs(freePace - BALANCE.hunter.walkSpeed) < 0.05, `${freePace.toFixed(2)} m/s`);
   // Reconnect while captured.
   void S1.room.leave(false);
   const dropped = await waitFor(() => H.seen(S1.id)?.connected === false, 4000);
@@ -268,10 +279,11 @@ try {
   await sleep(300);
   check("the rescued survivor is protected for a moment", S1.server.health === hp, `${hp} -> ${S1.server.health}`);
 
-  // Prop physics update: a small disguise (60) breaks on the second hit. The survivor is back in human form for
-  // everyone at once, keeps the human health they had left, and can't disguise again straight away.
+  // A small disguise breaks on the first hit. The survivor is back in human form for
+  // everyone at once, has paid only the fixed penalty in human health, and can't disguise again straight away.
   const smallOk = await disguise(S2, "bucket", [0, 0]);
-  const s2hp = S2.server.health;
+  const s2hp = S2.server.health, s2hurts = S2.hurts.length;
+  const pool = await waitFor(() => [S1, S3, S4, S5].every((b) => b.seen(S2.id)?.propHealth === BALANCE.propHealth.small), 2000) && H.seen(S2.id)?.propHealth === undefined;
   for (let i = 0; i < 4 && S2.server.prop !== NO_PROP; i++) {
     await tp(H, [S2.server.x, 0, S2.server.z + 1.6]);
     const a2 = H.aimAtPlayer(S2.id);
@@ -280,9 +292,9 @@ try {
   }
   const brokeAll = await waitFor(() => [S1, S3, S4, S5].every((b) => b.seen(S2.id)?.prop === NO_PROP), 2000);
   const lastHurt = S2.hurts.at(-1);
-  check("a small disguise breaks on the second hit: human form for everyone, human health kept (not reset)", smallOk && brokeAll && S2.server.prop === NO_PROP && S2.server.status === "active" &&
-    S2.server.health === s2hp - 2 * BALANCE.melee.damage && S2.server.propHealth === 0 && S2.hurts.length >= 2 && !!lastHurt?.disguiseBroken,
-    `health ${s2hp} -> ${S2.server.health}, hits ${S2.hurts.length}`);
+  check("a small disguise (its pool synced to the team only) breaks on the first hit: human form for everyone, the fixed penalty off human health", smallOk && pool && brokeAll && S2.server.prop === NO_PROP && S2.server.status === "active" &&
+    S2.server.health === s2hp - BALANCE.propHealth.breakPenalty && S2.server.propHealth === 0 && S2.hurts.length === s2hurts + 1 && !!lastHurt?.disguiseBroken,
+    `health ${s2hp} -> ${S2.server.health}, hits ${S2.hurts.length - s2hurts}`);
   const again = await S2.transform(FARM_MAP.props.filter((q) => q.type === "bucket").sort((a, b) => Math.hypot(a.pos[0] - S2.server.x, a.pos[2] - S2.server.z) - Math.hypot(b.pos[0] - S2.server.x, b.pos[2] - S2.server.z))[0]!.id, { force: true });
   check("...and can't put on a new disguise for a few seconds", !again.ok && again.code === "disguise_broken", JSON.stringify(again));
 
@@ -396,6 +408,21 @@ try {
     check("objectives complete despite latency and lost inputs", open, `inputs lost: ${x.dropped + y.dropped + z.dropped}`);
     await disguise(x, "drum", [-6.5, 3]);
     await down(h, x);
+    // The change of pace while walking: the client hears of a pick-up or a drop a round trip late, so it is off by a little.
+    await tp(h, [x.server.x, 0, x.server.z + 2]);
+    const was = h.maxCorrection;
+    const onTheMove = async (until: () => boolean) => {
+      h.maxCorrection = 0;
+      for (let i = 0; i < 6; i++) await h.tick(Button.Forward, 0, 0);
+      for (let i = 0; i < 2; i++) await h.tick(Button.Forward | Button.Interact, 0, 0);
+      for (let i = 0; i < 20; i++) await h.tick(Button.Forward, 0, 0);
+      return { ok: until(), off: h.maxCorrection, pace: Math.hypot(h.state.vx, h.state.vz) };
+    };
+    const grab = await onTheMove(() => h.server.carrying === true), drop = await onTheMove(() => h.server.carrying === false);
+    h.maxCorrection = Math.max(was, h.maxCorrection);
+    check("picking up and putting down on the move: the hunter's prediction is corrected by centimetres, then agrees",
+      grab.ok && drop.ok && grab.off < 0.15 && drop.off < 0.15 && Math.abs(grab.pace - BALANCE.hunter.walkSpeed * BALANCE.carry.speedFactor) < 0.05 && Math.abs(drop.pace - BALANCE.hunter.walkSpeed) < 0.05,
+      `largest ${(grab.off * 1000).toFixed(0)} and ${(drop.off * 1000).toFixed(0)} mm, ${grab.pace.toFixed(2)} then ${drop.pace.toFixed(2)} m/s`);
     const capt = await capture(h, x);
     await tp(y, (prisonAt(x.server.x, x.server.z) ?? { site: sites.prisons[0]! }).site.lock.stand);
     // Lost inputs can break the hold: keep holding (letting go between tries) until the lock opens.

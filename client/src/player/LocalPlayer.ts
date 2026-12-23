@@ -36,8 +36,8 @@ import {
 import { clientConfig } from "../core/config.js";
 
 /** What prediction needs from the server: our body, plus our role and teleport counter. */
-/** `quick`: testing branch, the room's "Short timers" switch (the hunter's slam cooldown). */
-export type LocalSource = NetBody & { role: Role; spawnSeq: number; quick?: boolean };
+/** `carrying`: our team details' flag (a hunter carrying someone). `quick`: testing branch, the room's "Short timers" switch (the hunter's slam cooldown). */
+export type LocalSource = NetBody & { role: Role; spawnSeq: number; carrying?: boolean; quick?: boolean };
 
 interface PendingInput {
   seq: number;
@@ -90,6 +90,7 @@ export class LocalPlayer {
   private pending: PendingInput[] = [];
   /** The server's body flag: down (crawling) or carried. */
   private downed = false;
+  private carrying = false;
   /** On a horse (its index + 1, else 0): the server holds our body; inputs are still numbered and sent. */
   riding = 0;
   /** Milking a cow (its index + 1, else 0): held the same way. */
@@ -117,6 +118,7 @@ export class LocalPlayer {
     this._form = formFor(FARM_MAP.props, spawn.prop, spawn.role, spawn.driving ?? false, spawn.quick ?? false, spawn.truck ?? false);
     this.spawnSeq = spawn.spawnSeq;
     this.downed = spawn.downed ?? false;
+    this.carrying = spawn.carrying ?? false;
     this.collider = createFormCollider(this.phys, this._form, spawn.x, spawn.y, spawn.z);
   }
 
@@ -171,7 +173,7 @@ export class LocalPlayer {
     if (this.pending.length > MAX_PENDING) this.pending.shift();
     copyMoveState(this.state, this.prev);
     if (this.riding || this.milking) return seq;
-    stepMovement(this.phys, this.collider, this.state, input, FIXED_DT, moveParams(this._form, this.downed));
+    stepMovement(this.phys, this.collider, this.state, input, FIXED_DT, moveParams(this._form, this.downed, this.carrying));
     // Our share of the push from anyone we now overlap (the server pushes both of us).
     if (this.pushable && this.obstacleCount > 0) {
       const self = pushBodyAt(this._form, this.state.x, this.state.y, this.state.z, this.selfBody, this.state);
@@ -223,6 +225,8 @@ export class LocalPlayer {
     this.spawnSeq = server.spawnSeq;
     // Down (or carried): a downed survivor crawls, so prediction steps with the same parameters as the server.
     this.downed = server.downed ?? false;
+    // Likewise a hunter carrying someone is slower (never kept: it is whatever this update says).
+    this.carrying = server.carrying ?? false;
     const held = !!server.riding || !!server.milking, seated = held || this.riding > 0 || this.milking > 0;
     this.riding = server.riding ?? 0;
     this.milking = server.milking ?? 0;
@@ -250,9 +254,11 @@ export class LocalPlayer {
     this.state.pose = server.pose ?? 0;
     this.state.poseTicks = server.poseTicks ?? 0;
     this.state.rollHeld = server.rollHeld ?? false;
+    this.state.jumpHeld = server.jumpHeld ?? false;
+    this.state.airJumped = server.airJumped ?? false;
     this.state.steer = server.steer ?? 0;
     if (!held) for (const p of this.pending) {
-      stepMovement(this.phys, this.collider, this.state, p.input, FIXED_DT, moveParams(this._form, this.downed));
+      stepMovement(this.phys, this.collider, this.state, p.input, FIXED_DT, moveParams(this._form, this.downed, this.carrying));
       if (p.pushX !== 0 || p.pushZ !== 0) applyPush(this.phys, this.collider, this.state, p.pushX, p.pushZ, this._form.params);
       if (p.blockX !== 0 || p.blockZ !== 0) applyBlock(this.phys, this.collider, this.state, p.blockX, p.blockZ, this._form.params);
     }

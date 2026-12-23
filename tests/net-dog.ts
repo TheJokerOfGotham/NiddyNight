@@ -76,6 +76,11 @@ check("its bite and bark counters move", await until(() => dog(A)!.bites > 0 && 
 check("nobody else is told", said(B, "dog_chase") === 0 && said(H, "dog_chase") === 0 && hurts.get(B)!.length === 0);
 check("the far hunter is still not sent it", !dog(H));
 check("it stops before anyone goes down", await until(() => said(A, "dog_lost") === 1, 40000) && health(A) >= D.minHealth && A.room.state.teams?.get(A.id)?.status === "active", `${health(A)} health`);
+const bitten = hurts.get(A)!;
+check("every bite costs the same, down to the floor", bitten.length > 1 && bitten.every((m, i) => {
+  const before = i ? bitten[i - 1]!.health : 100;
+  return m.by === "dog" && m.damage === Math.min(D.biteDamage, before - D.minHealth) && m.health === before - m.damage;
+}), `${bitten.length} bites: ${bitten.map((m) => m.health).join(" ")}`);
 check("and goes home", await until(() => dog(A)!.mode === DogMode.Lie && Math.hypot(dog(A)!.x - DOG.bed.x, dog(A)!.z - DOG.bed.z) < 1, 25000));
 
 await Promise.all(bots.map((b) => b.room.leave()));

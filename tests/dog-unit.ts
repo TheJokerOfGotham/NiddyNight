@@ -88,7 +88,8 @@ check("it is slower than a sprint and faster than a walk", D.chaseSpeed > MOVEME
 // --- Bites.
 {
   const s = scene();
-  const t = s.add("idle", 0, -4);
+  // Few enough bites above the floor that it gets there before the dog tires (maxChaseTicks).
+  const t = s.add("idle", 0, -4, { health: D.minHealth + D.biteDamage * 3.5 });
   s.run(60 * 40);
   const bites = s.events.filter((e) => e.kind === "bite");
   check("it bites for a little health", bites.length > 1 && D.biteDamage < BALANCE.melee.damage / 3);

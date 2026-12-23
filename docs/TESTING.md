@@ -35,6 +35,7 @@ non-zero on failure. What each suite asserts, in detail: [README › Automated](
 | Voice, proximity | `test:social`, `test:net-lobby`, `test:browser-voice` |
 | Menus, HUD | `test:browser-ui` |
 | Controller | `test:gamepad`; `test:tractor` if driving changed |
+| A person or an animal: its model or animation | `npm run preview:characters -- <dir> [sheet ...]` takes contact sheets (needs the client dev server); `/preview.html` on that server shows any of them in any state, live |
 | A model, a bundle or the map's drawing | `test:models`, `test:map`; `test:rolling` for a rollable prop; `test:fit` to compare looks with collision |
 | Rendering | `test:browser-visual`; `test:perf-m7` if it could cost frame time |
 | Docs only | `node scripts/check-docs.mjs` |

@@ -21,7 +21,10 @@ export function bundleModels(path: string): Map<string, THREE.BufferGeometry> {
   for (const n of doc.nodes) {
     const prim = doc.meshes[n.mesh].primitives[0], index = read(prim.indices, 1), g = new THREE.BufferGeometry();
     for (const [from, to, size] of NAMES) {
-      const src = read(prim.attributes[from], size), out = new Float32Array(index.length * size);
+      // A body modelled as one skin has no uvs; its pattern is the first value of _SURF.
+      const accessor = prim.attributes[from] ?? (to === "detailLayer" ? prim.attributes._SURF : undefined);
+      if (accessor === undefined) continue;
+      const src = read(accessor, size), out = new Float32Array(index.length * size);
       index.forEach((v, i) => { for (let k = 0; k < size; k++) out[i * size + k] = src[v * size + k]!; });
       g.setAttribute(to, new THREE.BufferAttribute(out, size));
     }

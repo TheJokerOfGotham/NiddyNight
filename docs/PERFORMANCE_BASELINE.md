@@ -59,3 +59,24 @@ What changed: [GRAPHICS_OVERHAUL_REPORT.md](GRAPHICS_OVERHAUL_REPORT.md).
 
 Mean of all scenes, against `master` `bc7b5a4` measured the same way: Low 6.33 to 6.30 ms, Medium 10.20 to 10.52 ms (+3%),
 High 3.15 to 3.50 ms (+11%). Worst p95: 9.5, 13.5 and 5.7 ms, all under 16.7. Not measured on an i3.
+
+## After the character overhaul (December 2026)
+
+People and animals as single skins: [CHARACTER_ANIMATION_OVERHAUL_REPORT.md](CHARACTER_ANIMATION_OVERHAUL_REPORT.md).
+
+| Scene | Low, Intel UHD: avg / p95 ms | Medium, Intel UHD: avg / p95 ms | High, RTX 3050: avg / p95 ms | Draw calls L / M / H | Triangles L / M / H (k) |
+|---|---|---|---|---|---|
+| whole farm (overview) | 8.04 / 9.26 | 12.34 / 13.58 | 4.43 / 5.80 | 69 / 71 / 101 | 453 / 621 / 892 |
+| cornfield path | 6.39 / 7.36 | 10.75 / 11.54 | 3.23 / 4.10 | 42 / 44 / 68 | 317 / 457 / 687 |
+| farmhouse interior (living room) | 6.31 / 7.04 | 10.80 / 11.58 | 3.90 / 4.74 | 26 / 28 / 62 | 191 / 305 / 514 |
+| barn interior | 5.70 / 6.78 | 10.06 / 11.16 | 3.40 / 4.60 | 44 / 46 / 91 | 341 / 496 / 932 |
+| M8 orchard lane | 4.58 / 5.46 | 9.08 / 10.00 | 2.75 / 3.70 | 36 / 38 / 66 | 219 / 337 / 603 |
+| M8 north cornfield clearing | 5.78 / 6.48 | 10.04 / 10.76 | 3.04 / 3.88 | 29 / 31 / 56 | 212 / 308 / 487 |
+| M8 stable interior | 4.86 / 5.66 | 8.89 / 9.70 | 3.21 / 4.16 | 27 / 29 / 57 | 163 / 263 / 469 |
+| M8 pasture overview | 5.93 / 6.96 | 10.23 / 11.36 | 3.39 / 4.56 | 49 / 51 / 85 | 324 / 474 / 726 |
+| M8 whole map (overview) | 7.23 / 8.58 | 11.72 / 13.00 | 4.14 / 5.42 | 69 / 71 / 89 | 455 / 623 / 870 |
+| 6-player round (hunter view, 5 moving, 3 disguised) | 7.09 / 8.54 | 11.94 / 13.28 | 3.69 / 5.20 | 61 / 63 / 104 | 392 / 589 / 998 |
+| 6-player round + every effect at once | 7.31 / 8.56 | 12.05 / 13.58 | 3.78 / 5.26 | 65 / 68 / 110 | 386 / 575 / 961 |
+
+Mean of all scenes, against `master` `c1b0ca2` measured just before: Low 6.25 to 6.29 ms (+0.7%), Medium 10.55 to 10.72 ms (+1.6%),
+High 3.48 to 3.54 ms (+1.6%). Worst p95: 9.3, 13.6 and 5.8 ms, all under 16.7. Not measured on an i3.

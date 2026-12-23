@@ -19,9 +19,11 @@ from mathutils.bvhtree import BVHTree
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 # Order and tile sizes must match client/src/render/detailTextures.ts (checked by tests/models-unit.ts).
 SURFACES = ["flat", "planks", "boards", "siding", "shingles", "corrugated", "stone", "concrete",
-            "soil", "grass", "fabric", "bark", "metal", "hay", "tile", "wallpaper"]
+            "soil", "grass", "fabric", "bark", "metal", "hay", "tile", "wallpaper",
+            "fur", "skin", "leather", "cloth", "hair"]
 TILE = dict(flat=4, planks=1.4, boards=1.8, siding=1.4, shingles=1.1, corrugated=1.2, stone=1.6, concrete=2.5,
-            soil=3, grass=3, fabric=0.7, bark=1.2, metal=1.4, hay=0.9, tile=0.8, wallpaper=1.2)
+            soil=3, grass=3, fabric=0.7, bark=1.2, metal=1.4, hay=0.9, tile=0.8, wallpaper=1.2,
+            fur=0.5, skin=0.2, leather=0.16, cloth=0.22, hair=0.3)
 
 
 def linear(hexcol):
@@ -376,6 +378,14 @@ def write_glb(out, models):
         return len(accs) - 1
 
     for m in models:
+        if hasattr(m, "streams"):  # a skin with bones (flesh.py)
+            data, idx, n = m.streams()
+            lo, hi = ([float(x) for x in b] for b in m.bounds())
+            attrs = {k: add(raw, comp, n, typ, 34962, norm, **(dict(min=lo, max=hi) if k == "POSITION" else {})) for k, (raw, comp, typ, norm) in data.items()}
+            ib = add(struct.pack(f"<{len(idx)}H", *idx), 5123, len(idx), "SCALAR", 34963)
+            meshes.append(dict(name=m.name, primitives=[dict(attributes=attrs, indices=ib, material=0, mode=4)]))
+            nodes.append(dict(name=m.name, mesh=len(meshes) - 1, extras=m.extras()))
+            continue
         vs, idx = m.arrays()
         n = len(vs)
         f32 = lambda rows, k: struct.pack(f"<{n * k}f", *(x for r in rows for x in r))

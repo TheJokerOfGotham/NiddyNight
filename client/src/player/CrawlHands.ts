@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { part } from "./figure.js";
+import { bodyPiece, fleshMaterial } from "../render/flesh.js";
 
 /**
  * First-person hands for a downed survivor: two forearms and hands at the
@@ -10,72 +10,41 @@ import { part } from "./figure.js";
  * The group copies the camera's transform every frame (the camera itself is not
  * in the scene). Drawn over the world (in the nearest sliver of the depth range), like
  * any first-person view model, so they never clip into the ground or a wall at crawling height.
- * They are the survivor's own forearm and hand (CharacterRig): the shirt sleeve in the
- * player's colour, its darker cuff and a bare hand.
+ * They are the survivor's own (CharacterRig): bare forearms and leather gloves.
  */
 export class CrawlHands {
   readonly group = new THREE.Group();
   private readonly arms: Array<{ pivot: THREE.Group; side: number }> = [];
-  private readonly materials: THREE.MeshLambertMaterial[] = [];
+  private readonly material = fleshMaterial(undefined, undefined, 0.3);
   /** 0..1: slid in (down) or out of view. */
   private shown = 0;
   /** 0..1: how much of the crawl cycle plays (follows speed). */
   private crawl = 0;
   private phase = 0;
   private time = 0;
-  private color = -1;
 
   constructor(scene: THREE.Scene) {
-    const mat = (color: number, glow = color) => {
-      const m = new THREE.MeshLambertMaterial({ color, vertexColors: true, emissive: new THREE.Color(glow).multiplyScalar(0.35) });
-      this.materials.push(m);
-      return m;
-    };
-    const sleeve = mat(0x7fc8ff), skin = mat(0xffffff, 0xc4956f);
-    const add = (to: THREE.Group, pieces: THREE.Object3D[], m: THREE.Material) => {
-      for (const o of pieces) {
-        const mesh = o as THREE.Mesh;
-        if (!mesh.geometry.getAttribute("color")) {
-          // The stand-in boxes: plain white, so only the material colours them.
-          mesh.geometry.setAttribute("color", new THREE.BufferAttribute(new Float32Array(mesh.geometry.getAttribute("position").count * 3).fill(m === skin ? 0.3 : 1), 3));
-        }
-        mesh.material = m;
-        mesh.renderOrder = 999;
-        mesh.frustumCulled = false;
-        mesh.onBeforeRender = (r) => r.getContext().depthRange(0, 0.01);
-        mesh.onAfterRender = (r) => r.getContext().depthRange(0, 1);
-        to.add(mesh);
-      }
-    };
-    const box = (w: number, h: number, d: number, y: number) => new THREE.Mesh(new THREE.BoxGeometry(w, h, d).translate(0, y, 0));
     for (const side of [-1, 1]) {
       // Camera space: x right, y up, the view looks down -z. The pivot is near the shoulder,
       // just out of view below and to the side; the forearm runs forward along the ground.
-      const pivot = new THREE.Group(), arm = new THREE.Group(), mirror = side < 0;
-      // The parts hang down with the palm inward: lay them forward, palm to the ground.
+      const pivot = new THREE.Group(), arm = new THREE.Group();
+      // The arm hangs with the palm inward: lay it forward, palm to the ground.
       arm.rotation.set(Math.PI / 2, side * (Math.PI / 2 - 0.25), 0);
       arm.position.z = -0.06;
       arm.scale.setScalar(1.2);
-      add(arm, part("survivor.forearm", () => [box(0.09, 0.27, 0.09, -0.135), box(0.1, 0.04, 0.1, -0.255)], { mirror, tints: { fabric: new THREE.Color(1, 1, 1) } }), sleeve);
-      const hand = new THREE.Group();
-      hand.position.y = -0.28;
-      add(hand, part("survivor.hand", () => [box(0.05, 0.11, 0.09, -0.05)], { mirror }), skin);
-      arm.add(hand);
+      const s = side < 0 ? "l" : "r", mesh = bodyPiece("survivor", [`arm.${s}`, `elbow.${s}`, `hand.${s}`], [side * 0.26, 1.06, 0], this.material, "fabric")
+        ?? new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.38, 0.09).translate(0, -0.19, 0), new THREE.MeshLambertMaterial({ color: 0xb08a6e }));
+      mesh.renderOrder = 999;
+      mesh.frustumCulled = false;
+      mesh.onBeforeRender = (r) => r.getContext().depthRange(0, 0.01);
+      mesh.onAfterRender = (r) => r.getContext().depthRange(0, 1);
+      arm.add(mesh);
       pivot.add(arm);
       this.group.add(pivot);
       this.arms.push({ pivot, side });
     }
     this.group.visible = false;
     scene.add(this.group);
-  }
-
-  /** The sleeve takes the player's own colour (as their character's shirt). */
-  setColor(color: number): void {
-    if (color === this.color) return;
-    this.color = color;
-    const c = new THREE.Color(color);
-    this.materials[0]!.color.copy(c);
-    this.materials[0]!.emissive.copy(c).multiplyScalar(0.35);
   }
 
   /**
@@ -108,6 +77,6 @@ export class CrawlHands {
   dispose(): void {
     this.group.removeFromParent();
     this.group.traverse((o) => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).geometry.dispose(); });
-    for (const m of this.materials) m.dispose();
+    this.material.dispose();
   }
 }

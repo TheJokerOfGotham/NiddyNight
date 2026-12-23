@@ -20,6 +20,8 @@ const ROOT = "client/public/assets";
 interface Info { bundle: string; min: number[]; max: number[]; tris: number }
 const models = new Map<string, Info>();
 const ATTRS = ["POSITION", "NORMAL", "COLOR_0", "_DETAILUV", "_DETAILLAYER"];
+/** Bodies modelled as one skin on named bones (blender/scripts/flesh.py). */
+const SKIN_ATTRS = ["POSITION", "NORMAL", "COLOR_0", "_SURF", "_BONE", "_WEIGHT"];
 
 for (const dir of ["props", "environment", "characters"]) {
   if (!existsSync(`${ROOT}/${dir}`)) continue;
@@ -33,7 +35,7 @@ for (const dir of ["props", "environment", "characters"]) {
     let dup = "";
     for (const n of json.nodes) {
       const prim = json.meshes[n.mesh].primitives[0];
-      complete &&= ATTRS.every((a) => prim.attributes[a] !== undefined);
+      complete &&= (n.extras?.bones ? SKIN_ATTRS : ATTRS).every((a) => prim.attributes[a] !== undefined);
       if (models.has(n.name)) dup = n.name;
       const p = json.accessors[prim.attributes.POSITION];
       models.set(n.name, { bundle: path, min: p.min, max: p.max, tris: json.accessors[prim.indices].count / 3 });

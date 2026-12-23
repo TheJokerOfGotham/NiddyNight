@@ -1,6 +1,4 @@
 import * as THREE from "three";
-import { limb } from "../player/figure.js";
-import type { Binder } from "../player/bakeSkinned.js";
 
 /**
  * Legs of the farm's animals. A foot on the ground is held where it stands in the world and the leg
@@ -10,7 +8,7 @@ import type { Binder } from "../player/bakeSkinned.js";
  */
 
 /** Hip to knee, knee to ankle and ankle to sole; from the ankle to the tip of the foot; which way the middle joint points (1: behind, like a hock). */
-export interface LegShape { upper: number; lower: number; ankle: number; toe: number; bend: 1 | -1 }
+export interface LegShape { upper: number; lower: number; ankle: number; toe: number; bend: 1 | -1; /** How much of its length a stretched leg keeps back (0.03): less for a straight one. */ slack?: number; /** The ankle comes this near the ground when the foot is folded flat (a hock); otherwise `ankle`. */ low?: number }
 
 /** Leg angles against the ground (rad; positive swings the foot forward), taken instead of standing as far as `weight` (0..1). `splay`: out to its right. */
 export interface FreeLeg { weight: number; upper: number; lower: number; foot: number; splay: number }
@@ -49,11 +47,6 @@ export class Leg {
     this.foot.position.y = -shape.lower;
     this.hip.add(this.knee);
     this.knee.add(this.foot);
-  }
-
-  /** For the model of the lower leg, which includes the foot. `r`, `ankle`: how far each bend spreads (m). */
-  bindLower(r: number | null, ankle: number): Binder {
-    return limb(this.knee, r === null ? null : { bone: this.hip, r }, { bone: this.foot, at: -this.shape.lower, r: ankle });
   }
 }
 
@@ -137,16 +130,15 @@ export class Legs {
         v.set(px, py * Math.cos(hip) + b * Math.sin(hip), py * Math.sin(hip) - b * Math.cos(hip)).add(l.hip.position).applyQuaternion(o.body.quaternion).add(o.body.position);
         l.x = wx(v.x, v.z); l.z = wz(v.x, v.z);
         l.y = Math.max(0, v.y - sh.ankle); l.roll = 0; l.flight = null;
-        if (v.y < sh.ankle) {
-          v.y = sh.ankle;
+        if (v.y < (sh.low ?? sh.ankle)) {
+          v.y = sh.low ?? sh.ankle;
           [hip, knee, splay] = bend(sh, v.sub(o.body.position).applyQuaternion(q).sub(l.hip.position), knee < 0 ? -1 : 1);
         }
       }
       l.hip.rotation.set(hip, 0, splay);
       l.knee.rotation.x = knee;
-      l.foot.rotation.x = clamp(foot, -1.9, 1.9);
+      l.foot.rotation.x = clamp(foot, -2.9, 2.9);
     });
-   
   }
 
   /** Standing: the foot furthest from its place steps back to it, one at a time unless it is far off. */
@@ -166,7 +158,7 @@ export class Legs {
 /** The angles of hip, knee and splay that put the ankle at `to` (from the hip, in the body's space). */
 function bend(sh: LegShape, to: THREE.Vector3, way: number): [number, number, number] {
   // Never quite straight: a joint that locks and unlocks jerks.
-  const long = sh.upper + sh.lower, give = long * 0.03, reach = to.length();
+  const long = sh.upper + sh.lower, give = long * (sh.slack ?? 0.03), reach = to.length();
   const far = Math.max(Math.abs(sh.upper - sh.lower) + 0.02, reach < long - give ? reach : long - give * Math.exp((long - give - reach) / give));
   to.setLength(far);
   const knee = way * Math.acos(clamp((far * far - sh.upper ** 2 - sh.lower ** 2) / (2 * sh.upper * sh.lower), -1, 1));

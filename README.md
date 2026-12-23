@@ -1236,7 +1236,7 @@ describe the Milestone 3 design, which still holds inside what each client recei
 - **Models:** props, furniture, vehicles, round sites, characters and animals are modelled by Blender
   scripts ([docs/ASSET_PIPELINE.md](docs/ASSET_PIPELINE.md)) and drawn in place of the shapes in
   `shared/`, which stay the collision and the fallback.
-- **Characters:** low-poly cowboy survivors and the hunter (`CharacterRig`), animated in code
+- **Characters:** cowboy survivors and the hunter (`CharacterRig`), one modelled skin each, animated in code
   (idle, walk, sprint, air, swing, slam, scan, flinch, slumped in the cage, collapsed and crawling). Each character is one
   skinned mesh: one draw call.
 - **Shadows** (`ShadowRig`): the farm's moon shadows are drawn once. A second, small moon map around the

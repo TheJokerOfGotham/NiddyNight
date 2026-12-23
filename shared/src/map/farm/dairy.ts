@@ -96,13 +96,13 @@ function buildMainBarn(out: MapShape[], lights: MapLight[]): void {
   const across: [number, number] = [74.8, 75.8];
   out.push(...stairs("z", -69.8, L.maxZ, across, 0, ly, 11, C.plank));
   out.push(block(L.minX, ly, L.maxZ - 0.1, across[0], ly + 0.95, L.maxZ, C.plankDark));
-  out.push(block(across[0] - 0.1, 0.9, -75.4, across[0], ly + 0.95, -69.9, C.plankDark, { collide: false })); // stair handrail
+  out.push(block(across[0] - 0.1, 0.9, -75.4, across[0], ly + 0.95, -69.9, C.plankDark)); // boarded side of the stairs: solid, as it looks
   // Loft: big bales along the back wall (static), leaving the floor in front open to search.
   out.push(...place(hayBale(), 58.2, ly, -79.2), ...place(hayBale(), 58.2, ly + 1, -79.2), ...place(hayBale(), 67.6, ly, -79.2));
 
   // Stalls under the loft (open fronts) and along the south wall, both sides of the doorway.
   for (const x of [60.5, 64, 68, 71.5]) out.push(block(x - 0.05, 0, L.minZ, x + 0.05, 1.3, -77.3, C.plankDark));
-  for (const x of [59.5, 62.5, 69.5, 72.5]) out.push(block(x - 0.05, 0, a.maxZ - e, x + 0.05, 1.3, -69.4, C.plankDark));
+  for (const x of [59.5, 62.5, 69.5, 72.5]) out.push(block(x - 0.05, 0, -69.4, x + 0.05, 1.3, a.maxZ - e, C.plankDark));
   out.push(block(56.15, 0, -67.6, 59.45, 0.55, -67.15, C.plank)); // feed trough along the south wall
   out.push(block(72.55, 0, -67.6, 75.85, 0.55, -67.15, C.plank));
   // A bucket hanging from the loft beam over the aisle (scenery).

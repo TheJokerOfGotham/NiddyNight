@@ -14,8 +14,8 @@ What is drawn, where it comes from and what state it was in before the visual ov
 | Round sites (stations, cages, gates) | `shared/src/map/farm/objectives.ts`, `RoundView` | Map mesh + lamps | Functional; cages are good, stations and gates plain |
 | Pines, dead trees, grass, weeds, fence grass, corn | `client/src/world/decor.ts` | Instanced | Pines are stacked cones; grass sparse; corn is the strongest |
 | Orchard trees | `shared/src/map/farm/orchard.ts` | Map mesh | Look like lampshades |
-| Survivor and hunter | `client/src/player/CharacterRig.ts` | One skinned mesh each | Good design and animation, all boxes |
-| Dog, horses, cows | `DogView`, `HorseView`, `CowView` | One skinned mesh each | Boxy, readable |
+| Survivor and hunter | `client/src/player/CharacterRig.ts` | One skinned mesh each | Good design and animation, all boxes. Rebuilt twice since; now see [CHARACTER_ANIMATION_OVERHAUL_REPORT](CHARACTER_ANIMATION_OVERHAUL_REPORT.md) |
+| Dog, horses, cows | `DogView`, `HorseView`, `CowView` | One skinned mesh each | Boxy, readable. Rebuilt since, same report |
 | Wind pump, weather vane | `client/src/assets/kits.ts` | GLB with fallback | Fine in silhouette |
 | Sky, moon, stars, moving clouds, fog, ground mist, rain | `sky.ts`, `heightFog.ts`, `Mist.ts`, `Rain.ts`, `weather.ts` | Shader dome (two baked cube maps) and points | Strong mood; clouds close up when it rains |
 | Surface patterns (16) | `client/src/render/detailTextures.ts` | One texture array | Good; the wallpaper stain visibly repeats |

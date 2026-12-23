@@ -45,11 +45,15 @@ classes and tokens are specified in [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) and are
 | Get a DOM element by id | `el` | `client/src/ui/dom.ts` |
 | Play a sound or particle burst | `Effects` | `client/src/fx/Effects.ts` |
 | Animate a character | `CharacterRig` | `client/src/player/CharacterRig.ts` |
-| Turn a hierarchy of box parts into one skinned mesh | `bakeSkinned` | `client/src/player/bakeSkinned.ts` |
+| Draw a person or an animal | `skinnedModel`, `fleshMaterial` | `client/src/render/flesh.ts` |
+| Show our own hands, cut from that body | `bodyPiece` | `client/src/render/flesh.ts` |
+| Put a rider in the saddle, boots in the stirrups, hand on the reins | `seatRider`, `holdOn` | `client/src/player/riding.ts` |
+| Turn a hierarchy of plain shapes into one skinned mesh (fallback) | `bakeSkinned` | `client/src/player/bakeSkinned.ts` |
 | Draw an animal between server snapshots | `AnimalTrack` | `client/src/world/AnimalTrack.ts` |
 | See our own whole body in first person | `RiderView` | `client/src/player/riding.ts` |
 | See our own arms, seated at a cow | `MilkerView` | `client/src/player/milking.ts` |
 | First-person hands (downed, crawling) | `CrawlHands` | `client/src/player/CrawlHands.ts` |
+| The hunter's own view of a stun (view, club, hand, stars) | `DazedView` | `client/src/player/dazed.ts` |
 | Convert filtered state to client shapes | `seenPlayer`, `makeMe`, `entityAsPlayer` | `client/src/networking/views.ts` |
 | Current server tick | `ServerClock` | `client/src/networking/ServerClock.ts` |
 | Get a modelled geometry (null: draw the code-built shapes) | `modelGeometry` | `client/src/assets/modelLibrary.ts` |

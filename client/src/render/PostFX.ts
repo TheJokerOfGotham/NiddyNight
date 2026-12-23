@@ -12,7 +12,7 @@ import { GRADE_GLSL } from "./grade.js";
  *  - grade: one full-screen pass: smoothed edges (FXAA: this target has no samples), the colour
  *           grade (grade.ts) and a very subtle vignette (Medium);
  *  - bloom: soft contact shading at half size (ambientOcclusion.ts), a half-resolution bloom with a
- *           high threshold (only windows, lamps and the moon glow), then the same grade (High).
+ *           high threshold (only lamps and the moon glow), then the same grade (High).
  * No depth of field, no motion blur: nothing that hides the game.
  *
  * Applies to the whole image, so props, copies and decoys are affected
@@ -124,8 +124,8 @@ export class PostFX {
     composer.addPass(new RenderPass(this.scene, this.camera));
     if (bloom) {
       composer.addPass((this.shade = new AmbientOcclusionPass(this.camera)));
-      // Half resolution, high threshold: only genuinely bright things glow.
-      this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x / 2, size.y / 2), 0.55, 0.6, 0.82);
+      // Half resolution, high threshold, small radius: only lamps and the moon glow, and close around them.
+      this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x / 2, size.y / 2), 0.5, 0.35, 0.82);
       composer.addPass(this.bloom);
     }
     const grade = (this.grade = new ShaderPass(GradeShader));

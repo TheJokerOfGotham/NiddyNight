@@ -30,7 +30,7 @@ const DETAIL = {
 export type MapDetail = keyof typeof DETAIL;
 
 
-interface Vert { x: number; y: number; z: number; u: number; v: number; r: number; g: number; b: number; light: number; /** Its number in the chunk, once written. */ id: number; face: number }
+interface Vert { x: number; y: number; z: number; u: number; v: number; r: number; g: number; b: number; light: number; /** What its place on an outside wall has weathered to: a colour multiplier. */ wr: number; wg: number; wb: number; /** Its number in the chunk, once written. */ id: number; face: number }
 
 /** Chunk borders on the ground plane: they follow the gaps between the farm's areas. */
 const SPLIT_X = [-4, 28, 44], SPLIT_Z = [-52, -17];
@@ -55,13 +55,17 @@ export function bakeChunks(b: Builder, ranges: readonly BakeRange[], placed: rea
   let surface: Surface = "flat", own = -1, maxEdge = 9, light = false, nx = 0, ny = 0, nz = 0, layerId = 0;
   let out = chunks[0]!;
 
+  const wear = noted.get(solids);
+  /** The outside wall this face is on, with what stains it. */
+  let site: Site | null = null;
   // Neighbouring triangles of a face ask for the same points: remember the latest ones.
   const cache: Array<Vert | undefined> = new Array(8192);
   let face = 0, lastOwn: BakeRange | null = null;
   const vert = (x: number, y: number, z: number, u: number, v: number, r: number, g: number, bl: number): Vert => {
     const slot = hashOf(x, y, z, 0, 0, 0, 0, 0) & 8191, old = cache[slot];
     if (old && old.face === face && old.x === x && old.y === y && old.z === z && old.r === r && old.g === g && old.b === bl) return old;
-    return (cache[slot] = { x, y, z, u, v, r, g, b: bl, light: solids.light(x, y, z, nx, ny, nz, own), id: -1, face });
+    const w = site ? age(site, x, y, z, g < r * 0.25) : PLAIN;
+    return (cache[slot] = { x, y, z, u, v, r, g, b: bl, light: solids.light(x, y, z, nx, ny, nz, own), wr: w[0]!, wg: w[1]!, wb: w[2]!, id: -1, face });
   };
   /** The vertex to add in the middle of an edge, or null when the edge stays whole. */
   const split = (a: Vert, c: Vert): Vert | null => {
@@ -70,13 +74,14 @@ export function bakeChunks(b: Builder, ranges: readonly BakeRange[], placed: rea
     const m = vert((a.x + c.x) / 2, (a.y + c.y) / 2, (a.z + c.z) / 2, (a.u + c.u) / 2, (a.v + c.v) / 2, (a.r + c.r) / 2, (a.g + c.g) / 2, (a.b + c.b) / 2);
     if (Math.abs(m.light - (a.light + c.light) / 2) > (light ? 0.12 : bend)) return m;
     if (light) return null;
+    if (site && Math.abs(m.wg - (a.wg + c.wg) / 2) > bend) return m;
     if (len > maxEdge * spread) return m;
     return len > reach && solids.near(m.x, m.y, m.z, nx, ny, nz, own, len / 2 + 0.15) ? m : null;
   };
   const emit = (p: Vert): number => {
     if (p.id >= 0) return p.id;
-    const t = light ? PLAIN : weather(surface, p.x, p.y, p.z, ny);
-    return p.id = out.vertex(p.x, p.y, p.z, nx, ny, nz, p.r * p.light * t[0]!, p.g * p.light * t[1]!, p.b * p.light * t[2]!, p.u, p.v, layerId);
+    const t = light ? PLAIN : weather(surface, p.x, p.y, p.z, nx, ny, nz);
+    return p.id = out.vertex(p.x, p.y, p.z, nx, ny, nz, p.r * p.light * t[0]! * p.wr, p.g * p.light * t[1]! * p.wg, p.b * p.light * t[2]! * p.wb, p.u, p.v, layerId);
   };
   const probe = [0, 0, 0, 0, 0, 0, 0, 0, 0];
   /** Pressed against one other solid all over: nobody can ever see it. */
@@ -125,7 +130,10 @@ export function bakeChunks(b: Builder, ranges: readonly BakeRange[], placed: rea
       const cx = (pos[i * 3]! + pos[i * 3 + 3]! + pos[i * 3 + 6]!) / 3, cz = (pos[i * 3 + 2]! + pos[i * 3 + 5]! + pos[i * 3 + 8]!) / 3;
       const chunk = chunkAt(cx, cz);
       // Same face as the last triangle (shape, plane, pattern, chunk)? Then its points can be shared.
-      if (chunk !== out || lastOwn !== range || nx !== nrm[i * 3] || ny !== nrm[i * 3 + 1] || nz !== nrm[i * 3 + 2] || layerId !== layer[i]) face++;
+      if (chunk !== out || lastOwn !== range || nx !== nrm[i * 3] || ny !== nrm[i * 3 + 1] || nz !== nrm[i * 3 + 2] || layerId !== layer[i]) {
+        face++;
+        site = wear && !light ? siteOf(wear, nrm[i * 3]!, nrm[i * 3 + 2]!, cx, cz) : null;
+      }
       out = chunk;
       lastOwn = range;
       if (nrm[i * 3 + 1]! < -0.9 && SURFACES[Math.floor(layer[i]!)] === "soil") continue; // the underside of the ground
@@ -145,6 +153,66 @@ export function bakeChunks(b: Builder, ranges: readonly BakeRange[], placed: rea
 // ------------------------------------------------------------------ weathering
 
 const PLAIN = [1, 1, 1] as const;
+
+/** An outside wall: runs along `axis` from a to b at `at` on the other one, and looks towards `out`. */
+export interface WornWall { axis: "x" | "z"; at: number; out: 1 | -1; a: number; b: number; foot: number; /** Rain runs down from this height: how much of it, 0..1. */ eave: number; rain: number }
+/** A stain on a wall below (soot: above) the point (u, y): half its width, how far it goes, how strong it is. */
+export interface Run { kind: "rain" | "rust" | "soot"; axis: "x" | "z"; at: number; out: 1 | -1; u: number; y: number; w: number; len: number; much: number }
+export interface Wear { walls: readonly WornWall[]; runs: readonly Run[] }
+interface Site { alongX: boolean; wall: WornWall | null; runs: Run[] }
+
+/** By the map's solids, which are what the map's trim and its baking have in common. */
+const noted = new WeakMap<Occluders, Wear>();
+/** Says where the weather gets at the walls. Before bakeChunks(). */
+export function noteWear(solids: Occluders, wear: Wear): void {
+  noted.set(solids, wear);
+}
+
+/** What weathers an upright face, or null. Trim up to a hand's breadth in front of the wall ages with it. */
+function siteOf(wear: Wear, nx: number, nz: number, x: number, z: number): Site | null {
+  const alongX = Math.abs(nz) > 0.999;
+  if (!alongX && Math.abs(nx) < 0.999) return null;
+  const out = alongX ? nz : nx, u = alongX ? x : z, at = alongX ? z : x;
+  const here = (w: { axis: "x" | "z"; at: number; out: number }) => (w.axis === "x") === alongX && w.out * out > 0 && (at - w.at) * w.out > -0.03 && (at - w.at) * w.out < 0.13;
+  const wall = wear.walls.find((w) => here(w) && u > w.a - 0.3 && u < w.b + 0.3) ?? null, runs = wear.runs.filter(here);
+  return wall || runs.length ? { alongX, wall, runs } : null;
+}
+
+const aged = [1, 1, 1];
+/** Colour multiplier for a place on a weathered wall (`red`: of barn paint, which wears off down to the wood). The answer is only good until the next call. */
+function age(s: Site, x: number, y: number, z: number, red: boolean): readonly number[] {
+  const u = s.alongX ? x : z, w = s.wall;
+  let r = 1, g = 1, b = 1;
+  if (w) {
+    // Dry, sun-bleached boards make up for what the dirt takes.
+    const bleach = 1.12 + 0.06 * step(1, 3, y - w.foot) * (w.out > 0 || w.axis === "z" ? 1 : 0);
+    r = g = b = bleach;
+    const at = w.at * 3.7, h = y - w.foot;
+    if (red) {
+      const bare = step(0.48, 0.78, noise(u * 1.5, y * 0.32, at + 11) + 0.2 * step(1.8, 0, h)) * 0.62;
+      r *= 1 - 0.3 * bare; g *= 1 + 1.35 * bare; b *= 1 + 1.7 * bare;
+    }
+    if (y < w.eave + 0.2) {
+      const run = step(0.45, 0.72, noise(u * 1.25, 0.5, at) * 0.65 + noise(u * 2.9, 7.5, at) * 0.35) * Math.exp(-Math.max(0, w.eave - y) / 2.3) * w.rain;
+      r *= 1 - 0.6 * run; g *= 1 - 0.54 * run; b *= 1 - 0.55 * run;
+    }
+    if (h < 1.7) {
+      const splash = step(0.4 + 0.7 * noise(u * 0.9, 2.5, at), 0, h), damp = step(1.6, 0.1, h) * step(0.38, 0.7, noise(u * 0.45, 4.5, at)) * (w.axis === "x" && w.out < 0 ? 1 : 0.45);
+      r *= (1 - 0.42 * splash) * (1 - 0.5 * damp); g *= (1 - 0.48 * splash) * (1 - 0.14 * damp); b *= (1 - 0.6 * splash) * (1 - 0.46 * damp);
+    }
+  }
+  for (const q of s.runs) {
+    const d = (q.kind === "soot" ? y - q.y : q.y - y) / q.len;
+    if (d < -0.12 || d > 1) continue;
+    // Wavy sides; a little wider where it starts, or higher up for smoke.
+    const side = Math.abs(u - q.u + (noise(y * 1.7, q.u, 3) - 0.5) * 0.3) / q.w, k = q.much * step(1.15, 0.45, side) * step(1, 0.05, d) * step(-0.12, 0.03, d);
+    if (q.kind === "rain") { r *= 1 - 0.55 * k; g *= 1 - 0.5 * k; b *= 1 - 0.53 * k; }
+    else if (q.kind === "rust") { r *= 1 - 0.1 * k; g *= 1 - 0.46 * k; b *= 1 - 0.68 * k; }
+    else { r *= 1 - 0.58 * k; g *= 1 - 0.6 * k; b *= 1 - 0.6 * k; }
+  }
+  aged[0] = r; aged[1] = g; aged[2] = b;
+  return aged;
+}
 
 function rnd(x: number, y: number, z: number): number {
   let h = Math.imul(x, 0x165667b1) ^ Math.imul(y, 0x85ebca6b) ^ Math.imul(z, 0x27d4eb2d);
@@ -169,7 +237,7 @@ const step = (a: number, b: number, v: number) => { const t = Math.min(1, Math.m
  * Large-scale age of a surface as a colour multiplier: what a small repeating tile can't show without
  * showing its repeat. Averages about 1, so nothing gets brighter or darker overall.
  */
-function weather(surface: Surface, x: number, y: number, z: number, ny: number): readonly number[] {
+function weather(surface: Surface, x: number, y: number, z: number, nx: number, ny: number, nz: number): readonly number[] {
   switch (surface) {
     case "wallpaper": {
       const damp = step(0.55, 0.85, noise(x * 0.55, y * 0.8, z * 0.55)), fade = noise(x * 0.23 + 9, y * 0.3, z * 0.23) - 0.5;
@@ -182,11 +250,14 @@ function weather(surface: Surface, x: number, y: number, z: number, ny: number):
       return [k * (1 - grime * 0.25), k, k * (1 - grime * 0.3)];
     }
     case "shingles": {
-      const moss = step(0.55, 0.8, noise(x * 0.45, y * 0.45, z * 0.45)) * (ny > 0.2 ? 1 : 0), k = 1 + (noise(x * 0.9, y, z * 0.9 + 5) - 0.5) * 0.22;
-      return [k * (1 - moss * 0.12), k * (1 + moss * 0.14), k * (1 - moss * 0.18)];
+      // Moss keeps to the side the sun never reaches.
+      const north = nz < -0.2, moss = step(north ? 0.36 : 0.58, north ? 0.66 : 0.85, noise(x * 0.45, y * 0.45, z * 0.45)) * (ny > 0.2 ? 1 : 0), k = 1.01 + (noise(x * 0.9, y, z * 0.9 + 5) - 0.5) * 0.3;
+      return [k * (1 - moss * 0.2), k * (1 + moss * 0.2), k * (1 - moss * 0.3)];
     }
     case "corrugated": case "metal": {
-      const rust = step(0.55, 0.85, noise(x * 0.5 + 3, y * 0.35, z * 0.5)), k = 1.02 + (noise(x * 0.3, y * 0.3, z * 0.3 + 7) - 0.5) * 0.16;
+      // On a roof it runs down the slope.
+      const steep = ny > 0.2 && ny < 0.99, alongX = Math.abs(nx) > Math.abs(nz);
+      const rust = steep ? step(0.5, 0.82, alongX ? noise(x * 0.16 + 3, 1, z * 0.6) : noise(x * 0.6 + 3, 1, z * 0.16)) : step(0.55, 0.85, noise(x * 0.5 + 3, y * 0.35, z * 0.5)), k = 1.02 + (noise(x * 0.3, y * 0.3, z * 0.3 + 7) - 0.5) * 0.16;
       return [k * (1 + rust * 0.05), k * (1 - rust * 0.2), k * (1 - rust * 0.36)];
     }
     case "concrete": case "stone": case "tile": {

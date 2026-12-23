@@ -249,6 +249,13 @@ These are functional requirements of the design. Breaking them breaks the UI eve
 - `enterSelects()` lets Enter press the highlight straight away. Menus have it: Enter is Ready only in play.
 - After opening another list, `nav.refocus(el)` puts the highlight on it (Back returns to the entry it came from).
 
+**Sounds and taps.** `MenuNav` reports what the player did (`onFeedback`: `move`, `select`, `back`, `change`), and `main.ts` turns it into a sound (`fx/MenuAudio.ts`) and, for a controller, a light tap (`GamepadInput.tap`). A menu registered with `MenuNav` has both without any code; do not play sounds from a menu yourself.
+
+- One action, one sound. Nothing sounds when nothing happened, when the highlight is placed by the game, or when a list changes under a resting mouse.
+- Going back is recognised by the `data-hint="back"` glyph inside the button; other buttons that go back (a dialog's safe choice) carry `data-nav-back`. A layer's `back()` returns `false` when there was nowhere to go.
+- Keys a layer handles itself (`keyFirst`, `padFirst`) call `nav.tell(kind)`. A menu over the game sets `announce`, so Esc and Start sound too.
+- Keep them quiet: under the music, and taps on the small motor only, at most 0.3 for 32 ms. Settings › Audio (Master, Effects, mute) and Vibration control them; there is no switch of their own.
+
 **Key and button names.** Never write a rebindable key into UI text. Build the hint from the bindings and render it with `glyphs.ts`:
 
 ```ts
@@ -351,5 +358,4 @@ The code does not determine the following. If a task needs one of these decided,
 - A light theme or high-contrast theme.
 - Measured contrast ratios or a target accessibility conformance level.
 - Localisation: all strings are inline English and the bundled fonts are Latin subsets.
-- UI sound effects for menu interactions.
 - How reduced motion should apply to motion driven from TypeScript or the 3D scene (the `reduce-motion` class only affects CSS animations and transitions).

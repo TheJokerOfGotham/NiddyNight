@@ -12,12 +12,13 @@ import { loadModels } from "./assets/modelLibrary.js";
 import { buildEnvironment } from "./world/Environment.js";
 import { QUALITY_PRESETS, loadQuality, saveQuality, type QualityLevel } from "./core/quality.js";
 import { readAudioPrefs, writeAudioPrefs } from "./fx/Effects.js";
+import { MenuAudio } from "./fx/MenuAudio.js";
 import { inputDevice } from "./input/device.js";
 import { GamepadInput } from "./player/GamepadInput.js";
 import { Confirm, OnScreenKeyboard } from "./ui/Dialogs.js";
 import { initFullscreen } from "./ui/fullscreen.js";
 import { syncHints } from "./ui/hints.js";
-import { MenuNav } from "./ui/MenuNav.js";
+import { MenuNav, type NavFeedback } from "./ui/MenuNav.js";
 import { SettingsView } from "./ui/SettingsView.js";
 import { applyUiPrefs } from "./ui/uiSettings.js";
 
@@ -50,6 +51,8 @@ async function main(): Promise<void> {
   net.thunderSeconds = clientConfig.debug ? Number(new URLSearchParams(window.location.search).get("thunder") ?? 0) || 0 : 0;
   let session: GameSession | null = null;
 
+  const menuAudio = new MenuAudio(() => session?.audioPrefs ?? readAudioPrefs());
+
   // Audio from the title screen's Settings (no session yet): remembered, used by the next room.
   const showAudioPrefs = () => {
     const a = readAudioPrefs();
@@ -62,15 +65,27 @@ async function main(): Promise<void> {
       lobby.setName(name);
       net.send(ClientMessage.Rename, name);
     },
-    onVolume: (v) => (session ? session.setVolume(v) : void writeAudioPrefs({ master: v })),
+    onVolume: (v) => {
+      if (session) session.setVolume(v); else writeAudioPrefs({ master: v });
+      menuAudio.refresh();
+    },
     onMute: () => {
-      if (session) { session.toggleMute(); return; }
-      writeAudioPrefs({ muted: !readAudioPrefs().muted });
-      showAudioPrefs();
+      if (session) session.toggleMute();
+      else {
+        writeAudioPrefs({ muted: !readAudioPrefs().muted });
+        showAudioPrefs();
+      }
+      menuAudio.refresh();
     },
     onQuality: (level) => setQuality(level),
-    onAmbient: (v) => (session ? session.setAmbientVolume(v) : void writeAudioPrefs({ ambient: v })),
-    onEffects: (v) => (session ? session.setEffectsVolume(v) : void writeAudioPrefs({ effects: v })),
+    onAmbient: (v) => {
+      if (session) session.setAmbientVolume(v); else writeAudioPrefs({ ambient: v });
+      menuAudio.refresh();
+    },
+    onEffects: (v) => {
+      if (session) session.setEffectsVolume(v); else writeAudioPrefs({ effects: v });
+      menuAudio.refresh();
+    },
     onVoiceVolume: (v) => session?.setVoiceVolume(v),
   });
   hud.setQualityUI(env.quality.level);
@@ -78,6 +93,12 @@ async function main(): Promise<void> {
   // One controller and one menu navigator for the whole page (title screen and rooms).
   const pad = new GamepadInput();
   const nav = new MenuNav();
+  // Every menu sounds the same; in the hand it is a faint tap, only for who is holding the controller.
+  const TAPS: Record<NavFeedback, [strength: number, ms: number]> = { move: [0.12, 18], select: [0.3, 32], back: [0.2, 26], change: [0.08, 14] };
+  nav.onFeedback = (kind, onPad) => {
+    menuAudio.play(kind);
+    if (onPad) pad.tap(...TAPS[kind]);
+  };
   const confirm = new Confirm(nav);
   const osk = new OnScreenKeyboard(nav);
   const settings = new SettingsView(pad, nav);
@@ -155,6 +176,9 @@ async function main(): Promise<void> {
     Object.assign(window, {
       __niddy: {
         snapshot: () => session?.debugSnapshot() ?? null,
+        /** Menu music and sounds: what plays, what was played; and a jump to near the end of the track. */
+        menuAudio: () => menuAudio.state(),
+        menuMusicSkip: (secondsLeft: number) => menuAudio.skipToEnd(secondsLeft),
         /** Graphics quality (low / medium / high), live. */
         setQuality: (level: QualityLevel) => { setQuality(level); hud.setQualityUI(level); },
         quality: () => ({ ...env.quality, post: renderer.post.active, pixelRatio: renderer.renderer.getPixelRatio(), propsCastShadow: env.props.mesh.castShadow, blobs: env.blobs.count }),
@@ -319,6 +343,7 @@ async function main(): Promise<void> {
       renderer.camera.lookAt(-10, 4.2, 8);
     }
     nav.sync();
+    menuAudio.update(dt, !session && !document.hidden);
     syncHints();
     settings.update(dt);
     env.update(dt);

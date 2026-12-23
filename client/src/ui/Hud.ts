@@ -238,6 +238,7 @@ export class Hud {
     this.confirm = confirm;
     nav.register({
       id: "pause", root: this.pause, z: 20,
+      announce: true,
       isOpen: () => !this.pause.hidden,
       back: () => this.back(),
       start: () => (this.titleMode ? this.back() : this.pauseNav?.back()),

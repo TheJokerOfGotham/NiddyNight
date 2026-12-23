@@ -89,8 +89,8 @@ export class OnScreenKeyboard {
       initial: () => this.keys.querySelector<HTMLElement>("button"),
       wrap: false,
       padFirst: (pad: GamepadInput) => {
-        if (pad.pressed(PAD_BUTTON.X)) { this.erase(); return true; }
-        if (pad.pressed(PAD_BUTTON.Y) && this.mode === "name") { this.type(" "); return true; }
+        if (pad.pressed(PAD_BUTTON.X)) { this.erase(); nav.tell("select"); return true; }
+        if (pad.pressed(PAD_BUTTON.Y) && this.mode === "name") { this.type(" "); nav.tell("select"); return true; }
         return false;
       },
       keyFirst: (e) => {

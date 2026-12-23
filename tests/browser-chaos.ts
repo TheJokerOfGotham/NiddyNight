@@ -230,6 +230,10 @@ const dim = await luminance(surv.page);
 await surv.page.screenshot({ path: `${OUT}/09-living-room-breaker-off.png` });
 check("the farmhouse breaker darkens the house for everyone (measured on screen), but not to black", dark && dim < lit * 0.8 && dim > 2, `luminance ${lit.toFixed(1)} -> ${dim.toFixed(1)}`);
 check("other light groups stay on", (await snap(hunter.page)).lights.filter((l: any, i: number) => i !== ix.lightGroups.indexOf("house")).every((l: any) => l.on));
+await botPress(B1, Button.Interact);
+const relit = await waitFor(async () => (await snap(surv.page)).lights[ix.lightGroups.indexOf("house")].on, 2000);
+const clicks = (await snap(surv.page)).lightClicks;
+check("pressed again a moment later (no cooldown): the lights are back; everyone heard them go off and on", relit && clicks.off === 1 && clicks.on === 1, JSON.stringify(clicks));
 
 // ---------------- distraction: the bell
 const bell = ix.devices.find((d) => d.kind === "bell")!;

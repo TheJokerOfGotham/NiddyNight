@@ -28,10 +28,13 @@ const SOUNDS = {
   // The cows, milking, and what else is in the dairy barn
   cow_moo: 3, milk_squirt: 4, milk_gulp: 2, milk_ahh: 1, hay: 2, tap_run: 1,
   // Farm
-  door_open: 1, door_close: 1, switch: 2, bell: 1, crash: 1, truck_start: 1, truck_die: 1,
+  door_open: 1, door_close: 1, light_on: 1, light_off: 1, bell: 1, crash: 1, truck_start: 1, truck_die: 1,
 } as const;
 
-export type SoundName = keyof typeof SOUNDS;
+/** The menus' own (MenuAudio.ts): not loaded with a room. Their music (`menu_music_<n>.mp3`) is streamed. */
+export const MENU_SOUNDS = { ui_move: 1, ui_select: 1, ui_back: 1 } as const;
+
+export type SoundName = keyof typeof SOUNDS | keyof typeof MENU_SOUNDS | "menu_music";
 
 /**
  * Loops are rendered with their tail crossfaded into their head and then a little more than one
@@ -54,10 +57,13 @@ export class SoundBank {
   private readonly buffers = new Map<SoundName, Take[]>();
   private readonly last = new Map<SoundName, number>();
 
+  /** `sounds`: how many variations there are of each. */
+  constructor(private readonly sounds: Partial<Record<SoundName, number>> = SOUNDS) {}
+
   /** Starts loading everything; `ready` runs for each sound as its first variation arrives. */
   load(ctx: BaseAudioContext, ready: (name: SoundName) => void): void {
-    for (const name of Object.keys(SOUNDS) as SoundName[]) {
-      for (let i = 1; i <= SOUNDS[name]; i++) {
+    for (const name of Object.keys(this.sounds) as SoundName[]) {
+      for (let i = 1; i <= this.sounds[name]!; i++) {
         void fetch(`${BASE}${name}_${i}.mp3`)
           .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`HTTP ${r.status}`))))
           .then((data) => ctx.decodeAudioData(data))
@@ -89,6 +95,6 @@ export class SoundBank {
 
   /** Sounds with at least one variation loaded, of all there are (tests). */
   get loaded(): { ready: number; total: number } {
-    return { ready: this.buffers.size, total: Object.keys(SOUNDS).length };
+    return { ready: this.buffers.size, total: Object.keys(this.sounds).length };
   }
 }

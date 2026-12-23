@@ -17,6 +17,8 @@ import type { GamepadInput } from "../player/GamepadInput.js";
  * a stray Enter never presses a button the game also listens to (Enter is the
  * Ready key on the farm). While a menu is open Enter / Space belong to it.
  *
+ * What the player does is reported to `onFeedback` (a sound, a tap in the controller: main.ts), the same from every menu.
+ *
  * Layers are registered once; the open one with the highest `z` gets input.
  */
 
@@ -25,11 +27,11 @@ export interface NavLayer {
   root: HTMLElement;
   z: number;
   isOpen(): boolean;
-  /** B, and Esc unless `escBack` says no (the game handles Esc itself there). */
-  back?(): void;
+  /** B, and Esc unless `escBack` says no (the game handles Esc itself there). False: there was nowhere to go back to. */
+  back?(): void | false;
   escBack?(): boolean;
   /** Start (defaults to `back`). */
-  start?(): void;
+  start?(): void | false;
   /** Where the highlight starts. */
   initial?(): HTMLElement | null;
   /** A / Enter on a control; true if handled here (else the control is clicked). */
@@ -40,9 +42,18 @@ export interface NavLayer {
   keyFirst?(e: KeyboardEvent): boolean;
   /** Enter presses the highlight without moving it first (everywhere but the on-screen keyboard and rebinding). */
   enterSelects?(): boolean;
+  /** Opening and closing it is feedback too, however that happens (Esc, Start, a click on the farm). */
+  announce?: boolean;
   /** Vertical wrap-around (default true). */
   wrap?: boolean;
 }
+
+/** What the player just did: moved the highlight, chose something, went back, or changed a value. */
+export type NavFeedback = "move" | "select" | "back" | "change";
+/** One action can report twice (a choice opens a list under the pointer): only the first counts, for this long (ms). */
+const QUIET = { move: 70, select: 40, back: 40, change: 60 } as const;
+/** What goes back rather than on: every Back button, and the safe choice of a dialog. */
+const GOES_BACK = "[data-nav-back], :has(> [data-hint=back])";
 
 type Dir = "up" | "down" | "left" | "right";
 const NAV_SELECTOR = "button, input, select, [data-nav]";
@@ -52,10 +63,23 @@ export class MenuNav {
   private cursor: HTMLElement | null = null;
   /** How the highlight got where it is (Enter / Space only press a keyboard-placed one). */
   private source: "pad" | "key" | "pointer" = "pointer";
+  onFeedback: ((kind: NavFeedback, onPad: boolean) => void) | null = null;
+  private toldAt = -Infinity;
+  private told: NavFeedback = "move";
+  /** The controller is at work right now (its presses arrive as clicks). */
+  private onPad = false;
+  private wasOpen: NavLayer | null = null;
+  private mouseX = -1;
+  private mouseY = -1;
 
   constructor() {
+    // Before the control's own handler, which may close the menu.
+    document.addEventListener("click", this.onClick, true);
+    document.addEventListener("input", (e) => { if (e.target instanceof HTMLInputElement && e.target.type === "range") this.changed(e.target); }, true);
+    document.addEventListener("change", (e) => { if (e.target instanceof HTMLSelectElement) this.changed(e.target); }, true);
     window.addEventListener("keydown", this.onKey, true);
     document.addEventListener("pointerover", this.onPointer, true);
+    document.addEventListener("pointermove", (e) => { this.mouseX = e.clientX; this.mouseY = e.clientY; }, { capture: true, passive: true });
   }
 
   register(layer: NavLayer): void {
@@ -68,22 +92,66 @@ export class MenuNav {
     return this.layers.find((l) => l.isOpen()) ?? null;
   }
 
+  /** Reports what the player did, for a sound and a tap. */
+  tell(kind: NavFeedback): void {
+    const now = performance.now();
+    // A press right after a move is still a press.
+    const press = kind === "select" || kind === "back";
+    if (now - this.toldAt < QUIET[kind] && !(press && this.told === "move")) return;
+    this.toldAt = now;
+    this.told = kind;
+    this.onFeedback?.(kind, this.onPad);
+  }
+
+  private changed(el: HTMLElement): void {
+    if (this.top()?.root.contains(el)) this.tell("change");
+  }
+
+  private readonly onClick = (e: MouseEvent): void => {
+    const layer = this.top(), el = e.target instanceof Element ? e.target.closest<HTMLElement>(NAV_SELECTOR) : null;
+    if (!layer || !el || !layer.root.contains(el) || el instanceof HTMLSelectElement) return;
+    if (el instanceof HTMLInputElement && el.type !== "checkbox") return;
+    this.tell(el.matches(GOES_BACK) ? "back" : "select");
+  };
+
+  /** A menu that announces itself opened over the game, or closed. */
+  private announce(top: NavLayer | null): void {
+    const was = this.wasOpen;
+    if (was === top) return;
+    this.wasOpen = top;
+    if (this.told !== "move" && performance.now() - this.toldAt < 250) return; // the press that did it was heard already
+    this.onPad = inputDevice.usingPad;
+    if (!was && top?.announce) this.tell("select");
+    else if (!top && was?.announce) this.tell("back");
+    this.onPad = false;
+  }
+
   /** Every frame: drop a stale highlight; an open menu always shows where you are. */
   sync(): void {
     const top = this.top();
+    this.announce(top);
     if (this.cursor && (!this.cursor.isConnected || !visible(this.cursor) || !top?.root.contains(this.cursor))) this.setCursor(null, "pointer");
     if (top && !this.cursor) this.move(top, null, inputDevice.usingPad ? "pad" : "pointer");
   }
 
   /** Controller, every frame (after the pad was polled). True if a menu took the input. */
   handlePad(pad: GamepadInput): boolean {
+    this.onPad = true;
+    try {
+      return this.takePad(pad);
+    } finally {
+      this.onPad = false;
+    }
+  }
+
+  private takePad(pad: GamepadInput): boolean {
     const layer = this.top();
     if (!layer) return false;
     if (layer.padFirst?.(pad)) return true;
-    if (pad.pressed(PAD_BUTTON.Start)) { (layer.start ?? layer.back)?.call(layer); return true; }
-    if (pad.pressed(PAD_BUTTON.B)) { layer.back?.(); return true; }
+    if (pad.pressed(PAD_BUTTON.Start)) { if ((layer.start ?? layer.back)?.call(layer) !== false) this.tell("back"); return true; }
+    if (pad.pressed(PAD_BUTTON.B)) { if (layer.back && layer.back() !== false) this.tell("back"); return true; }
     const d = pad.nav();
-    if (d) this.move(layer, d, "pad");
+    if (d) this.step(layer, d, "pad");
     if (pad.pressed(PAD_BUTTON.A)) {
       if (!this.cursor) this.move(layer, null, "pad");
       else this.activate(layer, this.cursor, "pad");
@@ -121,19 +189,21 @@ export class MenuNav {
     switch (e.code) {
       case "ArrowUp": case "ArrowDown":
         consume();
-        this.move(layer, e.code === "ArrowUp" ? "up" : "down", "key");
+        this.step(layer, e.code === "ArrowUp" ? "up" : "down", "key");
         return;
       case "ArrowLeft": case "ArrowRight":
         if (typing) return; // moving the caret
         consume();
-        this.move(layer, e.code === "ArrowLeft" ? "left" : "right", "key");
+        this.step(layer, e.code === "ArrowLeft" ? "left" : "right", "key");
         return;
       case "Tab": {
         consume();
         const items = this.items(layer);
         if (items.length === 0) return;
         const i = this.cursor ? items.indexOf(this.cursor) : -1;
+        const from = this.cursor;
         this.setCursor(items[(i + (e.shiftKey ? -1 : 1) + items.length) % items.length]!, "key");
+        if (this.cursor !== from) this.tell("move");
         return;
       }
       case "Enter": case "NumpadEnter": case "Space":
@@ -143,7 +213,7 @@ export class MenuNav {
       case "Escape":
         if (layer.escBack?.() === false || !layer.back || e.repeat) return;
         consume();
-        layer.back();
+        if (layer.back() !== false) this.tell("back");
         return;
     }
   };
@@ -155,7 +225,10 @@ export class MenuNav {
     // Anywhere on a settings row counts as its control.
     const el = e.target.closest<HTMLElement>(NAV_SELECTOR) ?? e.target.closest("label")?.querySelector<HTMLElement>(NAV_SELECTOR);
     if (!el || !layer.root.contains(el) || !this.navigable(el)) return;
+    const from = this.cursor;
     this.setCursor(el, "pointer");
+    // A list that changed under a resting mouse is not a move.
+    if (from !== el && (e.clientX !== this.mouseX || e.clientY !== this.mouseY)) this.tell("move");
   };
 
   private items(layer: NavLayer): HTMLElement[] {
@@ -166,6 +239,13 @@ export class MenuNav {
     if ((el as HTMLButtonElement).disabled || el.dataset.navSkip !== undefined || el.closest("[data-nav-skip]")) return false;
     if (el instanceof HTMLInputElement && el.type === "hidden") return false;
     return visible(el);
+  }
+
+  /** A move the player asked for. */
+  private step(layer: NavLayer, dir: Dir, source: "pad" | "key"): void {
+    const from = this.cursor;
+    this.move(layer, dir, source);
+    if (this.cursor !== from) this.tell("move");
   }
 
   private move(layer: NavLayer, dir: Dir | null, source: "pad" | "key" | "pointer"): void {
@@ -187,12 +267,13 @@ export class MenuNav {
   }
 
   private activate(layer: NavLayer, el: HTMLElement, via: "pad" | "key"): void {
-    if (layer.activate?.(el, via)) return;
+    if (layer.activate?.(el, via)) { this.tell("select"); return; }
     if (el instanceof HTMLSelectElement) { adjust(el, 1, true); return; }
     if (el instanceof HTMLInputElement) {
       if (el.type === "range") return;
       if (el.type === "checkbox") { el.click(); return; }
       el.focus({ preventScroll: true });
+      this.tell("select");
       return;
     }
     el.click();

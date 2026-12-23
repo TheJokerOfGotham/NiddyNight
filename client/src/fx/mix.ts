@@ -15,6 +15,8 @@ export const LEVELS: Record<SoundName, number> = {
   music: -30, chase: -37, downed: -33, wind: -31, crickets: -38, generator: -30, tractor: -21, truck: -20,
   // The results screen: well over the music bed it replaces, but under the voice chat that opens to everyone then.
   win: -20, lose: -20,
+  // The title screen's music has nothing under it but itself. The menu sounds stay well below it: heard a hundred times, noticed once.
+  menu_music: -26, ui_move: -36, ui_select: -31, ui_back: -32,
   // Ambience
   owl: -23, dog: -23, cow: -24, creak: -21, thunder: -20, heartbeat: -31, clock: -30,
   // People
@@ -34,7 +36,7 @@ export const LEVELS: Record<SoundName, number> = {
   // The cows: a moo carries as far as BALANCE.cow.earshot, the squirts about BALANCE.milk.earshot.
   cow_moo: -15, milk_squirt: -21, milk_gulp: -21, milk_ahh: -24, hay: -23, tap_run: -19,
   // Farm
-  door_open: -17, door_close: -16, switch: -21, bell: -15, crash: -13, truck_start: -11, truck_die: -10,
+  door_open: -17, door_close: -16, light_on: -24, light_off: -24, bell: -15, crash: -13, truck_start: -11, truck_die: -10,
 };
 
 /** Gain that plays recording `file` (`<name>_<n>`) at its sound's level. */

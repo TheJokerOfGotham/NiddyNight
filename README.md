@@ -187,7 +187,7 @@ Esc goes back one list, and the mouse hovers and clicks as usual.
 - **Hints follow the device:** every hint draws your bound key as a keycap, or the controller button
   as a button icon while you're on the controller, and keys again as soon as you use the keyboard
   or mouse.
-- **Vibration** (where the browser supports it): a hit (stronger when the disguise breaks), being
+- **Vibration** (where the browser supports it): a faint tap for each menu step, choice and Back; a hit (stronger when the disguise breaks), being
   downed, being picked up, a head-jump stun (hunter), a skill check appearing and a missed one.
 
 ## The farm
@@ -980,8 +980,8 @@ Defined in `shared/src/map/farm/interactives.ts`; server-authoritative (`Interac
   press-shed post), dairy barn (inside its big doorway).
   - The dairy barn's group is listed in `Interactives.flickery`: a faulty fitting that stutters
     every few seconds instead of now and then (client-side, deterministic from the server tick).
-  - Press E to toggle. A group switched off comes back on by itself after 40 s with a 2 s flicker;
-    10 s switch cooldown. Moonlight and ambient light are never touched, so it gets darker, never
+  - Press E to toggle. A group switched off comes back on by itself after 40 s with a 2 s flicker.
+    There is no cooldown. A switch clicks one way going off and another coming on, heard from where it is. Moonlight and ambient light are never touched, so it gets darker, never
     pitch black.
   - The group's point lights change intensity (none are ever added or removed, so no shader
     recompiles). Its lamps and lit windows are one mesh that dims with it.
@@ -1101,6 +1101,11 @@ when "guarded") is gone. Survivors answer a camping hunter differently now:
   chase layer builds: a recorded high-tension drone, louder as the hunter closes in. Beats are
   scheduled ahead on the audio clock (steady even when frames hitch), with a little variation in
   timing and pitch.
+- **Title music:** two tracks by Seth_Makes_Sounds take turns on the title screen, crossfading over 2 s, and fade
+  out when a room opens (`client/src/fx/MenuAudio.ts`, streamed). Browsers allow sound only after the first click or key, so
+  it starts then. It follows Master, Ambience and mute.
+- **Menu sounds:** short wooden taps for moving the highlight, choosing, going back and stepping a slider, the same in
+  every menu and on every input. They follow Master, Effects and mute.
 - **Results music:** when a round ends, the music bed gives way to a short victory fanfare for the winning side and a
   mournful piece for the losing side (the team's result, so a captured survivor still wins if a teammate escaped). Each
   plays once, on the ambience bus, and fades if the lobby comes first. Spectators, and rounds without a winner, keep the bed.
@@ -1407,7 +1412,7 @@ needs real rendering or input.
 | `npm run test:browser-spectate` | server (TEST_HOOKS=1) + client | end to end | A Chromium survivor and 4 bots: no bar while in play or caged; disguised, downed, captured, rescued, captured again and eliminated; then the spectate line bottom left lists the three survivors still in play (not the hunter or herself), watched one highlighted, "Out" under the clock; key 2 and clicking a name (over the pause menu) switch the camera; a teammate who is captured drops off and the view moves on; screenshots in `test-artifacts/spectate/` |
 | `npm run test:net-security` | nothing (starts its own server) | integration | **Milestone 7 leak tests** over every state patch and message each client received: in the lobby everyone sees everything; in a round the hunter gets a nearby human-form survivor but never a disguised one (only anonymous entities), a survivor hidden in the cellar is culled until the hunter could see them; re-keyed copies on a disguise switch; reconnects (disguised, mid-objective, after door/light changes, captured) keep the right view; the spectator gets the hunter and nothing team-only; no owner on any prop, copies and decoys one entity type, random keys; scan, camp and team-only messages only to their recipients; a driven tractor's position and cupboard / birdhouse events from a copy withheld from an out-of-sight hunter |
 | `npm run test:browser-visual` | server (TEST_HOOKS=1) + client | end to end | Milestone 7 rendering: the decorative `.glb` assets load, and the procedural fallbacks fill in when they can't; at Low / Medium / High: post-processing, shadows and texture detail as specified, vegetation density, blob shadows, a copy beside its original, and the original pixel-identical to before once the copy walks away; frame cost rises with quality; no page errors |
-| `npm run test:browser-ui` | server (TEST_HOOKS=1) + client | end to end | The title screen, its menus by keyboard alone (join, How to play, Settings) and in-round HUD at several resolutions (on screen, no overlaps), the character lineup (everyone side by side with name tags, the roles: Hunter taken by a bot, taken notice, picking Survivor enables "Warm up"; the fade to the farm with the mouse captured; Esc menu Room, "Change role"; Enter in the lineup), the farm lobby panel, the Ready button and countdown, Esc menu lists with a live quality change, the reconnect overlay after a network drop (same player restored), results with each player; no page errors |
+| `npm run test:browser-ui` | server (TEST_HOOKS=1) + client | end to end | The title screen, its menus by keyboard alone (join, How to play, Settings), title music, menu sounds and controller taps, and in-round HUD at several resolutions (on screen, no overlaps), the character lineup (everyone side by side with name tags, the roles: Hunter taken by a bot, taken notice, picking Survivor enables "Warm up"; the fade to the farm with the mouse captured; Esc menu Room, "Change role"; Enter in the lineup), the farm lobby panel, the Ready button and countdown, Esc menu lists with a live quality change, the reconnect overlay after a network drop (same player restored), results with each player; no page errors |
 | `npm run test:perf-m7` | server (TEST_HOOKS=1) + client | tool | Every scene at Low / Medium / High (Milestone 8 adds the orchard, north corn, stable, pasture and whole-map scenes): average, p95, draw calls, triangles, GPU resources, client CPU, server tick (`SERVER_LOG=<server output>`); writes `$OUT/perf-m7.md` (default `test-artifacts/m7/perf/`) |
 | `npm run test:screens` | client | tool | Screenshots of every area (`QUALITY=low/medium/high`, `OUT=dir`) |
 | `npm run test:perf` | server (TEST_HOOKS=1 for the last scene) + client | tool | Frame cost per area, with 5 human players, with 5 prop players, and in a live round with Milestone 6 effects all at once (decoys, bursts, lights off, a door swinging, thunder, scan + slam); `AB=0` skips the props on/off comparison, `CHAOS=0` the effects scene, `QUALITY=low/medium/high` |
@@ -1495,6 +1500,7 @@ niddynight/
                                   #   CharacterRig (characters animated in code), CrawlHands (first-person hands while downed)
     src/networking/               # NetworkClient, ServerClock, views.ts (filtered state -> client model), VoiceChat (WebRTC mesh)
     src/fx/Effects.ts             # pooled particles, sounds, ambience, music, thunder, volume/mute
+    src/fx/MenuAudio.ts           # title screen music and the menus' sounds
     src/fx/SoundBank.ts           # loads the recorded sounds (client/public/assets/audio)
     src/fx/AbilityFx.ts           # scan pulse, slam shockwave (reused meshes)
     src/world/                    # Environment (lights/sky), staticGeometry (merged mesh), decor

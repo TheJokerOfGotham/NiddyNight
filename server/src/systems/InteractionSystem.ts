@@ -10,8 +10,6 @@ export interface LightGroupRecord {
   offUntil: number;
   /** Flickers until this tick (restoring, or an event). */
   flickerUntil: number;
-  /** Switch cooldown: usable again at this tick. */
-  readyTick: number;
 }
 
 export interface DeviceRecord {
@@ -51,7 +49,7 @@ export class InteractionSystem {
     private readonly bodies: PlayerBodies,
     readonly defs: Interactives,
   ) {
-    this.lights = defs.lightGroups.map(() => ({ on: true, offUntil: 0, flickerUntil: 0, readyTick: 0 }));
+    this.lights = defs.lightGroups.map(() => ({ on: true, offUntil: 0, flickerUntil: 0 }));
     this.devices = defs.devices.map(() => ({ firesAt: 0, firedTick: 0, readyTick: 0, uses: 0 }));
     this.doorReady = defs.doors.map(() => 0);
   }
@@ -61,7 +59,7 @@ export class InteractionSystem {
     this.defs.doors.forEach((_, i) => this.bodies.doors.set(i, true));
     this.bodies.doors.refresh();
     this.doorReady.fill(0);
-    for (const l of this.lights) Object.assign(l, { on: true, offUntil: 0, flickerUntil: 0, readyTick: 0 });
+    for (const l of this.lights) Object.assign(l, { on: true, offUntil: 0, flickerUntil: 0 });
     for (const d of this.devices) Object.assign(d, { firesAt: 0, firedTick: 0, readyTick: 0, uses: 0 });
     this.survivorReady.clear();
   }
@@ -119,8 +117,6 @@ export class InteractionSystem {
     const g = this.defs.lightGroups.indexOf(sw.group);
     const l = this.lights[g];
     if (!l) return { ok: false, kind: "switch", reason: "nothing" };
-    if (tick < l.readyTick) return { ok: false, kind: "switch", reason: "cooldown" };
-    l.readyTick = tick + E.lights.toggleCooldownTicks;
     if (l.on) {
       l.on = false;
       l.offUntil = tick + E.lights.offTicks;

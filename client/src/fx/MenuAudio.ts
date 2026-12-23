@@ -3,11 +3,11 @@ import { levelGain } from "./mix.js";
 import type { AudioPrefs } from "./Effects.js";
 import type { NavFeedback } from "../ui/MenuNav.js";
 
-/** The title screen's tracks (`menu_music_<n>.mp3`): they take turns. */
+/** The menu tracks (`menu_music_<n>.mp3`): they take turns. */
 const TRACKS = 2;
 /** One track goes over into the next in its last seconds. */
 const CROSSFADE = 2;
-/** The music comes in gently, and leaves when a room opens or the tab is hidden (s). */
+/** The music comes in gently, and leaves when a round starts or the tab is hidden (s). */
 const FADE_IN = 1.5, FADE_OUT = 0.8;
 
 /** What each kind of feedback plays: a recording, how loud next to its level in `mix.ts`, how fast. */
@@ -22,7 +22,7 @@ const SOUND: Record<NavFeedback, { name: SoundName; gain: number; rate: number }
 interface Deck { el: HTMLAudioElement; gain: GainNode; unit: number; level: number; target: number; seconds: number }
 
 /**
- * Music on the title screen, and the small sounds of every menu. It belongs to the page, not to a room: `Effects` (the
+ * Music on the title screen and in a room until its round starts, and the small sounds of every menu. It belongs to the page, not to a room: `Effects` (the
  * sounds of the farm) comes and goes with the session. Music follows the Ambience slider, like the farm's music
  * bed, and the menu sounds follow Effects; both follow Master and mute.
  *
@@ -99,7 +99,7 @@ export class MenuAudio {
     this.played[kind]++;
   }
 
-  /** Every frame. `music`: the title screen is up and on screen. */
+  /** Every frame. `music`: no round is on, and the page is on screen. */
   update(dt: number, music: boolean): void {
     if (!this.ctx && !(music && this.unlock())) return;
     const deck = this.decks[this.current]!;

@@ -79,6 +79,7 @@ export class Effects {
   private dread = 0;
   /** Downed (our survivor): the heartbeat races and a tense drone plays over everything. */
   private downed = false;
+  private waiting = true;
   /** The results screen's music: what this player should hear, and what is playing. */
   private result: RoundOutcome | null = null;
   private resultMusic: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
@@ -288,6 +289,11 @@ export class Effects {
     if (last === -Infinity) return 0;
     const dt = now - last;
     return dt < 0.04 ? dt / 0.04 : Math.exp(-(dt - 0.04) / 0.11);
+  }
+
+  /** Before the round the menu music plays on (MenuAudio): the music bed waits for the round. */
+  setWaiting(on: boolean): void {
+    this.waiting = on;
   }
 
   /** We're downed (or being carried): intense music until we're up, caged or out. */
@@ -885,7 +891,7 @@ export class Effects {
     const h = heartbeat(this.downed ? 1 : this.dread);
     const now = ctx.currentTime;
     // The results music has the stage to itself.
-    this.setBed("music", this.result ? 0 : h.music, this.result ? 0.3 : 0.8);
+    this.setBed("music", this.result || this.waiting ? 0 : h.music, this.result ? 0.3 : 0.8);
     // The music darkens as the dread grows.
     this.musicFilter?.frequency.setTargetAtTime(MUSIC_OPEN_HZ * Math.pow(0.05, this.dread), now, 0.8);
     // The chase layer follows the dread (silent while downed: the downed drone takes over).

@@ -1095,14 +1095,14 @@ when "guarded") is gone. Survivors answer a camping hunter differently now:
   server's level, rising over ~0.7 s and fading over ~1.6 s, so nothing changes abruptly. It is a
   CSS layer, so it costs the same on every quality level.
 - **Heartbeat and music:** a quiet music bed ("Atmospheric game music" by BloodPixelHero, looped, part of the
-  ambience bus) plays from the first click. As the hunter approaches, it crossfades into a
+  ambience bus) plays during the round. As the hunter approaches, it crossfades into a
   recorded lub-dub heartbeat whose rate rises from 58 to 138 bpm and whose loudness grows. The
   music dips to 15% at full dread, darkening through a lowpass, and returns to normal as the hunter moves away. In its place a
   chase layer builds: a recorded high-tension drone, louder as the hunter closes in. Beats are
   scheduled ahead on the audio clock (steady even when frames hitch), with a little variation in
   timing and pitch.
-- **Title music:** two tracks by Seth_Makes_Sounds take turns on the title screen, crossfading over 2 s, and fade
-  out when a room opens (`client/src/fx/MenuAudio.ts`, streamed). Browsers allow sound only after the first click or key, so
+- **Menu music:** two tracks by Seth_Makes_Sounds take turns on the title screen and in the room (lineup, warm-up,
+  countdown), crossfading over 2 s, and give way to the in-game music when the round starts (`client/src/fx/MenuAudio.ts`, streamed). Browsers allow sound only after the first click or key, so
   it starts then. It follows Master, Ambience and mute.
 - **Menu sounds:** short wooden taps for moving the highlight, choosing, going back and stepping a slider, the same in
   every menu and on every input. They follow Master, Effects and mute.

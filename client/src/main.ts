@@ -109,6 +109,7 @@ async function main(): Promise<void> {
     session?.dispose();
     const s = new GameSession(renderer, net, hud, env, pad, nav);
     session = s;
+    s.onMuteToggled = () => menuAudio.refresh();
     net.listen({
       onState: (state) => s.onState(state),
       onDrop: () => s.onDrop(),
@@ -343,7 +344,7 @@ async function main(): Promise<void> {
       renderer.camera.lookAt(-10, 4.2, 8);
     }
     nav.sync();
-    menuAudio.update(dt, !session && !document.hidden);
+    menuAudio.update(dt, (session?.waiting ?? true) && !document.hidden);
     syncHints();
     settings.update(dt);
     env.update(dt);

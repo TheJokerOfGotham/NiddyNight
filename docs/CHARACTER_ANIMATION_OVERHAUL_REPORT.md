@@ -97,7 +97,14 @@ One run each. Differences of 1 to 2% are within what repeated runs vary by; the 
 
 ## Tests
 
-@@TESTS@@
+Run on the final code, each once, all passing the first time.
+
+| Check | Result |
+|---|---|
+| `npm run typecheck`, `npm run build`, `node scripts/check-docs.mjs` | pass |
+| 22 unit suites (`test:models` now also reads skins, and checks them for flicker) | pass |
+| 9 browser suites: ui, visual, match, props, chaos, spectate, voice, prop-variety, multiplayer | pass |
+| 14 network suites | pass |
 
 Looked at: contact sheets of every state on High, all models on Low, and live rounds with several clients.
 

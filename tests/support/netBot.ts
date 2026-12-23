@@ -81,6 +81,8 @@ export class NetBot {
   maxServerError = 0;
   corrections = 0;
   maxCorrection = 0;
+  /** Input frames predicted since the previous state we reconciled with, at the largest correction: only these can have been predicted wrong. */
+  maxCorrectionFrames = 0;
   /** Largest tip (pitch/roll) disagreement found when reconciling (rad). */
   maxTiltError = 0;
   readonly notices: NoticeMessage[] = [];
@@ -177,6 +179,7 @@ export class NetBot {
     this.syncProps();
     const s = this.server;
     if (s.ack <= this.lastAck) return;
+    const unconfirmed = this.seq - this.lastAck;
     this.lastAck = s.ack;
     this.pending = this.pending.filter((p) => p.seq > s.ack);
     const next = formFor(FARM_MAP.props, s.prop, s.role, !!s.driving, false, !!s.truck);
@@ -198,7 +201,10 @@ export class NetBot {
       this.corrections++;
       if (process.env.DEBUG_CORRECTIONS) console.log(`      [${this.name}] correction ${(err * 1000).toFixed(1)} mm at ack ${s.ack} (pending ${this.pending.length}, form ${this.form.prop}) predicted (${before.x.toFixed(3)}, ${before.y.toFixed(3)}, ${before.z.toFixed(3)}) -> (${this.state.x.toFixed(3)}, ${this.state.y.toFixed(3)}, ${this.state.z.toFixed(3)})`);
     }
-    this.maxCorrection = Math.max(this.maxCorrection, err);
+    if (err > this.maxCorrection) {
+      this.maxCorrection = err;
+      this.maxCorrectionFrames = unconfirmed;
+    }
   }
 
   /**

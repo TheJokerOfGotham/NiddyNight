@@ -118,7 +118,7 @@ Run on the final code, merged with `master` `e1c189a`. The performance figures a
 The reruns were needed because some checks depend on timing or chance:
 
 - `browser-prop-variety` expects no wet patch anywhere after the watering can's trail has dried, but the farm dog leaves one when it pees. Seen on `master` too.
-- `net-round` failed one or two checks against the built server in every run, on this branch and once on `master` (not always the same ones), and passed against the server run from source. The cause is not known.
+- `net-round` failed one or two checks against the built server in every run, on this branch and once on `master` (not always the same ones), and passed against the server run from source. Found later: the suite starts its own servers from source, so none of those runs tested the built one; two checks depended on the pace of the timers and on chance (fixed in the test).
 - `net-chaos`, `net-security` and `browser-voice` failed once each while several suites ran at the same time, then passed twice each.
 
 ## Known limitations

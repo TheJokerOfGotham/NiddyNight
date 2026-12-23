@@ -56,8 +56,13 @@ SERVER_URL=ws://localhost:2568 CLIENT_URL=http://localhost:5174 npm run test:bro
 - Don't edit client files while a browser suite runs: Vite reloads the page under it.
 - `GPU=0` uses SwiftShader instead of the real GPU (much slower); `GPU=intel` the integrated one of a two-GPU Windows laptop. `OUT=dir` moves screenshots.
 
+- The self-hosted suites ignore `SERVER_URL` and start the server from source. `BUILT_SERVER=1`
+  makes `net-round` start the built one (`server/dist`) instead; run `npm run build` first.
+
 ## Writing tests
 
+- A bot's network tick (`NetBot.tick`, `hold`) is 33 ms at best and about 47 ms with Windows'
+  default timer: wait for a state instead of counting ticks, and don't assume a fixed delay in frames.
 - Rules go in a unit suite against the system class; only test over the network what depends on
   the network, and in a browser what needs rendering or real input.
 - Add a new unit suite to the `test` script in `package.json`, or `npm test` won't run it.

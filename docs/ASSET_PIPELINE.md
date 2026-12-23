@@ -59,7 +59,7 @@ is waited for. New files in `client/public/assets` loaded by anything else must 
 `staticGeometry.ts` merges shapes and models into 12 chunks at one of three detail levels (`mapDetail`), so whatever
 is out of view is skipped. `architecture.ts` adds trim, `chamfer.ts` bevels, `bake.ts` and `occlusion.ts` the baked
 contact shading, `flush.ts` drops hidden faces and separates coincident ones, `ground.ts` draws the terrain. `patches.ts` draws
-puddles and straw, recognised by shape, colour, height and `collide: false`: a new one in the map must match.
+puddles and straw, `clutter.ts` strews stones, leaves and twigs (one mesh, under 0.12 m, off doors and objectives). Puddles and straw are recognised by shape, colour, height and `collide: false`: a new one in the map must match.
 Wind speeds in `wind.ts` must be multiples of 0.05 rad/s, or plants jump when its clock wraps.
 
 ## Budgets

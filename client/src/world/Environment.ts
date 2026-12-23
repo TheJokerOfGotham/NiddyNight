@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { COWS, HORSES, type MapDefinition } from "@niddynight/shared";
-import { buildDecor, vegetationCount } from "./decor.js";
+import { applyVegetation, buildDecor } from "./decor.js";
+import { Clutter } from "./clutter.js";
 import { updateWind } from "../render/wind.js";
 import { PropView } from "./PropView.js";
 import { RoundView } from "./RoundView.js";
@@ -105,6 +106,10 @@ export function buildEnvironment(scene: THREE.Scene, renderer: THREE.WebGLRender
     scene.add(obj);
     shadows.addFarm(obj);
   }
+
+  // Stones, leaves, twigs and straw on the ground.
+  const clutter = new Clutter(map);
+  scene.add(clutter.mesh);
 
   // Props: one batched draw call with an identical copy of the map material. (A separate material
   // object only because BatchedMesh compiles its own shader variant: sharing one material made
@@ -235,8 +240,9 @@ export function buildEnvironment(scene: THREE.Scene, renderer: THREE.WebGLRender
     (scene.fog as THREE.FogExp2).density = baseFog / q.viewDistance;
     for (const m of decorMeshes) {
       // Corn is gameplay cover: always full. Grass, weeds and trees thin out on lower settings.
-      m.count = vegetationCount(m, q);
+      applyVegetation(m, q);
     }
+    clutter.applyQuality(q);
     // Props and vehicles cast real shadows only when everything does (originals and copies alike); otherwise blob shadows.
     blobs.enabled = q.dynamicShadows !== "all";
     rain.enabled = q.level !== "low";

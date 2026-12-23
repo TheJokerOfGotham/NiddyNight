@@ -29,6 +29,9 @@ export interface QualitySettings {
   viewDistance: number;
   /** Fog: plain exponential, or height fog that hugs the ground. */
   heightFog: boolean;
+  /** Rain streaks and splashes around the camera (Rain.ts). It rains at every level; ground mist and wet ground come with the height fog. */
+  rainDrops: number;
+  rainSplashes: number;
   /** Fraction of the full grass / weeds / tree instances drawn. */
   vegetation: number;
   /** Share of the short turf between the tufts of grass that is drawn, close to the camera only; 0: none. */
@@ -63,19 +66,19 @@ export interface QualitySettings {
 export const QUALITY_PRESETS: Record<QualityLevel, QualitySettings> = {
   low: {
     level: "low", pixelRatio: 1, shadowMapSize: 2048, shadowFilter: "light", moverShadowSize: 1024, dynamicShadows: "none", lampShadows: 0, viewDistance: 0.75,
-    heightFog: false, vegetation: 0.45, turf: 0, grassDistance: 28, post: "none", msaa: 0, mapDetail: "coarse", textureSize: 64, anisotropy: 1,
+    heightFog: false, rainDrops: 900, rainSplashes: 0, vegetation: 0.45, turf: 0, grassDistance: 28, post: "none", msaa: 0, mapDetail: "coarse", textureSize: 64, anisotropy: 1,
     propDistance: { small: 45, medium: 58, large: 75 },
     pointLights: 5,
   },
   medium: {
     level: "medium", pixelRatio: 1.25, shadowMapSize: 2048, shadowFilter: "soft", moverShadowSize: 1024, dynamicShadows: "none", lampShadows: 0, viewDistance: 1,
-    heightFog: true, vegetation: 0.75, turf: 0.5, grassDistance: 45, post: "grade", msaa: 0, mapDetail: "medium", textureSize: 128, anisotropy: 4,
+    heightFog: true, rainDrops: 1700, rainSplashes: 400, vegetation: 0.75, turf: 0.5, grassDistance: 45, post: "grade", msaa: 0, mapDetail: "medium", textureSize: 128, anisotropy: 4,
     propDistance: { small: 60, medium: 78, large: 100 },
     pointLights: 8,
   },
   high: {
     level: "high", pixelRatio: 1.5, shadowMapSize: 4096, shadowFilter: "contact", moverShadowSize: 2048, dynamicShadows: "all", lampShadows: 3, viewDistance: 1.15,
-    heightFog: true, vegetation: 1, turf: 1, grassDistance: 70, post: "bloom", msaa: 4, mapDetail: "fine", textureSize: 256, anisotropy: 8,
+    heightFog: true, rainDrops: 2400, rainSplashes: 700, vegetation: 1, turf: 1, grassDistance: 70, post: "bloom", msaa: 4, mapDetail: "fine", textureSize: 256, anisotropy: 8,
     propDistance: { small: 70, medium: 90, large: 115 },
     pointLights: 14,
   },

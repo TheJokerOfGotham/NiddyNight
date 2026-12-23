@@ -21,6 +21,7 @@ import {
 import { PlayerBodies } from "../server/src/physics/PlayerBodies.js";
 import { AbilitySystem, type AbilityPlayer } from "../server/src/systems/AbilitySystem.js";
 import { CombatSystem } from "../server/src/systems/CombatSystem.js";
+import { HealthRules, isSpent, seenByHunter, takeDamage, type HealthPlayer, type Hurtable } from "../server/src/systems/HealthSystem.js";
 import { InteractionSystem } from "../server/src/systems/InteractionSystem.js";
 import { RoundSystem, type RoundEffects, type RoundInput, type RoundPlayer } from "../server/src/systems/RoundSystem.js";
 
@@ -261,7 +262,7 @@ section("Decoys");
   const ed = er.ok ? k3.bodies.get(er.decoy.id)!.state : null;
   check("never placed in (or right by) the escape zone", !ed || !insideRect({ minX: zone.minX - 1, maxX: zone.maxX + 1, minZ: zone.minZ - 1, maxZ: zone.maxZ + 1 }, ed.x, ed.z));
 
-  // Hits: the same result as a player, three hits "down" it, capture reveals it.
+  // Hits: the same result as a player, its pool empty it is "down", capture reveals it.
   const c = world();
   const hunter = c.add("H", "hunter", YARD);
   void hunter;
@@ -276,14 +277,17 @@ section("Decoys");
     const res = c.combat.swing("H", { buttons: Button.Attack, ...aim }, c.tick, c.actors(), true);
     check("a swing hits a decoy exactly like a disguised survivor (impact, victim, damage, knockback)", res.ok && res.victim === decoy.id && res.damage === BALANCE.melee.damage && !!res.impact && c.bodies.get(decoy.id)!.state.vy > 0,
       res.ok ? `victim ${res.victim}, damage ${res.damage}` : res.reason);
+    const pool = decoy.propHealth;
+    let swings = 1;
     for (let k = 1; k <= 3 && decoy.status === "active"; k++) {
       for (let i = 0; i < 60; i++) c.step(decoy.id, 0);
       const st = c.bodies.get(decoy.id)!.state;
       c.place("H", [st.x, 0, st.z + 1.6]);
       const r2 = c.combat.swing("H", { buttons: Button.Attack, ...aim }, c.tick + k * 100, c.actors(), true);
+      if (r2.ok && r2.victim) swings++;
       if (r2.ok && r2.downed) c.round.down(decoy.id, decoy, c.tick, c.fx);
     }
-    check("three hits down a decoy, like a survivor, without telling anyone", decoy.status === "downed" && !c.events.some((e) => e.kind === "downed"));
+    check("the hits that would break the prop's disguise down a decoy, without telling anyone", pool === BALANCE.propHealth.medium - BALANCE.melee.damage && swings === Math.ceil(BALANCE.propHealth.medium / BALANCE.melee.damage) && decoy.status === "downed" && !c.events.some((e) => e.kind === "downed"));
     // The hunter holds E next to it: the capture completes, then reveals the decoy.
     const st = c.bodies.get(decoy.id)!.state;
     c.place("H", [st.x, 0, st.z + 1.4]);
@@ -291,6 +295,43 @@ section("Decoys");
     for (let i = 0; i < DEFAULT_TIMING.captureTicks + 2; i++) c.round.update(c.tick++, c.actors() as Map<string, RoundPlayer>, held(holding), true, c.fx);
     check("capturing a downed decoy takes the full channel, then reveals it (it crumbles; nobody is caged)", c.found.includes(decoy.id) && !c.abilities.decoys.has(decoy.id) && !c.events.some((e) => e.kind === "captured"));
   } else check("decoy placed for the hit tests", false);
+  // What the hunter is told, hit for hit: a copy and a decoy of the same prop, every order of swings and slams.
+  for (const prop of [BUCKET, BARREL, HAY]) {
+    const size = formSpec(FARM_MAP.props, prop).type!.size, slam = AB.slam;
+    const told = (t: Hurtable, slams: boolean) => JSON.stringify(seenByHunter(t, slams ? takeDamage(t, slam.damage, slam.minHealthLeft) : takeDamage(t, BALANCE.melee.damage)));
+    let same = 0, off2 = "", finished = true;
+    for (let n = 0; n < 1 << 9; n += 37) for (const worn of [0, 7]) {
+      const x = world();
+      const s: P & HealthPlayer = { ...x.add("S", "survivor", YARD, prop), propHealth: 0, propMax: 0, propWear: 1, milkHealth: worn, sprinting: false, lastHurtTick: 0, regenCarry: 0, disguiseLockedUntil: 0, breakPending: false, health: 100 - worn, role: "survivor" };
+      HealthRules.disguise(s, size, 1);
+      if (worn) takeDamage(s, worn); // e.g. a bite before the decoy was placed
+      const placed = x.abilities.placeDecoy("S", s, x.tick, true);
+      if (!placed.ok) { finished = false; break; }
+      const d = placed.decoy;
+      for (let k = 0; d.propHealth > 0 && k < 9; k++) {
+        const slams = ((n >> k) & 1) === 1, a = told(s, slams), b = told(d, slams);
+        if (a === b) same++; else off2 ||= `${a} / ${b}`;
+      }
+      finished &&= d.propHealth === 0 && s.propHealth === 0 && isSpent(d) && !isSpent(s);
+      x.bodies.dispose();
+    }
+    check(`${size}: the hunter is told exactly the same of a disguised survivor and a decoy until the pool is empty`, off2 === "" && finished && same > 20, off2 || `${same} hits`);
+  }
+  {
+    // A slam can empty a decoy; it gets back up with a full pool.
+    const x = world();
+    x.add("H", "hunter", YARD);
+    const so = x.add("O", "survivor", off(YARD, 2.5, 0), BUCKET);
+    const pd = x.abilities.placeDecoy("O", so, x.tick, true);
+    if (pd.ok) {
+      pd.decoy.propHealth = AB.slam.damage;
+      const got = x.abilities.slam("H", x.tick, x.actors()).find((h) => h.id === pd.decoy.id);
+      x.round.down(pd.decoy.id, pd.decoy, x.tick, x.fx);
+      x.tick += DEFAULT_TIMING.downedRecoverTicks;
+      x.round.update(x.tick, x.actors() as Map<string, RoundPlayer>, none, true, x.fx);
+      check("a slam can empty a decoy; left alone it is a fresh one again", !!got?.downed && pd.decoy.status === "active" && pd.decoy.propHealth === BALANCE.propHealth.small);
+    } else check("decoy placed for the slam test", false, pd.code);
+  }
   // Decoys never escape.
   const g = world();
   const go = g.add("O", "survivor", [zone.minX - 3.5, 0, (zone.minZ + zone.maxZ) / 2], BUCKET);

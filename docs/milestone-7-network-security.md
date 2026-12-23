@@ -20,7 +20,7 @@ client decodes after every patch, and by role-aware checks in the other network 
 | `doors[]`, `lights[]`, `devices[]` | everyone | open; on and flicker-until; last fired tick (arming is never synced) |
 | `props[]` (originals) | everyone | resting pose (x, y, z, yaw) and prop flags (cupboard doors open). **No owner.** |
 | `players` (public) | everyone | name, colour, connected, role, alive, ready, spawn counter, `publicStatus` (none / in_play / captured / escaped / eliminated / spectator; never "downed"), hunts this session, lobby role pick, microphone state, in-lineup flag |
-| `bodies` (gated, key = session id) | see the rules below | position, velocity, look, facing, tilt, movement state (skill, stun, stamina, pose, roll, steering), downed, driving, riding a horse, milking a cow or drinking, prop id, prop flags, sprinting, input ack, scan tick |
+| `bodies` (gated, key = session id) | see the rules below | position, velocity, look, facing, tilt, movement state (skill, stun, stamina, pose, roll, jump, steering), downed, driving, riding a horse, milking a cow or drinking, prop id, prop flags, sprinting, input ack, scan tick |
 | `teams` (gated, key = session id) | see the rules below | health, disguise health, exact status, captures, action and progress, protection, ability cooldown, decoys left, carrying, tractor ride used, tractor fuel |
 | `entities` (gated, random keys) | see the rules below | type, position, facing, tilt, prop flags. Copies of disguised survivors and decoys **in one identical format**. Random keys, re-rolled on every transform, never session ids. |
 | `dogs` (gated, one entry) | everyone, except that during a round the hunter (and a spectator watching them) gets it only within 40 m (`BALANCE.dog.earshot`) or with a clear line of sight, kept 1 s | the farm dog's position, heading, mode, bark and bite counters. Never whom it is after |
@@ -57,7 +57,7 @@ Copies and decoys follow exactly the same rule, so their arrival and departure l
 |---|---|---|---|
 | `input` | client → server | | input frames: seq, buttons, view yaw/pitch, optional transform target |
 | `ready` | client → server | | lobby ready flag |
-| `probe_reply` | client → server | | the number of a probe still unanswered; a late answer can only claim up to `BALANCE.melee.maxPingTicks` of rewind for a swing |
+| `probe_reply` | client → server | | the number of a probe still unanswered; a late answer can only claim up to `BALANCE.melee.maxPingTicks` of rewind for a swing, `BALANCE.headJump.maxPingTicks` for a head-jump |
 | `pick_role` | client → server | | lobby role choice |
 | `lineup` | client → server | | back to the lineup / onto the farm |
 | `voice_mic` | client → server | | own microphone state (becomes public) |
@@ -66,15 +66,15 @@ Copies and decoys follow exactly the same rule, so their arrival and departure l
 | `test_teleport` | client → server | | only on a `TEST_HOOKS=1` server; otherwise the client is disconnected |
 | `notice` | server → client | the requester | why their request was refused (code, input seq) |
 | `attack` | server → client | the hunter; clients that receive the hunter's body; anyone within 25 m (audible). Everyone outside a round. | `{by, impact}`: identical for a wall, an ordinary prop, a decoy or a survivor |
-| `hurt` | server → client | the struck survivor | damage, new health, the position of the hunter, or of the farm dog (`by: "dog"`), for the blow's direction |
-| `hit` | server → client | the hunter, for each survivor or decoy their own swing or slam hit | `{target, damage, health}`. `target` is a key the hunter is already being sent: the anonymous entity key (copy or decoy alike), or the session id in human form. Nothing for a wall or an ordinary prop; no disguise health, and both numbers are as if the survivor had drunk no milk (`seenByHunter`), since a decoy never has any |
+| `hurt` | server → client | the struck survivor | damage, new human and disguise health, whether the disguise broke, the position of the hunter, or of the farm dog (`by: "dog"`), for the blow's direction |
+| `hit` | server → client | the hunter, for each survivor or decoy their own swing or slam hit | `{target, damage, health, max}`. `target` is a key the hunter is already being sent: the anonymous entity key (copy or decoy alike), or the session id in human form. For a copy or decoy the numbers are the disguise's pool (`max` follows from the visible prop), identical hit for hit; a decoy starts as worn as its owner's disguise, so a worn pool proves nothing. The hit that empties it does show which it was: a survivor turns human (named by session id, `health: 0`), a decoy freezes. A broken disguise with no room to turn back reports no further hits, like a frozen decoy. In human form both numbers are human health as if the survivor had drunk no milk (`seenByHunter`). Nothing for a wall or an ordinary prop |
 | `scan` | server → client | the hunter | `{count, quadrants}`: no ids, positions or distances |
 | `skill_check` | server → client | the survivor doing the check | machine index and the needle's timing window |
 | `voice_peers` | server → client | each client, its own list | session ids it may have a voice connection with |
 | `voice_signal` | server → client | the addressed peer, only if the pair is allowed (`bye` always) | the relayed signal, sender stamped by the server. ICE candidates can contain IP addresses |
 | `voice_config` | server → client | each client, on join and reconnect | STUN / TURN servers, with that player's TURN credentials if configured |
 | `dread` | server → client | that survivor only | coarse hunter-proximity level from straight-line distance |
-| `probe` | server → client | the hunter only, during a round | a number to send back, so the server can measure their ping (`PingMeter`) |
+| `probe` | server → client | the hunter and every survivor, during a round | a number to send back, so the server can measure their ping (`PingMeter`). A counter of that client's own probes, at the same pace whatever their role, disguise or status, so it tells them nothing; nobody is told another player's ping |
 | `event` | server → client | per kind, see below | |
 
 | Event | Recipients |
@@ -105,7 +105,7 @@ Copies and decoys follow exactly the same rule, so their arrival and departure l
 - **The separate `decoys` map** (M6) is merged into anonymous `entities`. No owner, no
   decoy/copy flag, random keys.
 - **A survivor's `health`, exact `status` (downed), `action`, cooldowns and decoy count** are
-  team-only. The one exception is the `hit` message: the health left after the hunter's own hit.
+  team-only. The one exception is the `hit` message: what the pool the hunter just hit has left (a disguise's, or human health in human form).
 - **A disguised survivor's position and prop id** are never sent to the hunter or to a
   spectator; only anonymous entities are, and only when potentially visible.
 - **The hunter's body** is not sent to survivors who couldn't see the hunter. (A head-jump event

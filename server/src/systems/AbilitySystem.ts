@@ -14,7 +14,7 @@ import {
 } from "@niddynight/shared";
 import type { Body, PlayerBodies } from "../physics/PlayerBodies.js";
 import { applyKnockback, type Combatant } from "./CombatSystem.js";
-import { takeDamage } from "./HealthSystem.js";
+import { isSpent, propHealthMax, takeDamage } from "./HealthSystem.js";
 import type { RoundPlayer } from "./RoundSystem.js";
 
 type V3 = { x: number; y: number; z: number };
@@ -29,6 +29,9 @@ export interface DecoyRecord extends RoundPlayer {
   expiresTick: number;
   decoy: true;
   role: "survivor";
+  /** What hits take, exactly like a disguised survivor's (its `health` is never touched before it is down). */
+  propHealth: number;
+  propMax: number;
 }
 
 /** What the abilities need to know about a player (PlayerState has it all). */
@@ -38,6 +41,7 @@ export interface AbilityPlayer {
   alive: boolean;
   connected: boolean;
   health: number;
+  propHealth?: number;
   protectedUntil: number;
   abilityReadyTick: number;
   scanTick: number;
@@ -52,6 +56,8 @@ export type DecoyOutcome = { ok: false; code: NoticeCode } | { ok: true; decoy: 
 export interface SlamHit {
   id: string;
   damage: number;
+  /** It emptied a decoy (the room downs it). Never a survivor. */
+  downed: boolean;
 }
 
 const S = BALANCE.abilities;
@@ -121,7 +127,7 @@ export class AbilitySystem {
    * active, unprotected survivor (disguised or in human form, like a swing) and
    * decoy inside a sphere around the hunter's body (so jumping or climbing on
    * something is no escape) that the slam can "see" (walls, floors and closed
-   * doors shield). Knockback and tip like a swing, but harder; a little damage that never downs.
+   * doors shield). Knockback and tip like a swing, but harder; a little damage that can break a disguise but never downs a survivor.
    */
   slam(hunterId: string, tick: number, actors: ReadonlyMap<string, Combatant>): SlamHit[] {
     const hb = this.bodies.get(hunterId);
@@ -137,8 +143,9 @@ export class AbilitySystem {
       const mid = { x: b.state.x, y: base + Math.min(0.5, (b.form.type?.collision.height ?? 1) / 2), z: b.state.z };
       if (!this.clear(origin, mid, this.bodies.props.collider(b.form.prop))) continue;
       const damage = takeDamage(a, S.slam.damage, S.slam.minHealthLeft);
-      applyKnockback(hb, b, S.slam.knockbackHorizontal, S.slam.knockbackVertical, S.slam.knockbackTilt);
-      hits.push({ id, damage });
+      const downed = isSpent(a);
+      if (!downed) applyKnockback(hb, b, S.slam.knockbackHorizontal, S.slam.knockbackVertical, S.slam.knockbackTilt);
+      hits.push({ id, damage, downed });
     }
     return hits;
   }
@@ -156,10 +163,13 @@ export class AbilitySystem {
     if (!spot) return { ok: false, code: "decoy_spot" };
     const id = `decoy:${this.nextId++}`;
     this.bodies.spawnForm(id, form, spot, body.state.heading);
+    const propMax = propHealthMax(form.type!.size);
     const decoy: DecoyRecord = {
       id, owner: ownerId, type: form.type!.id, expiresTick: tick + S.decoy.lifetimeTicks, decoy: true,
-      role: "survivor", status: "active", alive: true, connected: true, health: S.decoy.health, captures: 0,
+      role: "survivor", status: "active", alive: true, connected: true, health: BALANCE.survivor.maxHealth, captures: 0,
       action: "", actionProgress: 0, protectedUntil: 0,
+      // As worn as the disguise it copies: were decoys always full, a worn one would have to be a survivor.
+      propHealth: p.propHealth || propMax, propMax,
     };
     this.decoys.set(id, decoy);
     this.used.set(ownerId, (this.used.get(ownerId) ?? 0) + 1);

@@ -44,21 +44,26 @@ export const BALANCE = {
     small: { walkSpeed: 4.5, groundAccel: 35, groundDecel: 30, airAccel: 8, jumpSpeed: 9.6, turnRate: 7 },
     medium: { walkSpeed: 3.8, groundAccel: 20, groundDecel: 22, airAccel: 5, jumpSpeed: 9.35, turnRate: 4.5 },
     large: { walkSpeed: 3.1, groundAccel: 12, groundDecel: 14, airAccel: 3, jumpSpeed: 9.1, turnRate: 2.5 },
+    /**
+     * Double jump: once in the air a disguised survivor may jump again (a fresh press), at this
+     * fraction of their size's jumpSpeed. One more only after standing on something again.
+     */
+    airJumpFactor: 0.75,
   },
   /**
-   * A disguise's own health pool (below the human maximum of 100), by size.
-   * A hit on a disguised survivor costs the survivor's human health as before
-   * AND wears the disguise down; when the disguise reaches zero (and the hit
-   * didn't down them) the survivor is forced back to human form, keeping
-   * whatever human health they have left. From full health a small disguise
-   * breaks on the second hit; medium and large ones hold until the third
-   * (which downs the survivor anyway), even after a slam; worn down by more
-   * (two slams, say) they break first.
+   * A disguise's own health pool, by size: a small prop is hard to hit, a large one easy.
+   * While disguised every kind of damage comes off this pool alone, never off the human
+   * health: 1 / 2 / 3 swings break a small / medium / large disguise. Empty, the survivor is
+   * forced back to human form; damage beyond what was left in the pool is lost.
    */
   propHealth: {
-    small: 60,
-    medium: 80,
+    small: 30,
+    medium: 60,
     large: 90,
+    /** A broken disguise costs this much human health (milk first), and never takes it below 1: only a hit on the human downs. */
+    breakPenalty: 20,
+    /** A worn disguise stays worn through reverting and transforming again, until this long without damage (10 s) or a break. */
+    mendTicks: 10 * 60,
     /** After a disguise breaks, no new disguise for this long (5 s): no instant re-disguise. */
     breakLockoutTicks: 5 * 60,
   },
@@ -86,14 +91,14 @@ export const BALANCE = {
     coneHalfAngleDeg: 32,
     /** 0.75 s between swings. */
     cooldownTicks: 45,
-    /** Three hits from full health eliminate a survivor. */
+    /** Three hits from full health down a survivor in human form; a disguise has its own pool (propHealth). */
     damage: 34,
     /** Knockback velocity given to the victim (horizontal along the swing, plus a hop). */
     knockbackHorizontal: 4.5,
     knockbackVertical: 2.5,
     /** Extra tip (angular velocity, rad/s) given to a struck prop, scaled by its tipping profile. */
     knockbackTilt: 3.0,
-    /** Whether survivors in human form can be hit (full damage, like a disguised survivor). */
+    /** Whether survivors in human form can be hit (full damage). */
     canHitHumanSurvivors: true,
     /**
      * Forgiveness: the target's body counts as this much wider (m) and this much taller at
@@ -130,6 +135,15 @@ export const BALANCE = {
     roundTicks: 9 * 60 * 60,
     /** Results screen before the room returns to the lobby (10 s). */
     endedHoldTicks: 10 * 60,
+  },
+  /** Where players appear (server/src/systems/SpawnSystem.ts; the points are in map/farm/farmMap.ts). */
+  spawn: {
+    /** Every survivor starts a match at least this far (m, across the ground) from the hunter. */
+    hunterDistance: 25,
+    /** A lobby spawn point is taken when someone is closer to it than their two bodies plus this (m). */
+    clearance: 0.3,
+    /** With every point taken: free ground is looked for this far (m) around them. */
+    fallbackRadius: 6,
   },
   objectives: {
     /** Of the seven machines, this many must be repaired to open both escape doors (Milestone 8). */
@@ -180,8 +194,8 @@ export const BALANCE = {
    * already stunned, or the jumper cooling down, it's only a bonk.
    */
   headJump: {
-    /** Stun length: exactly 6 s. */
-    stunTicks: 6 * 60,
+    /** Stun length: exactly 3 s. */
+    stunTicks: 3 * 60,
     /** After a stun ends, a short grace (3 s) before the hunter can be stunned again (no back-to-back chains). */
     immunityTicks: 3 * 60,
     /** Per survivor: time between successful head-jumps. */
@@ -192,6 +206,12 @@ export const BALANCE = {
     overlap: 1.2,
     /** Minimum downward speed when crossing (m/s): a short hop off a crate onto them counts, sliding past doesn't. */
     minFallSpeed: 0.5,
+    /**
+     * A landing also counts where the jumper saw the hunter: others are drawn ~100 ms late, plus the
+     * jumper's ping as the server measures it, up to this many ticks (150 ms). Higher is fairer to a
+     * survivor on a slow connection, and stuns the hunter further behind where they are now.
+     */
+    maxPingTicks: 9,
     /** The jumper bounces off the head. */
     bounceSpeed: 6.0,
   },
@@ -291,13 +311,13 @@ export const BALANCE = {
     maxChaseTicks: 25 * 60,
     /** After a chase it ignores everyone for this long (6 s). */
     calmTicks: 6 * 60,
-    biteDamage: 8,
+    biteDamage: 5,
     /** Between bites (1.5 s); it stands still for the first part, which is the chance to run. */
     biteEveryTicks: 90,
     biteRecoverTicks: 36,
     /** From the survivor's surface (m). */
     biteReach: 0.8,
-    /** Bites never take health below this, and the dog loses interest in anyone at it. */
+    /** Bites on a human never take health below this (on a disguise they wear its pool), and the dog loses interest in anyone at it. */
     minHealth: 10,
     /** How far its barking carries (m): the hunter is sent the dog this far away, or in plain sight. */
     earshot: 40,
@@ -417,6 +437,8 @@ export const BALANCE = {
     range: 2.4,
     /** Carried this long without being locked up, a survivor struggles free (25 s; no endless carrying). */
     maxTicks: 25 * 60,
+    /** The hunter's speed while carrying, as a fraction of normal (and no sprint: allowedButtons). */
+    speedFactor: 0.8,
     /** Freed from the hunter's grasp (head-jump or struggling free): health and protection, like a rescue. */
     freedHealth: 50,
     freedProtectionTicks: 4 * 60,
@@ -467,7 +489,7 @@ export const BALANCE = {
       knockbackVertical: 4,
       knockbackTilt: 5,
       damage: 10,
-      /** A slam never downs: health doesn't go below this. */
+      /** A slam never downs: human health doesn't go below this. It can break a disguise. */
       minHealthLeft: 1,
     },
     /** Survivor (disguised), Q: a stationary copy of your current prop, placed beside you. */
@@ -484,8 +506,6 @@ export const BALANCE = {
       keepOutObjective: 1.8,
       keepOutDoor: 1.4,
       keepOutEscape: 1.0,
-      /** A decoy takes hits like a survivor (and freezes, "downed", at zero). */
-      health: 100,
     },
     /** Survivor (disguised), F: a short dash. */
     burst: {

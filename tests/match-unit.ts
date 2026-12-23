@@ -4,17 +4,19 @@
  * MatchSystem: start conditions, countdown, player-picked roles (one exclusive
  * hunter slot, switching, simultaneous requests, leaving), fixed roles during
  * a match, end conditions, return to the lobby.
+ * SpawnSystem: random match starts and lobby spawns, taken points, more players than points.
  * CombatSystem (real farm physics): who may swing, cooldown, range, cone,
  * walls, human-form survivors take full damage too, health floor, knockback.
  */
 import {
   POSE, BALANCE, DEFAULT_TIMING, FARM_MAP, FIXED_DT, HOUSE, initPhysics, propType, createMoveState, formSpec,
-  type MoveInput, type Role, type RolePick,
+  MAX_PLAYERS, PLAYER_SHAPE, dogBody, formFitsAt, type MoveInput, type Role, type RolePick, type Vec3,
 } from "@niddynight/shared";
 import { PlayerBodies } from "../server/src/physics/PlayerBodies.js";
 import { CombatSystem, type Combatant } from "../server/src/systems/CombatSystem.js";
 import { PingMeter } from "../server/src/systems/PingMeter.js";
 import { MatchSystem, type MatchPlayer } from "../server/src/systems/MatchSystem.js";
+import { SpawnSystem, drawMatchSpawns } from "../server/src/systems/SpawnSystem.js";
 import type { SurvivorStatus } from "@niddynight/shared";
 
 await initPhysics();
@@ -195,6 +197,62 @@ section("Round phases, timer and results");
     m.tick(start + T.preparationTicks + 5, ps);
     check("one survivor leaving doesn't end a round that can go on", m.phase === "active");
   }
+}
+
+// ------------------------------------------------------------------ spawns
+section("Spawn points");
+{
+  const { hunter: hunters, survivor: pool } = FARM_MAP.roleSpawns, full = MAX_PLAYERS - 1;
+  const usedHunter = new Set<Vec3>(), usedSurvivor = new Set<Vec3>(), draws = new Set<string>();
+  let nearest = Infinity, bad = 0;
+  for (let i = 0; i < 5000; i++) {
+    const n = 1 + (i % full), d = drawMatchSpawns(FARM_MAP.roleSpawns, n, rng);
+    if (d.survivors.length !== n || new Set(d.survivors).size !== n || !hunters.includes(d.hunter) || !d.survivors.every((s) => pool.includes(s))) bad++;
+    for (const s of d.survivors) nearest = Math.min(nearest, Math.hypot(s[0] - d.hunter[0], s[2] - d.hunter[2]));
+    usedHunter.add(d.hunter);
+    d.survivors.forEach((s) => usedSurvivor.add(s));
+    if (n === full) draws.add(JSON.stringify(d));
+  }
+  check("5000 match starts: everyone gets their own point from their role's pool", bad === 0, `${bad} bad`);
+  check(`no survivor ever starts within ${BALANCE.spawn.hunterDistance} m of the hunter`, nearest >= BALANCE.spawn.hunterDistance, `nearest ${nearest.toFixed(1)} m`);
+  check("every point of both pools is used, and starts differ", usedHunter.size === hunters.length && usedSurvivor.size === pool.length && draws.size > 900, `${draws.size} different starts of 1000 full rooms`);
+  const always = () => 0.42;
+  check("the same random numbers give the same start", JSON.stringify(drawMatchSpawns(FARM_MAP.roleSpawns, full, always)) === JSON.stringify(drawMatchSpawns(FARM_MAP.roleSpawns, full, always)));
+}
+{
+  const bodies = new PlayerBodies(), spawns = new SpawnSystem(bodies, rng), ring = FARM_MAP.spawnPoints;
+  const apart = () => {
+    const b = [...bodies.entries()].map(([, v]) => v.state);
+    return Math.min(...b.flatMap((p, i) => b.slice(i + 1).map((q) => Math.hypot(p.x - q.x, p.z - q.z))));
+  };
+  const orders = new Set<string>();
+  let shared = 0;
+  for (let r = 0; r < 200; r++) {
+    const got = ring.map((_, i) => { const at = spawns.lobbySpot(); bodies.spawn(`j${i}`, at); return ring.indexOf(at); });
+    if (new Set(got).size !== ring.length || got.includes(-1)) shared++;
+    orders.add(got.join());
+    ring.forEach((_, i) => bodies.despawn(`j${i}`));
+  }
+  check(`${ring.length} joining at once, 200 times: a spawn point each, in random order`, shared === 0 && orders.size > 100, `${orders.size} orders`);
+  // Three times as many as there are points.
+  for (let i = 0; i < ring.length * 3; i++) bodies.spawn(`m${i}`, spawns.lobbySpot());
+  const level = [...bodies.entries()].every(([, b]) => Math.abs(b.state.y + b.form.centerToBase) < 0.05 && formFitsAt(bodies.phys, b.form, b.state.x, b.state.y + 0.02, b.state.z));
+  check("more players than points: the rest stand on free ground nearby, touching nobody", apart() >= 2 * PLAYER_SHAPE.radius + BALANCE.spawn.clearance - 0.01 && level, `closest pair ${apart().toFixed(2)} m`);
+  for (let i = 0; i < ring.length * 3; i++) bodies.despawn(`m${i}`);
+
+  // Points taken by a player, a disguised player and an animal; a prop standing on another.
+  bodies.spawn("human", ring[0]!);
+  const crate = formSpec(FARM_MAP.props, FARM_MAP.props.find((p) => p.type === "crate")!.id);
+  bodies.spawnForm("copy", crate, { x: ring[1]![0], y: -crate.centerToBase, z: ring[1]![2] }, 0);
+  const dog = dogBody({ x: ring[2]![0], y: 0, z: ring[2]![2], heading: 1 }, { x: 0, z: 0, bottom: 0, top: 0, radius: 0 });
+  bodies.props.setRest(0, { x: ring[3]![0], y: 0, z: ring[3]![2], yaw: 0 });
+  bodies.props.refresh();
+  const seen = new Set<number>();
+  for (let i = 0; i < 300; i++) seen.add(ring.indexOf(spawns.lobbySpot([dog])));
+  check("points taken by a player, a disguise, an animal or a prop are skipped", [...seen].sort().join() === "4,5", [...seen].sort().join());
+  const back = new Set<number>();
+  for (let i = 0; i < 300; i++) back.add(ring.indexOf(spawns.lobbySpot([dog], new Set(["human"]))));
+  check("someone being moved is not in their own way", back.has(0) && !back.has(1), [...back].sort().join());
 }
 
 // ------------------------------------------------------------------ combat

@@ -158,5 +158,5 @@ export const ROLLING = {
 /** Movement by size class (speeds and jumps live in BALANCE.props). Props can't sprint. */
 export function propMovement(size: PropSize) {
   const p = BALANCE.props[size];
-  return { ...p, sprintSpeed: p.walkSpeed, minSlopeSlideDeg: 89, slopeKeepsSpeed: true };
+  return { ...p, airJumpSpeed: p.jumpSpeed * BALANCE.props.airJumpFactor, sprintSpeed: p.walkSpeed, minSlopeSlideDeg: 89, slopeKeepsSpeed: true };
 }

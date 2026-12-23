@@ -1,4 +1,4 @@
-import { BALANCE, type HitMessage } from "@niddynight/shared";
+import type { HitMessage } from "@niddynight/shared";
 import { el } from "./dom.js";
 
 /** A bar stays this long after the last hit on that target, then fades. */
@@ -17,6 +17,8 @@ interface Bar {
   fill: HTMLElement;
   trail: HTMLElement;
   at: number;
+  /** Full pool the bar is drawn against (HitMessage.max). */
+  max: number;
   found: boolean;
   transform: string;
 }
@@ -33,16 +35,21 @@ export class HitHealth {
   private markerTimer = 0;
 
   hit(msg: HitMessage, now: number): void {
-    const max = BALANCE.survivor.maxHealth;
-    const pct = (v: number) => `${(Math.min(1, Math.max(0, v / max)) * 100).toFixed(0)}%`;
+    const pct = (v: number) => `${(Math.min(1, Math.max(0, v / msg.max)) * 100).toFixed(0)}%`;
     let b = this.bars.get(msg.target);
+    // The survivor whose disguise the last hit broke: this one is off their own health, so a new bar.
+    if (b && b.max !== msg.max) {
+      b.root.remove();
+      this.bars.delete(msg.target);
+      b = undefined;
+    }
     if (!b) {
       const root = document.createElement("div");
       root.className = "hit-bar";
       root.hidden = true;
       root.innerHTML = '<div class="hb-track"><div class="hb-trail"></div><div class="hb-fill"></div></div>';
       const part = (c: string) => root.querySelector<HTMLElement>(c)!;
-      b = { root, fill: part(".hb-fill"), trail: part(".hb-trail"), at: now, found: false, transform: "" };
+      b = { root, fill: part(".hb-fill"), trail: part(".hb-trail"), at: now, max: msg.max, found: false, transform: "" };
       // Starts at what they had before the blow, so the loss is seen to drain.
       b.fill.style.width = b.trail.style.width = pct(msg.health + msg.damage);
       this.bars.set(msg.target, b);

@@ -35,6 +35,7 @@ sequenceDiagram
 | Horses | `HorseSystem` | gated `horses` map | reset each round |
 | Cows | `CowSystem` | `cows` map, gated by earshot | reset each round |
 | Milk health, milked this round | `NiddyRoom.holdMilker`, `takeDamage` | gated `teams` map | reset each round; health gone when downed |
+| Disguise health; its wear after reverting | `takeDamage`, `HealthRules` | gated `teams` map (`propHealth`); wear on `PlayerRecord` only | the disguise; wear until mended, a break, a respawn or going down |
 | One-off happenings (hit, thunder, birds) | server | messages only, not state | instant |
 | Voice audio | microphones | peer-to-peer WebRTC | never on the server |
 | Player preferences | the player | browser `localStorage` | persistent |

@@ -46,7 +46,7 @@ async function waitFor(fn: () => Promise<boolean>, ms: number): Promise<boolean>
 type Snap = {
   sessionId: string;
   local: { x: number; y: number; z: number; prop: number } | null;
-  me: { role: string; health: number; alive: boolean; ready: boolean; status: string; action: string; actionProgress: number } | null;
+  me: { role: string; health: number; propHealth: number; alive: boolean; ready: boolean; status: string; action: string; actionProgress: number } | null;
   phase: string;
   objectives: Array<{ progress: number; done: boolean; busy: boolean }>;
   escapeOpen: boolean;
@@ -456,27 +456,28 @@ await lookAt(hunter.page, { x: copyAt.x, y: 0.45, z: copyAt.z });
 const hunterInfo = () => hunter.page.evaluate(() => ["round-pips", "round-left", "round-status", "player-list", "notice", "prompt", "health", "guide", "guide-prison", "stun"].map((id) => { const e = document.getElementById(id)!; return `${id}:${e.hidden}:${e.textContent}:${e.getAttribute("aria-label")}`; }).join("|") + `|crosshair:${document.getElementById("crosshair")!.className}`);
 const hudBefore = await hunterInfo();
 const emittedBefore = (await snap(victim.page)).effectsEmitted as number;
+const redEdge = victim.page.waitForFunction(() => document.getElementById("vignette")!.classList.contains("flash"), undefined, { polling: "raf", timeout: 3000 }).then(() => true, () => false);
 await click(hunter.page);
 await sleep(120);
 // Read the ring before the screenshot: a slow screenshot can outlast the 0.8 s cooldown.
 const coolVisible = !(await hunter.page.isHidden("#cooldown"));
-// Against the survivor's own health, not a fixed number: the farm dog may have bitten them too.
+// Against what the survivor's disguise has left, not a fixed number: the farm dog may have bitten them too.
 const barShown = await waitFor(async () => {
   const width = await hunter.page.evaluate(() => {
     const b = document.querySelector<HTMLElement>(".hit-bar");
     return b && !b.hidden ? b.querySelector<HTMLElement>(".hb-fill")!.style.width : "";
   });
-  return width === `${Math.round(((await snap(victim.page)).me!.health / BALANCE.survivor.maxHealth) * 100)}%`;
+  return width === `${Math.round(((await snap(victim.page)).me!.propHealth / BALANCE.propHealth.medium) * 100)}%`;
 }, 1500);
 await hunter.page.screenshot({ path: `${OUT}/07-hunter-swing-hits-disguised-survivor.png` });
-const hit = await waitFor(async () => (await snap(victim.page)).me!.health === BALANCE.survivor.maxHealth - BALANCE.melee.damage, 2000);
+const hit = await waitFor(async () => (await snap(victim.page)).me!.propHealth === BALANCE.propHealth.medium - BALANCE.melee.damage, 2000);
 await sleep(100);
 await victim.page.screenshot({ path: `${OUT}/08-survivor-hurt-view.png` });
 const vAfter = await snap(victim.page);
 const healthText = await healthBar(victim.page);
-const injured = await victim.page.evaluate(() => document.getElementById("vignette")!.className);
-check("the hunter's swing hits: the survivor loses health", hit, healthText);
-check("survivor HUD shows the injury (health bar and red edge)", healthText === `${BALANCE.survivor.maxHealth - BALANCE.melee.damage} / ${BALANCE.survivor.maxHealth}` && /injured|flash/.test(injured), injured);
+const disguiseBar = await victim.page.getAttribute("#prop-health", "aria-valuenow");
+check("the hunter's swing hits: the disguise wears", hit, `disguise ${disguiseBar}`);
+check("survivor HUD shows it (disguise bar and red edge), their own health untouched", healthText === `${BALANCE.survivor.maxHealth} / ${BALANCE.survivor.maxHealth}` && disguiseBar === String(BALANCE.propHealth.medium - BALANCE.melee.damage) && (await redEdge), `${healthText}, disguise ${disguiseBar}`);
 check("both screens show the impact effect", (vAfter.effectsEmitted as number) > emittedBefore, `${emittedBefore} -> ${vAfter.effectsEmitted} bursts`);
 const hudAfter = await hunterInfo();
 check("hunter: the target's health floats over it after a hit", barShown);
@@ -486,7 +487,7 @@ const pushed = Math.hypot(vAfter.local!.x - copyAt.x, vAfter.local!.z - copyAt.z
 check("knockback pushes the copy away", pushed > 0.4, `${pushed.toFixed(2)} m`);
 
 // ---------------- downed ----------------
-for (let i = 0; i < 4 && (await snap(victim.page)).me!.status === "active"; i++) {
+for (let i = 0; i < 8 && (await snap(victim.page)).me!.status === "active"; i++) {
   await sleep((BALANCE.melee.cooldownTicks / 60) * 1000 + 100);
   const v = (await snap(victim.page)).local!;
   await teleport(hunter.page, v.x, 0, v.z + 1.6);
@@ -499,7 +500,7 @@ const isDown = await waitFor(async () => (await snap(victim.page)).me!.status ==
 await sleep(400);
 const vd = await snap(victim.page);
 const downBanner = await text(victim.page, "#round-status");
-check("three hits down the survivor: back in human form, told so", isDown && vd.local!.prop === NO_PROP && downBanner === "Down", `${downBanner} prop ${vd.local!.prop}`);
+check("hit on, the disguise breaks and then the survivor goes down in human form, told so", isDown && vd.local!.prop === NO_PROP && downBanner === "Down", `${downBanner} prop ${vd.local!.prop}`);
 const dd = (vd as { dread?: { downedVignette: boolean; audio: { downed: boolean; bpm: number } } }).dread;
 check("downed: red vignette and intense music (racing heartbeat) for that survivor", !!dd && dd.downedVignette && dd.audio.downed && dd.audio.bpm > 0, JSON.stringify(dd?.audio));
 await victim.page.screenshot({ path: `${OUT}/09-survivor-downed.png` });

@@ -53,7 +53,7 @@ flowchart LR
    Then `separateBodies`: bodies that overlap are pushed apart (`BALANCE.bodyPush`, `shared/src/physics/separation.ts`),
    and anyone (a driver too) inside the dog or a horse is put back outside (`blockByAnimals`).
 2. Flush prop changes; step decoys; expire abilities.
-3. Hold carried survivors on the hunter; detect head-jumps (needs every body to have moved).
+3. Hold carried survivors on the hunter; detect head-jumps (needs every body to have moved, and this tick recorded in `MotionHistory`).
 4. `RoundSystem.update`: channels, skill checks, capture, escape. Health regeneration.
 5. Press-E, in priority order: a channel already took it → tractor → pickup → horse → cow (milk or hay) → door/switch/device → cupboard/birdhouse.
 6. Tractor and pickup fuel; the farm dog; the horses; the cows and whoever is milking; match phase transitions; voice permissions; hunter proximity.

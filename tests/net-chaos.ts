@@ -19,7 +19,7 @@
 import { Client, type Room } from "@colyseus/sdk";
 import { spawn, type ChildProcess } from "node:child_process";
 import {
-  BALANCE, Button, ClientMessage, FARM_MAP, FAST_TEST_TIMING, NO_PROP, ROOM_NAME, SLAM_SKILL, doorCenter, initPhysics, type NetRoomState, type Vec3,
+  BALANCE, Button, ClientMessage, FARM_MAP, FAST_TEST_TIMING, NO_PROP, ROOM_NAME, SLAM_SKILL, doorCenter, initPhysics, propType, type NetRoomState, type Vec3,
 } from "@niddynight/shared";
 import { NetBot, prisonAt, sleep } from "./support/netBot.js";
 
@@ -88,7 +88,7 @@ async function disguise(s: NetBot, type: string, near: [number, number]): Promis
   return (await s.transform(p.id, { force: true })).ok;
 }
 async function down(h: NetBot, v: NetBot): Promise<void> {
-  for (let i = 0; i < 8 && v.server.status === "active"; i++) {
+  for (let i = 0; i < 10 && v.server.status === "active"; i++) {
     await tp(h, [v.server.x, 0, v.server.z + 1.6]);
     const aim = h.aimAtPlayer(v.id);
     await h.swing(aim.yaw, aim.pitch);
@@ -159,7 +159,7 @@ try {
   await sleep(300);
   // (a bot tick is two frames: the slam started on the first)
   check("slam: the hunter's client predicts the recovery lock exactly", heldTicks === SLAM_SKILL.ticks - 1 && stayed < 0.05 && H.maxCorrection < 0.01, `max correction ${(H.maxCorrection * 1000).toFixed(1)} mm`);
-  check("slam: a disguised survivor in range is hurt a little and pushed (everyone sees it)", hit && survivors.every((b) => b.seen(S1.id)!.health === 100 - AB.slam.damage) && H.seen(S1.id)!.health === undefined && dist2(S1.server, s1Before) > 0.6, `pushed ${dist2(S1.server, s1Before).toFixed(2)} m`);
+  check("slam: a disguised survivor in range has their disguise worn a little and is pushed (everyone sees it)", hit && survivors.every((b) => b.seen(S1.id)!.propHealth === BALANCE.propHealth.medium - AB.slam.damage && b.seen(S1.id)!.health === BALANCE.survivor.maxHealth) && H.seen(S1.id)!.health === undefined && dist2(S1.server, s1Before) > 0.6, `pushed ${dist2(S1.server, s1Before).toFixed(2)} m`);
   const ms = await landed;
   check("slam: instant, it lands before the recovery is even over (no wind-up to run from)", ms < (SLAM_SKILL.ticks / 60) * 1000, `${ms} ms after the press`);
   check("slam: a survivor outside the radius is untouched", !S2.hurts.length && dist2(S2.server, s2Before) < 0.05);
@@ -207,7 +207,7 @@ try {
   const moved = dist2(S4.room.state.entities!.get(decoyId)!, before);
   check("decoy: a hit looks like any hit (same {by, impact} broadcast), the decoy is knocked back", !!atk && Object.keys(atk).sort().join() === "by,impact" && !!atk.impact && moved > 0.4, `pushed ${moved.toFixed(2)} m`);
   const told = H.hits.at(-1);
-  check("decoy: the hunter is told its health exactly as for a survivor", told?.target === decoyId && Object.keys(told).sort().join() === "damage,health,target" && told.health === AB.decoy.health - BALANCE.melee.damage, JSON.stringify(told));
+  check("decoy: the hunter is told what it has left exactly as for a disguised survivor", told?.target === decoyId && Object.keys(told).sort().join() === "damage,health,max,target" && told.max === BALANCE.propHealth[propType(dpos.type).size] && told.damage === Math.min(told.max, BALANCE.melee.damage) && told.health === told.max - told.damage, JSON.stringify(told));
   check("decoy: no 'hurt' goes to anyone (its owner included)", survivors.every((s, i) => s.hurts.length === hurtsBefore[i]));
 
   // ---- Doors

@@ -27,7 +27,7 @@ classes and tokens are specified in [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) and are
 | An animal that finds its way over the ground | extend `GroundAnimal` | `server/src/systems/GroundAnimal.ts` |
 | Push a body away from a point | `applyKnockback` | `server/src/systems/CombatSystem.ts` |
 | Damage / disguise health changes | `HealthRules` | `server/src/systems/HealthSystem.ts` |
-| Take health off someone (milk first) | `takeDamage` | `server/src/systems/HealthSystem.ts` |
+| Take health off someone (the disguise if they wear one, else milk, then health) | `takeDamage` | `server/src/systems/HealthSystem.ts` |
 | Write a schema field only when changed | the local `set` helper | `server/src/rooms/NiddyRoom.ts` |
 | Send a round event to everyone / to some | `NiddyRoom.sendEvent`, `NiddyRoom.sendTo` | `server/src/rooms/NiddyRoom.ts` |
 | Send an event located at a prop that may be a copy or decoy | `NiddyRoom.sendPropEvent` | `server/src/rooms/NiddyRoom.ts` |

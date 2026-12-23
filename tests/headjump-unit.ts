@@ -8,14 +8,17 @@
  * survivor being carried dropped and freed, prisoners never freed, a stun with
  * nobody carried, misses, one landing = one trigger, immunity (no stun-lock),
  * the per-survivor cooldown, simultaneous jumpers, humans and decoys never
- * trigger, nothing outside the active phase.
+ * trigger, nothing outside the active phase; a running hunter (landing where
+ * they are drawn at several pings, beside, behind, over the ping cap, across a
+ * teleport) and one who is jumping.
  */
 import {
-  BALANCE, Button, DEFAULT_TIMING, FARM_MAP, FIXED_DT, HUNTER_FORM, HUMAN_FORM, NO_PROP, copyMoveState, createMoveState, formSpec, initPhysics, propType,
+  BALANCE, Button, DEFAULT_TIMING, FARM_MAP, FIXED_DT, FIXED_DT_MS, HEAD_JUMP_DRAW_TICKS, HUNTER_FORM, HUMAN_FORM, NO_PROP, copyMoveState, createMoveState, formSpec, headJumpCrown, headJumpReach, headJumpRewind, initPhysics, propType,
   type MoveInput, type RoundEventMessage, type Vec3,
 } from "@niddynight/shared";
 import { PlayerBodies } from "../server/src/physics/PlayerBodies.js";
 import { HeadJumpSystem, type HeadJumpOutcome } from "../server/src/systems/HeadJumpSystem.js";
+import { MotionHistory } from "../server/src/systems/MotionHistory.js";
 import { RoundSystem, type RoundEffects, type RoundPlayer } from "../server/src/systems/RoundSystem.js";
 
 await initPhysics();
@@ -35,7 +38,10 @@ type P = RoundPlayer & { decoy?: boolean };
 
 function world() {
   const bodies = new PlayerBodies();
-  const hj = new HeadJumpSystem(bodies);
+  const history = new MotionHistory(bodies);
+  const hj = new HeadJumpSystem(bodies, history);
+  /** Round trip of everyone who jumps (ticks). */
+  let ping = 0;
   const round = new RoundSystem(bodies, FARM_MAP.round, DEFAULT_TIMING);
   round.skillChecksEnabled = false;
   const players = new Map<string, P>();
@@ -94,7 +100,8 @@ function world() {
     }
     // Soft separation, as NiddyRoom.separateBodies runs it (head-jumps must still land with it on).
     bodies.separate([...players.keys()].filter((id) => { const p = players.get(id)!; return p.alive && p.status !== "downed" && p.status !== "carried" && p.status !== "captured"; }));
-    for (const o of hj.update(tick, players, active)) {
+    history.record(tick, players.keys());
+    for (const o of hj.update(tick, players, active, () => ping)) {
       outcomes.push(o);
       if (o.kind === "stun") {
         round.interrupt(o.hunter, players.get(o.hunter)!);
@@ -112,7 +119,7 @@ function world() {
     step();
     inputs.set(id, { buttons: extra, yaw: 0, pitch: 0 });
   };
-  return { bodies, hj, round, players, inputs, events, outcomes, add, place, imprison, carry, step, run, jump, get tick() { return tick; } };
+  return { bodies, hj, history, round, players, inputs, events, outcomes, add, place, imprison, carry, step, run, jump, get tick() { return tick; }, set ping(ticks: number) { ping = ticks; } };
 }
 const hunterAt = (w: ReturnType<typeof world>) => w.bodies.get("H")!.state;
 
@@ -274,6 +281,79 @@ section("Who can trigger it");
   w.inputs.delete("J");
   w.run(90, false);
   check("outside the active phase nothing happens", w.outcomes.length === 0);
+}
+
+section("A running hunter: landing where the jumper sees them");
+{
+  const SPRINT = Button.Forward | Button.Sprint;
+  /**
+   * The hunter runs straight ahead (-z); a prop drops through crown height over where they were `ago` ticks
+   * before, `side` metres to the side and `behind` metres further back. `during` runs a few ticks before it lands.
+   */
+  const dropOn = (o: { prop: number; buttons: number; ping: number; ago: number; side?: number; behind?: number; carrying?: boolean; during?: (w: ReturnType<typeof world>) => void }) => {
+    const w = world();
+    w.ping = o.ping;
+    w.add("H", "hunter", [YARD[0], 0, YARD[2] + 5]);
+    if (o.carrying) w.carry("C");
+    w.add("J", "survivor", [YARD[0] + 8, 0, YARD[2]], o.prop);
+    w.inputs.set("H", { buttons: o.buttons, yaw: 0, pitch: 0 });
+    w.run(50);
+    const h = hunterAt(w), j = w.bodies.get("J")!, FALL = 6;
+    j.state.x = h.x + (o.side ?? 0);
+    j.state.z = h.z + h.vz * (FALL - o.ago) * FIXED_DT + (o.behind ?? 0);
+    j.state.vy = -4;
+    j.state.y = headJumpCrown(h.y) - j.form.centerToBase - (j.state.vy - 1) * FALL * FIXED_DT;
+    j.state.grounded = false;
+    w.run(2);
+    o.during?.(w);
+    w.run(12);
+    return w;
+  };
+  const stuns = (w: ReturnType<typeof world>) => w.outcomes.filter((o) => o.kind === "stun").length;
+  const reach = (prop: number) => headJumpReach(formSpec(FARM_MAP.props, prop).shape.radius);
+  for (const [gait, buttons] of [["walking", Button.Forward], ["sprinting", SPRINT]] as const) for (const [size, prop] of [["small", SMALL], ["large", LARGE]] as const) {
+    const got = [0, 100, 200].map((ms) => stuns(dropOn({ prop, buttons, ping: ms / FIXED_DT_MS, ago: Math.round(ms / FIXED_DT_MS) + HEAD_JUMP_DRAW_TICKS })));
+    check(`a ${size} prop landing on a ${gait} hunter as drawn stuns them, at 0, 100 and 200 ms`, got.every((n) => n === 1), got.join(","));
+    check(`...and on where they really are`, stuns(dropOn({ prop, buttons, ping: 6, ago: 0 })) === 1);
+  }
+  const back = headJumpRewind(6), r = reach(SMALL);
+  check("beside the hunter's path: nothing", stuns(dropOn({ prop: SMALL, buttons: SPRINT, ping: 6, ago: back, side: r + 0.1 })) === 0 && stuns(dropOn({ prop: SMALL, buttons: SPRINT, ping: 6, ago: 0, side: r + 0.1 })) === 0);
+  check("behind where the jumper saw them: nothing", stuns(dropOn({ prop: SMALL, buttons: SPRINT, ping: 6, ago: back, behind: r + 0.1 })) === 0);
+  check("ahead of where they are: nothing", stuns(dropOn({ prop: SMALL, buttons: SPRINT, ping: 6, ago: 0, behind: -r - 0.15 })) === 0);
+  const cap = headJumpRewind(HJ.maxPingTicks);
+  check("a ping over the cap (or answers held back) rewinds no further than the cap",
+    headJumpRewind(500) === cap && stuns(dropOn({ prop: SMALL, buttons: SPRINT, ping: 500, ago: cap })) === 1 && stuns(dropOn({ prop: SMALL, buttons: SPRINT, ping: 500, ago: cap, behind: r + 0.1 })) === 0);
+  check("an unmeasured or senseless ping is none", headJumpRewind(-3) === HEAD_JUMP_DRAW_TICKS);
+  const moved = dropOn({ prop: SMALL, buttons: SPRINT, ping: 6, ago: back, during: (w) => w.bodies.placeAt("H", [YARD[0] + 3, 0, hunterAt(w).z], 0) });
+  check("never across a teleport: gone from there, nothing", stuns(moved) === 0);
+  check("nor before anything is remembered", stuns(dropOn({ prop: SMALL, buttons: SPRINT, ping: 6, ago: back, during: (w) => w.history.reset() })) === 0);
+  const c = dropOn({ prop: SMALL, buttons: SPRINT, ping: 6, ago: back, carrying: true });
+  check("the carried survivor is freed, and immunity and the cooldown start as for any landing", c.events.some((e) => e.kind === "jump_rescue" && e.who === "C") && c.hj.immunityOf("H") - c.hj.readyAt("J") === HJ.stunTicks + HJ.immunityTicks - HJ.cooldownTicks && c.outcomes.length === 1);
+}
+
+section("A jumping hunter: each height against the crown of its own tick");
+{
+  /** Two ticks by hand: the prop's base and the hunter's crown before and after (relative to a standing crown). */
+  const cross = (base: [number, number], crown: [number, number], vy: number) => {
+    const w = world();
+    w.add("H", "hunter", YARD);
+    w.add("J", "survivor", YARD, SMALL);
+    const h = hunterAt(w), j = w.bodies.get("J")!, y0 = h.y, top = headJumpCrown(y0);
+    const out: HeadJumpOutcome[] = [];
+    for (const i of [0, 1] as const) {
+      h.y = y0 + crown[i];
+      j.state.y = top + base[i] - j.form.centerToBase;
+      j.state.vy = vy;
+      j.state.grounded = false;
+      w.history.record(5000 + i, w.players.keys());
+      out.push(...w.hj.update(5000 + i, w.players, true));
+    }
+    return out.length;
+  };
+  check("a hunter rising into a falling prop is landed on", cross([0.08, 0.03], [0, 0.1], -3) === 1);
+  check("...but not into one that isn't falling", cross([0.08, 0.09], [0, 0.1], 0.5) === 0);
+  check("a hunter coming down past a prop already below their crown isn't", cross([0.35, 0.3], [0.4, 0.32], -3) === 0);
+  check("a prop overtaking a falling hunter from above is a landing", cross([0.45, 0.3], [0.4, 0.32], -9) === 1);
 }
 
 console.log(failures === 0 ? "\nAll head-jump checks passed." : `\n${failures} head-jump check(s) FAILED.`);

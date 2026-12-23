@@ -26,6 +26,7 @@ export * from "./props/catalog.js";
 export * from "./props/physics.js";
 export * from "./props/placement.js";
 export * from "./social.js";
+export * from "./headJump.js";
 export * from "./dog.js";
 export * from "./horses.js";
 export * from "./cows.js";

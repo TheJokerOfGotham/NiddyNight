@@ -47,7 +47,8 @@ H.pickRole("hunter"); A.pickRole("survivor"); C.pickRole("survivor");
 await sleep(200);
 for (const b of bots) b.room.send(ClientMessage.Ready, true);
 check("the round goes live", await until(() => H.room.state.phase === "active", 25000));
-await tp(H, far); await tp(C, far);
+// Starts are random: Ann may have been standing where the hunter goes, who would then still be sent her for a while.
+await tp(A, FARM_MAP.roleSpawns.survivor[0]!); await tp(H, far); await tp(C, far);
 check("in a round, far from the barn, nobody is told about the cows", await until(() => known(H) === 0 && known(C) === 0, 2000));
 await tp(A, beside(1));
 check("in the milking room she is", await until(() => !!cow(A, 1), 1500));

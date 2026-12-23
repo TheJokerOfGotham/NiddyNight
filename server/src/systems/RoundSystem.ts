@@ -34,6 +34,9 @@ export interface RoundPlayer {
   protectedUntil: number;
   /** A decoy (Milestone 6): can be hit, downed and "captured" (which reveals it), never escapes or rescues. */
   decoy?: boolean;
+  /** A decoy's pool (see AbilitySystem): full again if it gets back up. */
+  propHealth?: number;
+  propMax?: number;
   /** Players: tick of the last damage; getting up or being rescued restarts the health-regeneration wait. */
   lastHurtTick?: number;
 }
@@ -299,6 +302,7 @@ export class RoundSystem {
       if (p.status === "downed" && tick - (this.downedAt.get(id) ?? tick) >= this.timing.downedRecoverTicks) {
         p.status = "active";
         p.health = BALANCE.downed.recoverHealth;
+        if (p.decoy) p.propHealth = p.propMax;
         if (p.lastHurtTick !== undefined) p.lastHurtTick = tick;
         this.downedAt.delete(id);
         if (!p.decoy) fx.event({ kind: "got_up", who: id }, true);

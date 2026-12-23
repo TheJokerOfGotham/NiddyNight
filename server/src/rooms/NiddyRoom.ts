@@ -82,13 +82,14 @@ import { HorseSystem } from "../systems/HorseSystem.js";
 import { DogSystem, type DogTarget } from "../systems/DogSystem.js";
 import type { GroundObstacle } from "../systems/GroundAnimal.js";
 import { MatchSystem, type MatchPlayer } from "../systems/MatchSystem.js";
+import { SpawnSystem } from "../systems/SpawnSystem.js";
 import { PlayerBodies } from "../physics/PlayerBodies.js";
 import { BodyState, CowState, DeviceState, DogState, DoorState, EntityState, HorseState, LightState, NiddyRoomState, ObjectiveState, PlayerState, PrisonState, PropState, TeamState } from "../schemas/RoomState.js";
 import { PlayerRecord } from "./PlayerRecord.js";
 import { COW_KEYS, HORSE_KEYS, VisibilitySystem, type EntitySource } from "../systems/VisibilitySystem.js";
 import { InputQueue } from "../systems/InputQueue.js";
 import { PingMeter } from "../systems/PingMeter.js";
-import { HealthRules, seenByHunter, takeDamage } from "../systems/HealthSystem.js";
+import { HealthRules, seenByHunter, takeDamage, type SeenHit } from "../systems/HealthSystem.js";
 import { VoiceSystem } from "../systems/VoiceSystem.js";
 import { PropActions } from "../systems/PropActions.js";
 import { PropSystem, type ActionResult } from "../systems/PropSystem.js";
@@ -120,7 +121,7 @@ const STARVATION_TICKS = 15;
 /** Swings are heard (and so broadcast) this far from the hunter even when out of sight. */
 const ATTACK_HEARING_RADIUS = 25;
 
-const BODY_FIELDS = ["x", "y", "z", "vx", "vy", "vz", "yaw", "pitch", "grounded", "sprinting", "ack", "prop", "heading", "tiltX", "tiltZ", "tiltVX", "tiltVZ", "skillCd", "skillTicks", "stun", "stamina", "winded", "pose", "poseTicks", "scanTick", "flags", "downed", "rollHeld", "steer", "driving", "truck", "riding", "milking", "drinking"] as const;
+const BODY_FIELDS = ["x", "y", "z", "vx", "vy", "vz", "yaw", "pitch", "grounded", "sprinting", "ack", "prop", "heading", "tiltX", "tiltZ", "tiltVX", "tiltVZ", "skillCd", "skillTicks", "stun", "stamina", "winded", "pose", "poseTicks", "scanTick", "flags", "downed", "rollHeld", "jumpHeld", "airJumped", "steer", "driving", "truck", "riding", "milking", "drinking"] as const;
 
 /** Assigns only when the value changed (keeps patches small). */
 function set<T extends object, K extends keyof T>(o: T, k: K, v: T[K]): void {
@@ -148,12 +149,13 @@ interface PlayerRuntime {
   pressedInteract: boolean;
   /** Sequence number of the first frame simulated this tick that freshly pressed E (skill checks), else null. */
   pressedSeq: number | null;
-  /** How long their messages take (measured for the hunter only, for their swings). */
+  /** How long their messages take (measured during a round, for swings and head-jumps). */
   ping: PingMeter;
 }
 
 export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
   private bodies!: PlayerBodies;
+  private spawns!: SpawnSystem;
   private propSystem!: PropSystem;
   private combat!: CombatSystem;
   private propActions!: PropActions;
@@ -184,7 +186,7 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
   private readonly copyKeys = new Map<string, { key: string; prop: number }>();
   private readonly decoyKeys = new Map<string, string>();
   /** Survivors and decoys the hunter hit this tick (reportHits). */
-  private readonly hits: Array<{ hunter: string; victim: string; damage: number; health: number }> = [];
+  private readonly hits: Array<SeenHit & { hunter: string; victim: string; pool: boolean }> = [];
   private code = "";
   private tickTimeTotal = 0;
   /** Time spent mirroring state and applying per-client visibility (part of the tick). */
@@ -215,11 +217,12 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     this.maxMessagesPerSecond = 120;
     this.state = new NiddyRoomState();
     this.bodies = new PlayerBodies();
+    this.spawns = new SpawnSystem(this.bodies);
     this.propSystem = new PropSystem(this.bodies);
     this.propActions = new PropActions(this.bodies, this.propSystem.records);
     this.combat = new CombatSystem(this.bodies);
     this.roundSys = new RoundSystem(this.bodies, this.bodies.map.round, timing);
-    this.headJump = new HeadJumpSystem(this.bodies);
+    this.headJump = new HeadJumpSystem(this.bodies, this.combat.history);
     this.tractor = new TractorSystem(this.bodies);
     this.truck = new TruckSystem(this.bodies);
     this.state.dogs.set(DOG.key, new DogState());
@@ -320,7 +323,7 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
   override onJoin(client: Client, options?: JoinOptions): void {
     const colorIndex = this.lowestFreeColorIndex();
     const name = sanitizePlayerName(options?.name, `Player ${colorIndex + 1}`);
-    const move = this.bodies.spawn(client.sessionId, colorIndex);
+    const move = this.bodies.spawn(client.sessionId, this.spawns.lobbySpot(this.animalBodies()));
 
     const player = new PlayerRecord();
     player.name = name;
@@ -464,7 +467,7 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
 
   private simulate(): void {
     this.state.tick++;
-    this.measureHunterPing();
+    this.measurePings();
 
     for (const [id, rt] of this.runtime) {
       const player = this.players.get(id);
@@ -491,7 +494,10 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
         // and decelerates. Jump is cleared so a held jump cannot repeat.
         if (q.starvedTicks > STARVATION_TICKS && !player.riding && !player.milking && q.spendIdle()) {
           const idle = { buttons: 0, yaw: q.lastInput.yaw, pitch: q.lastInput.pitch };
+          const jumpHeld = this.bodies.get(id)?.state.jumpHeld ?? false;
           move = this.stepBody(id, idle);
+          // Jump may still be held when the frames come: that is no fresh press (it would spend a prop's air jump).
+          if (move) move.jumpHeld = jumpHeld;
         }
         // A silent client is not holding anything.
         if (q.starvedTicks > STARVATION_TICKS) q.lastInput = { ...q.lastInput, buttons: 0 };
@@ -796,7 +802,7 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
 
   /** Disguised survivors landing on the hunter's head (after every body has moved this tick): a stun drops whoever the hunter carries. */
   private updateHeadJumps(tick: number, actors: Map<string, RoundPlayer & Combatant>): void {
-    const outcomes = this.headJump.update(tick, this.players, this.match.active);
+    const outcomes = this.headJump.update(tick, this.players, this.match.active, this.pingTicks);
     for (const o of outcomes) {
       const hb = this.bodies.get(o.hunter)!.state;
       const at: [number, number, number] = [hb.x, hb.y + PLAYER_CENTER_HEIGHT, hb.z];
@@ -942,10 +948,9 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
           p.abilityReadyTick = 0; p.scanTick = 0;
           p.decoysLeft = BALANCE.abilities.decoy.maxPerSurvivorPerRound;
         });
-        const survivorSpawns = this.bodies.map.roleSpawns.survivor;
-        const hunterSpawn = this.bodies.map.roleSpawns.hunter[0]!;
-        ev.survivors.forEach((id, i) => this.respawnAs(id, "survivor", survivorSpawns[i % survivorSpawns.length]!));
-        this.respawnAs(ev.hunter, "hunter", hunterSpawn);
+        const at = this.spawns.matchSpawns(ev.survivors.length);
+        ev.survivors.forEach((id, i) => this.respawnAs(id, "survivor", at.survivors[i]!));
+        this.respawnAs(ev.hunter, "hunter", at.hunter);
         // Milestone 8: a fresh prop layout for the match (everyone is human now, so nobody holds a copy).
         this.applyLayout();
         console.log(`[room ${this.code}] round ${this.match.round} started, hunter ${ev.hunter}`);
@@ -981,10 +986,12 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
         this.flushRound();
         this.state.winner = "";
         this.state.voiceGlobal = false; // every match starts in team voice
-        this.players.forEach((p, id) => {
-          const pts = this.bodies.map.spawnPoints;
-          this.respawnAs(id, "none", pts[p.colorIndex % pts.length]!);
-        });
+        // Everyone moves at once: only those already placed are in the way.
+        const leaving = new Set(this.players.keys());
+        for (const id of this.players.keys()) {
+          this.respawnAs(id, "none", this.spawns.lobbySpot(this.animalBodies(), leaving));
+          leaving.delete(id);
+        }
       }
     }
     this.state.phase = this.match.phase;
@@ -1049,6 +1056,7 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     // Teleported (match start, prison release...): no disguise any more. The regeneration wait is kept
     // (a rescue restarts it itself); at a match start health is full anyway.
     HealthRules.undisguise(player);
+    HealthRules.freshDisguise(player);
     player.disguiseLockedUntil = 0;
     const hunterForm = this.state.shortTimers ? HUNTER_FORM_QUICK : HUNTER_FORM;
     this.bodies.setForm(id, role === "hunter" ? hunterForm : HUMAN_FORM, body.state, this.state.tick - 10_000);
@@ -1104,10 +1112,9 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     }
     if (frame.target !== undefined) {
       if (mayTransform && HealthRules.mayDisguise(player, tick)) {
-        const fromSize = this.bodies.get(id)?.form.type?.size ?? null;
         const result = this.propSystem.transform(id, frame.target, input, tick);
         const size = this.bodies.get(id)?.form.type?.size;
-        if (result.ok && result.changed && size) HealthRules.disguise(player, size, fromSize);
+        if (result.ok && result.changed && size) HealthRules.disguise(player, size, tick);
         this.report(rt, frame.seq, result);
       } else this.report(rt, frame.seq, { ok: false, code: mayTransform ? "disguise_broken" : "invalid" });
     } else if ((input.buttons & Button.Revert) !== 0) {
@@ -1120,21 +1127,25 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     return this.stepBody(id, input);
   }
 
-  private measureHunterPing(): void {
+  /** Everyone in the round is probed at the same pace, whatever their role or disguise: a probe tells its receiver nothing. */
+  private measurePings(): void {
     if (!this.match.inRound) return;
     const now = performance.now();
     for (const [id, rt] of this.runtime) {
       const p = this.players.get(id);
-      if (p?.role !== "hunter" || !p.connected) continue;
+      if (!p?.connected || (p.role !== "hunter" && p.role !== "survivor")) continue;
       const probe = rt.ping.probe(now);
       if (probe !== null) rt.client.send(ServerMessage.Probe, probe);
     }
   }
 
+  /** A player's round trip in ticks, as measured (0: not yet, or they don't answer). */
+  private readonly pingTicks = (id: string): number => (this.runtime.get(id)?.ping.ms ?? 0) / FIXED_DT_MS;
+
   /** A hunter swing (rising edge of the Attack button), fully validated and resolved here. */
   private swing(id: string, input: { buttons: number; yaw: number; pitch: number }, tick: number): void {
     const actors = this.actorMap();
-    const result = this.combat.swing(id, input, tick, actors, this.match.active, (this.runtime.get(id)?.ping.ms ?? 0) / FIXED_DT_MS);
+    const result = this.combat.swing(id, input, tick, actors, this.match.active, this.pingTicks(id));
     if (!result.ok) return;
     // Identical for a wall, an ordinary prop, a decoy or a disguised player.
     const msg: AttackMessage = { by: id, impact: result.impact ? [result.impact.x, result.impact.y, result.impact.z] : null };
@@ -1171,7 +1182,9 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
    */
   private downInHumanForm(id: string, tick: number): void {
     const p = this.players.get(id);
-    if (!p || this.propSystem.propOf(id) === NO_PROP) return;
+    if (!p) return;
+    HealthRules.freshDisguise(p);
+    if (this.propSystem.propOf(id) === NO_PROP) return;
     const yaw = this.runtime.get(id)?.queue.lastInput.yaw ?? 0;
     if (!this.propSystem.breakDisguise(id, yaw, tick)) this.propSystem.forceRelease(id, tick);
     HealthRules.undisguise(p);
@@ -1214,13 +1227,15 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
    * Tells the hunter the health of whoever they hit this tick, named by what the hunter
    * receives for them. After updateVisibility, so a disguise that just broke or a survivor who
    * went down is already named as the body they now are. A target the hunter isn't sent is skipped.
+   * So is a broken disguise with no room to turn back: hits reach the human in it, and a decoy that is
+   * down reports nothing more either.
    */
   private reportHits(): void {
     for (const h of this.hits) {
       const key = this.decoyKeys.get(h.victim) ?? this.copyKeys.get(h.victim)?.key;
       const seen = key ? this.visibility.visible(h.hunter)?.entities.has(key) : this.visibility.seesBody(h.hunter, h.victim);
-      if (!seen) continue;
-      const msg: HitMessage = { target: key ?? h.victim, damage: h.damage, health: h.health };
+      if (!seen || (key && !h.pool)) continue;
+      const msg: HitMessage = { target: key ?? h.victim, damage: h.damage, health: h.health, max: h.max };
       this.runtime.get(h.hunter)?.client.send(ServerMessage.Hit, msg);
     }
     this.hits.length = 0;
@@ -1231,10 +1246,9 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     const hunterBody = this.bodies.get(hunterId)!;
     const vb = this.bodies.get(victimId);
     const player = this.players.get(victimId);
-    this.hits.push({ hunter: hunterId, victim: victimId, ...seenByHunter(victim, damage) });
+    this.hits.push({ hunter: hunterId, victim: victimId, pool: victim.poolHit === true, ...seenByHunter(victim, damage) });
     if (player) {
-      const disguised = this.propSystem.propOf(victimId) !== NO_PROP;
-      const broke = HealthRules.hurt(player, damage, tick, disguised, player.health <= 0);
+      const broke = HealthRules.hurt(player, tick);
       if (broke) this.breakDisguise(victimId, tick);
       const hurt: HurtMessage = { damage, health: player.health, fromX: hunterBody.state.x, fromZ: hunterBody.state.z, propHealth: player.propHealth, disguiseBroken: broke };
       this.runtime.get(victimId)?.client.send(ServerMessage.Hurt, hurt);
@@ -1273,13 +1287,13 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
 
   private stepBody(id: string, input: { buttons: number; yaw: number; pitch: number }): MoveState | undefined {
     const before = this.bodies.get(id)?.state.skillTicks ?? 0;
-    const move = this.bodies.step(id, input, FIXED_DT, this.players.get(id)?.status === "downed");
+    const move = this.bodies.step(id, input, FIXED_DT, this.players.get(id)?.status === "downed", this.roundSys.carriedBy(id) !== null);
     // A slam just started: resolve the shockwave at once (the movement step owns the cooldown and the recovery).
     if (move && this.bodies.get(id)?.form.params.skill?.kind === "slam" && before === 0 && move.skillTicks > 0) this.slam(id);
-    // Safety net: anyone who somehow leaves the world goes back to spawn (a prop goes back to its own spot).
+    // Safety net: anyone who somehow leaves the world goes back to a free spawn point, as a human.
     if (move && move.y < this.bodies.map.killY) {
       this.propSystem.forceRelease(id, this.state.tick);
-      this.bodies.respawn(id);
+      this.bodies.placeAt(id, this.spawns.lobbySpot(this.animalBodies(), new Set([id])), move.heading);
     }
     return move;
   }
@@ -1289,7 +1303,11 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     const tick = this.state.tick;
     if (!this.match.active) return;
     const actors = this.actorMap();
-    for (const hit of this.abilities.slam(id, tick, actors)) this.hurt(id, hit.id, hit.damage, actors.get(hit.id)!, tick);
+    for (const hit of this.abilities.slam(id, tick, actors)) {
+      const actor = actors.get(hit.id)!;
+      this.hurt(id, hit.id, hit.damage, actor, tick);
+      if (hit.downed) this.roundSys.down(hit.id, actor, tick, this.fx);
+    }
     const b = this.bodies.get(id)!;
     const L = BALANCE.environment.lights;
     this.interactions.flicker(tick, L.flickerSlamTicks, this.interactions.groupsNear(this.bodies.map.lights, [b.state.x, b.state.y, b.state.z], L.slamFlickerRadius));
@@ -1535,7 +1553,7 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
       // Survivors in a round only: the hunter can't be hurt. The client shows it as they land (horse_threw).
       if (this.match.active && p.role === "survivor") {
         const damage = takeDamage(p, B.throwDamage, B.minHealth);
-        if (damage > 0) HealthRules.hurt(p, damage, tick, false, false);
+        if (damage > 0) HealthRules.hurt(p, tick);
       }
       for (const rid of this.runtime.keys()) if (rid === id || !this.match.inRound || this.visibility.seesBody(rid, id)) this.sendTo([rid], { kind: "horse_threw", who: id });
     }
@@ -1643,13 +1661,13 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     });
   }
 
-  /** A bite: a little health, never below BALANCE.dog.minHealth. It wears a disguise like any hit, but doesn't stop what they are doing. */
+  /** A bite: a little human health, never below BALANCE.dog.minHealth; on a disguise, wear on its pool and no such floor. It doesn't stop what they are doing. */
   private dogBite(id: string, tick: number): void {
     const p = this.players.get(id);
     if (!p) return;
     const damage = takeDamage(p, BALANCE.dog.biteDamage, BALANCE.dog.minHealth);
     if (damage <= 0) return;
-    const broke = HealthRules.hurt(p, damage, tick, this.propSystem.propOf(id) !== NO_PROP, false);
+    const broke = HealthRules.hurt(p, tick);
     if (broke) this.breakDisguise(id, tick);
     const hurt: HurtMessage = { damage, health: p.health, fromX: this.dog.x, fromZ: this.dog.z, propHealth: p.propHealth, disguiseBroken: broke, by: "dog" };
     this.runtime.get(id)?.client.send(ServerMessage.Hurt, hurt);
@@ -1710,6 +1728,8 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     player.pose = m.pose;
     player.poseTicks = m.poseTicks;
     player.rollHeld = m.rollHeld;
+    player.jumpHeld = m.jumpHeld;
+    player.airJumped = m.airJumped;
     player.steer = m.steer;
   }
 

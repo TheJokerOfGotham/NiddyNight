@@ -157,6 +157,11 @@ function blocked(name: string, from: [number, number], yaw: number, axis: "x" | 
   const ok = start < limit ? v < limit : v > limit;
   check(name, ok, `stopped at ${axis}=${v.toFixed(2)} (limit ${limit})`);
 }
+{
+  // Corners the wrong way round: drawn as usual, but the collider lets everyone through.
+  const inside = map.shapes.filter((s) => s.kind === "box" && s.size.some((v) => v <= 0));
+  check("no box of the map is inside out", inside.length === 0, inside.map((s) => s.pos.map((v) => v.toFixed(1)).join(",")).join("; "));
+}
 const YAW = { north: 0, south: Math.PI, east: -Math.PI / 2, west: Math.PI / 2 };
 
 // ---------------------------------------------------------------- 2. spawns
@@ -281,6 +286,8 @@ blocked("Farmhouse front wall blocks (outside)", [-9.5, 1], YAW.south, "z", HOUS
 blocked("Farmhouse window opening blocks", [-11.5, 1], YAW.south, "z", HOUSE.area.minZ);
 blocked("Interior wall blocks (bedroom 1 -> 2)", [-20.5, 14], YAW.east, "x", -19, F + PLAYER_CENTER_HEIGHT);
 blocked("Barn wall blocks (outside, east)", [29, -12], YAW.west, "x", BARN.area.maxX);
+blocked("Dairy stall partition blocks", [63.7, -69.0], YAW.west, "x", 62.5);
+blocked("Boards beside the dairy's loft stairs block (from the foot of the stairs)", [75.3, -70.3], YAW.west, "x", 74.75);
 blocked("Corn blocks movement", [-40, -44.5], YAW.north, "z", -46);
 blocked("Cellar corridor wall blocks", [-24, -6.3], YAW.south, "z", CELLAR.corridor1.maxZ, CF + PLAYER_CENTER_HEIGHT);
 // Round objects deflect a player sideways (correct sliding), so check the

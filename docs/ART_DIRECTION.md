@@ -50,7 +50,10 @@ No gloss, normal maps, transparency or per-object materials.
 
 - **Survivors are cowboys:** creased tan hat, neckerchief, waistcoat, jeans, tooled boots, a friendly face, no
   weapon. The player's colour is on the shirt, neckerchief, hat band and the back of the waistcoat.
-- **The hunter** is the dark opposite: long coat, black hat, ember eyes, a spiked club.
+- **The hunter** is the dark opposite: long coat, black hat pulled low, a gaunt grey face with a scar through one
+  eye, embers behind slitted lids, a rag over the mouth, a spiked club.
+- **Faces are sculpted, not assembled:** one skin with brow, sockets, nose, cheeks, lips and jaw, coloured from
+  corner to corner, and eyeballs behind lids (`blender/scripts/face.py`).
 - The pickup is a joke and has to look like one: four odd wheels, loose parts that flap, repairs with whatever was lying about.
 
 ## What gameplay needs from the art

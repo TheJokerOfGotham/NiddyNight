@@ -76,7 +76,7 @@ Wind speeds in `wind.ts` must be multiples of 0.05 rad/s, or plants jump when it
 | Fixture | 1,000 typical, 2,500 for a hero piece; 90k for all placed ones |
 | Vehicle | 5,000 |
 | Animal | 3,000 |
-| Character | 4,000 (one draw call each, six at most) |
+| Character | 6,500, half of it the head (one draw call each, six at most) |
 | Tree (instanced) | 250 |
 | Bundle file | 2.5 MB |
 

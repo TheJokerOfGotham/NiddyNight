@@ -7,10 +7,12 @@ import bmesh
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from niddy import bundle, preview, ROOT
 from figure import FWD, Part, assemble, grey, ring, shade_together
+from face import ball, bump, ear, lid, mix, sculpt, table
+from niddy import linear
 
-SKIN, LIP = 0xc4956f, 0x7c4636
-PALE, HOLLOW, WRAP, WRAP_LIT = 0x8f8a80, 0x231d1b, 0x3a302b, 0x4a3e36
-HAIR, NOSE, EAR, EYE, IRIS = 0x4a2f1e, 0xbd8564, 0xb0785a, 0xe0d6c4, 0x2a1d17
+SKIN, IRIS_LIT, SCLERA = 0xc4956f, 0x6d4a26, 0xd9d2c4
+WRAP, WRAP_LIT = 0x3a302b, 0x4a3e36
+HAIR = 0x4a2f1e
 TROUSERS, KNEE = 0x34333f, 0x4a4652
 BOOTS, SOLE = 0x3a2b20, 0x5a4a3b
 LEATHER, BRASS, BRASS_LIT, PEARL = 0x4a3524, 0x9a8048, 0xc9ae6c, 0xc9c0ae
@@ -119,7 +121,7 @@ def survivor_torso():
     m.loft([ring(-0.028, -0.125, 0.046, 0.031, 2.2, FWD), ring(-0.028, -0.14, 0.042, 0.027, 2.2, FWD)], BRASS, "flat", 8, caps=(False, True), angle=30, half=True)
     m.loft([ring(-0.028, -0.139, 0.024, 0.014, 2, FWD), ring(-0.028, -0.145, 0.018, 0.01, 2, FWD)], BRASS_LIT, "flat", 6, caps=(False, True), angle=30, half=True)
     # Neckerchief: a loose roll, a folded triangle on the chest, its two ends knotted behind.
-    m.loft([ring(0.49, 0.004, 0.092, 0.09, 2.1), ring(0.515, -0.004, 0.112, 0.112, 2.1), ring(0.55, -0.002, 0.104, 0.106, 2.1), ring(0.568, 0.0, 0.068, 0.07, 2.1)],
+    m.loft([ring(0.49, 0.004, 0.092, 0.09, 2.1), ring(0.515, -0.004, 0.112, 0.112, 2.1), ring(0.54, 0.002, 0.1, (0.099, 0.106), 2.1), ring(0.553, 0.006, 0.066, 0.068, 2.1)],
            lambda i, j: SCARF if i < 3 else SHIRT_DARK, TINT, 12, half=True, angle=70, caps=(False, False), fold=lambda i, j, t: 1 + (0.05 if j % 3 == 0 and i in (1, 2) else 0))
     drape(m, [(0.54, 0.09, -0.108), (0.475, 0.082, -0.129), (0.415, 0.046, -0.142), (0.355, 0.004, -0.149)])
     for s in (-1, 1):
@@ -233,29 +235,74 @@ def felt_hat():
     return m
 
 
+def survivor_face(m, lift):
+    """Broad brow, straight nose, high cheekbones, square jaw with a day's stubble, and the start of a smile."""
+    wide = table([(-0.034, 0.05), (-0.014, 0.058), (0.0, 0.0605), (0.016, 0.0695), (0.04, 0.0785), (0.07, 0.0868), (0.095, 0.092), (0.12, 0.0925), (0.15, 0.092), (0.18, 0.09), (0.215, 0.083)])
+    deep = table([(-0.034, 0.045), (-0.018, 0.072), (-0.006, 0.09), (0.006, 0.0985), (0.018, 0.1), (0.03, 0.098), (0.05, 0.1), (0.07, 0.099), (0.095, 0.0975), (0.118, 0.098), (0.14, 0.1025), (0.165, 0.102), (0.19, 0.097), (0.215, 0.089)])
+    nose = table([(0.06, 0.0), (0.066, 0.002), (0.0705, 0.014), (0.076, 0.0245), (0.082, 0.0275), (0.09, 0.0235), (0.1, 0.0165), (0.112, 0.01), (0.122, 0.0055), (0.134, 0.0)])
+    nose_wide = table([(0.066, 0.0125), (0.076, 0.0125), (0.086, 0.0105), (0.1, 0.0085), (0.125, 0.0085)])
+    back = table([(-0.034, 0.03), (0.0, 0.05), (0.04, 0.08), (0.07, 0.098), (0.215, 0.1)])
+    skin, warm, pale, dark, stubble, lip, seam = (linear(c) for c in (SKIN, 0xc27a5c, 0xd3a680, 0x9a6c50, 0x86654f, 0xa3604c, 0x552c24))
+    ys = [-0.034, -0.022, -0.012, -0.003, 0.006, 0.014, 0.021, 0.028, 0.034, 0.039, 0.0435, 0.0475, 0.0505, 0.0535, 0.057, 0.0615, 0.0665, 0.071, 0.0755, 0.081, 0.087, 0.094, 0.1015, 0.109, 0.1165, 0.124, 0.131, 0.138, 0.146, 0.156, 0.17, 0.188, 0.215]
+    def relief(x, ax, y):
+        out = nose(y) * math.exp(-(ax / nose_wide(y)) ** 2.4)
+        out += 0.0085 * bump(ax, y, (0.0145, 0.0755), (0.0062, 0.0062)) + 0.0075 * bump(ax, y, (0.03, 0.1385), (0.021, 0.0085))
+        out -= 0.0155 * bump(ax, y, (0.0335, 0.1135), (0.0185, 0.0125)) + 0.003 * bump(ax, y, (0.078, 0.15), (0.02, 0.02))
+        out += 0.0055 * bump(ax, y, (0.056, 0.088), (0.02, 0.013)) + 0.004 * bump(ax, y, (0.041, 0.069), (0.012, 0.011))
+        out -= 0.003 * bump(ax, y, (0.0315, 0.0565), (0.006, 0.011)) + 0.0025 * bump(ax, y, (0.06, 0.05), (0.018, 0.016))
+        lips = max(0.0, 1 - (ax / 0.0275) ** 2)
+        out += 0.004 * bump(x, y, (0, 0.05), (0.024, 0.017)) + 0.0045 * lips * bump(0, y, (0, 0.0555), (1, 0.0038)) + 0.0062 * lips * bump(0, y, (0, 0.0445), (1, 0.0046))
+        out -= 0.0062 * max(0.0, 1 - (ax / 0.031) ** 4) * bump(0, y, (0, 0.0503), (1, 0.0019)) + 0.003 * bump(x, y, (0, 0.0325), (0.018, 0.0045)) + 0.0012 * bump(x, y, (0, 0.0625), (0.0035, 0.005))
+        out += 0.0085 * bump(x, y, (0, 0.012), (0.019, 0.0115)) + 0.003 * bump(ax, y, (0.05, 0.006), (0.018, 0.012))
+        return out
+
+    def tone(x, ax, y):
+        lips = max(0.0, 1 - (ax / 0.0275) ** 2)
+        t = mix(skin, pale, 0.5 * bump(x, y, (0, 0.165), (0.05, 0.025)) + 0.5 * bump(x, y, (0, 0.1), (0.006, 0.02)))
+        t = mix(t, warm, 0.5 * bump(ax, y, (0.048, 0.077), (0.02, 0.014)) + 0.5 * bump(x, y, (0, 0.078), (0.014, 0.009)))
+        t = mix(t, dark, 0.6 * bump(ax, y, (0.0335, 0.118), (0.02, 0.013)) + 0.75 * bump(ax, y, (0.0085, 0.0695), (0.0045, 0.0032)))
+        # Stubble: along the jaw, over the chin and the upper lip, thin on the cheek.
+        beard = max(max(0.0, min(1.0, (0.046 - y + 0.6 * max(0.0, ax - 0.04)) / 0.022)), 0.9 * bump(ax, y, (0.012, 0.0635), (0.02, 0.005)), min(1.0, max(0.0, (ax - 0.068) / 0.012)) * max(0.0, min(1.0, (0.11 - y) / 0.03)))
+        t = mix(t, stubble, 0.62 * beard)
+        t = mix(t, lip, 0.85 * min(1.0, 1.5 * lips) * max(bump(0, y, (0, 0.0552), (1, 0.0034)), bump(0, y, (0, 0.045), (1, 0.0044))))
+        t = mix(t, seam, 0.95 * max(0.0, 1 - (ax / 0.031) ** 6) * bump(0, y, (0, 0.0503), (1, 0.0017)))
+        return t
+
+    # The mouth's corners are drawn up, a little more on one side, and the rows with them.
+    smile = lambda x, ax, y: (3.4 + 12 * x) * min(ax, 0.034) ** 2 * bump(0, y, (0, 0.05), (1, 0.016))
+    sculpt(m, ys, wide, deep, back, relief, tone, lift, warp=smile)
+
+
 def survivor_head():
     m = Part("survivor.head")
-    n = 14
-    m.loft([
-        ring(-0.014, -0.03, 0.036, (0.042, 0.045)), ring(0.0, -0.024, 0.06, (0.076, 0.066), 2.3), ring(0.034, -0.01, 0.084, (0.097, 0.088), 2.4),
-        ring(0.074, 0.0, 0.1, (0.103, 0.102), 2.4), ring(0.12, 0.002, 0.106, (0.104, 0.11), 2.4), ring(0.165, 0.002, 0.107, (0.105, 0.112), 2.3), ring(0.21, 0.002, 0.1, 0.107, 2.2),
-    ], SKIN, "flat", n, half=True, angle=60, caps=(True, False))
-    drop(m, 0, lambda x, y, z: z > 0.02 and y > 0.05)
-    # Hair: down to the nape and in front of the ears, its front edge turned in to the skull.
-    m.loft([ring(0.014, 0.012, 0.082, 0.09, 2.3), ring(0.045, 0.008, 0.105, 0.112, 2.3), ring(0.11, 0.004, 0.113, 0.121, 2.3), ring(0.19, 0.002, 0.114, 0.122, 2.3)], HAIR, "flat", 12,
-           arc=lambda i: (1.95, 1.72, 1.22, 1.08)[i], fold=lambda i, j, t: 0.9 if j in (0, 12) else 1, caps=(False, False), angle=50)
+    lift = 0.012
+    survivor_face(m, lift)
     for s in (-1, 1):
-        m.loft([ring(0.092, 0.012, 0.008, 0.012, x=s * 0.112), ring(0.112, 0.016, 0.015, 0.021, x=s * 0.118), ring(0.138, 0.018, 0.017, 0.026, x=s * 0.121), ring(0.154, 0.016, 0.008, 0.014, x=s * 0.117)], EAR, "flat", 6)
-        # Eye with a glint, the brow above it.
-        x = s * 0.042
-        m.loft([ring(0.112, -0.096, 0.0145, 0.0195, 2, FWD, x=x), ring(0.112, -0.1055, 0.012, 0.017, 2, FWD, x=x)], IRIS, "flat", 8, half=True, caps=(False, True))
-        m.loft([ring(0.1185, -0.105, 0.0052, 0.0055, 2, FWD, x=x - 0.0035), ring(0.1185, -0.1075, 0.0046, 0.005, 2, FWD, x=x - 0.0035)], EYE, "flat", 5, half=True, caps=(False, True))
-        m.box((x * 1.08, 0.148, -0.102), (0.042, 0.011, 0.012), HAIR, bevel=0, rot=(0, -s * 0.24, -s * 0.14))
-    m.loft([ring(0.12, -0.1, 0.011, (0.01, 0.01)), ring(0.09, -0.104, 0.017, (0.023, 0.01), 2.1), ring(0.076, -0.103, 0.02, (0.026, 0.01), 2.1), ring(0.064, -0.1, 0.012, (0.012, 0.01))], lambda i, j: NOSE if i else SKIN, "flat", 7, half=True)
-    # A smile, higher on one side.
-    m.tube([(-0.034, 0.05, -0.097), (-0.016, 0.04, -0.107), (0.012, 0.04, -0.108), (0.037, 0.055, -0.096)], [0.004, 0.006, 0.006, 0.004], LIP, "flat", 4, jitter=0)
+        at, turn = (s * 0.0335, 0.1135 + lift, -0.0805), s * 0.1
+        ball(m, at, 0.0138, ((0, 0x0c0808), (13, 0x0c0808), (14, IRIS_LIT), (27, IRIS_LIT), (31, 0x2b1a10), (33, SCLERA), (80, SCLERA)), 12, turn=s * 0.05)
+        # The light in it.
+        m.loft([ring(at[1] + 0.0045, -0.0938, 0.0019, 0.0021, 2, FWD, x=at[0] - 0.0035), ring(at[1] + 0.0045, -0.0945, 0.0014, 0.0016, 2, FWD, x=at[0] - 0.0035)], 0xffffff, "flat", 5, caps=(False, True))
+        lid(m, at, 0.0153, lambda u: 31 - 25 * u * u - 3 * u, 88, 0xb98764, 0x2a1a12, s, turn)
+        lid(m, at, 0.0151, lambda u: -25 + 20 * u * u - 2 * u, -80, 0xbd8a68, 0x8a5a45, s, turn)
+        # The brow: thick by the nose, tapering out over the bone.
+        m.strip([(s * 0.0135, 0.1385 + lift, -0.1085), (s * 0.026, 0.143 + lift, -0.1092), (s * 0.0405, 0.1442 + lift, -0.1022), (s * 0.0555, 0.1375 + lift, -0.088)], 0.0095, 0.006, HAIR, "flat", (0.12 * s, 1, 0.25), smooth=True, taper=[0.75, 1, 0.8, 0.3])
+        ear(m, (0.0955, 0.105 + lift, 0.008), s, 0xba8563, 0x8f5c46)
+    # Hair: cut short at the nape, sideburns in front of the ears, combed back under the hat.
+    n = 20
+    def shade(i, j):
+        return (HAIR, 0x573926, HAIR, 0x3f2819, 0x50331f)[j * 3 % 5]
+    start = len(m.faces)
+    m.loft([ring(0.02, 0.016, 0.072, 0.082, 2.2), ring(0.045, 0.012, 0.088, 0.1, 2.2), ring(0.085, 0.008, 0.0945, 0.11, 2.2), ring(0.13, 0.004, 0.0965, 0.114, 2.2), ring(0.172, 0.002, 0.0965, 0.113, 2.2), ring(0.214, 0.002, 0.094, 0.108, 2.2)], shade, "flat", n,
+           arc=lambda i: (2.1, 1.98, 1.72, 1.3, 1.12, 1.02)[i], fold=lambda i, j, t: (0.94 if j in (0, n) else 1.0) + 0.02 * (1 if j % 2 else -1), caps=(False, False), angle=75)
+    nudge(m, start, lambda v: setattr(v, "y", v.y + lift))
+    for s in (-1, 1):
+        # Sideburn, and a few locks the hat has pushed out over the ear and at the nape.
+        m.strip([(s * 0.0935, 0.168 + lift, -0.024), (s * 0.0938, 0.13 + lift, -0.022), (s * 0.0925, 0.103 + lift, -0.0195), (s * 0.089, 0.08 + lift, -0.0165)], 0.026, 0.005, HAIR, "flat", (-0.25 * s, 0.1, 1), smooth=True, taper=[1, 0.95, 0.75, 0.35])
+        for z, y, long, c in ((0.03, 0.166, 0.05, HAIR), (0.066, 0.16, 0.06, 0x5a3b27)):
+            r = 0.099 * math.sqrt(max(0.1, 1 - (z / 0.118) ** 2))
+            m.strip([(s * r, y + lift, z), (s * (r + 0.006), y - long * 0.5 + lift, z + 0.008), (s * (r + 0.001), y - long + lift, z + 0.018)], 0.028, 0.007, c, "flat", (0, 0.2, 1), smooth=True, taper=[1, 0.95, 0.3])
     # Pushed back a little, so the face is seen.
-    m.merge(felt_hat(), (0, 0.186, 0.004), (0.09, 0, 0.03))
+    m.merge(felt_hat(), (0, 0.187 + lift, 0.004), (0.11, 0, 0.03), 0.93)
     return m
 
 
@@ -369,26 +416,73 @@ def hunter_skirt():
     return m
 
 
+def hunter_face(m, scale, lift):
+    """Gaunt and weathered: a heavy brow over sunken sockets, hollow cheeks, a nose broken more than once, a scar through one eye."""
+    wide = table([(-0.03, 0.05), (0.0, 0.062), (0.02, 0.07), (0.045, 0.079), (0.07, 0.09), (0.095, 0.0965), (0.12, 0.095), (0.145, 0.096), (0.18, 0.096), (0.22, 0.09)])
+    deep = table([(-0.03, 0.05), (0.0, 0.092), (0.02, 0.1), (0.05, 0.1), (0.07, 0.1), (0.095, 0.0985), (0.118, 0.099), (0.14, 0.105), (0.165, 0.103), (0.19, 0.099), (0.22, 0.092)])
+    back = table([(-0.03, 0.05), (0.04, 0.085), (0.07, 0.1), (0.22, 0.104)])
+    nose = table([(0.064, 0.0), (0.0695, 0.011), (0.0745, 0.0275), (0.0815, 0.0315), (0.09, 0.0285), (0.099, 0.0255), (0.107, 0.0205), (0.117, 0.011), (0.128, 0.006), (0.138, 0.0)])
+    nose_wide = table([(0.068, 0.0105), (0.078, 0.0115), (0.088, 0.0085), (0.099, 0.0095), (0.112, 0.0075), (0.13, 0.0085)])
+    bent = table([(0.066, 0.0025), (0.082, 0.002), (0.099, -0.0035), (0.118, 0.0), (0.14, 0.0)])
+    skin, lit, shadow, pit, sore, scar, grime = (linear(c) for c in (0x91877a, 0xaaa091, 0x5e544b, 0x1c1513, 0x6e4038, 0xb58b7e, 0x4c443d))
+    ys = [0.03, 0.045, 0.056, 0.063, 0.068, 0.0725, 0.077, 0.082, 0.0875, 0.093, 0.0985, 0.104, 0.1095, 0.115, 0.1205, 0.126, 0.131, 0.136, 0.141, 0.147, 0.1535, 0.16, 0.167, 0.176, 0.19, 0.22]
+
+    def cut(x, y):
+        """How deep in the scar a point is: from the brow down across the left of the picture's right eye to the cheek."""
+        (ax, ay), (bx, by) = (0.047, 0.164), (0.031, 0.066)
+        k = max(0.0, min(1.0, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2)))
+        return math.exp(-(math.hypot(x - ax - (bx - ax) * k, y - ay - (by - ay) * k) / 0.0036) ** 2)
+
+    def relief(x, ax, y):
+        out = nose(y) * math.exp(-(abs(x - bent(y)) / nose_wide(y)) ** 2.4)
+        out += 0.008 * bump(ax, y, (0.0135, 0.0745), (0.0055, 0.006))
+        # The brow is lowest over the nose and climbs outward: a scowl.
+        brow = 0.1295 + 0.22 * ax
+        out += 0.0125 * bump(ax, y, (0.034, brow), (0.024, 0.0075)) + 0.004 * bump(x, y, (0, 0.134), (0.012, 0.008))
+        out -= 0.021 * bump(ax, y, (0.0365, 0.1135), (0.02, 0.0145)) + 0.004 * bump(ax, y, (0.08, 0.152), (0.02, 0.022))
+        out += 0.0095 * bump(ax, y, (0.057, 0.093), (0.02, 0.0085)) - 0.011 * bump(ax, y, (0.057, 0.06), (0.02, 0.018))
+        out -= 0.0035 * bump(ax, y, (0.027 + 0.35 * max(0.0, 0.078 - y), 0.07), (0.0045, 0.014))
+        out -= 0.0022 * (bump(x, y, (0, 0.1535 + 3 * ax * ax), (0.045, 0.0026)) + bump(x, y, (0, 0.167 + 3 * ax * ax), (0.05, 0.0026)))
+        out -= 0.003 * bump(ax, y, (0.0065, 0.139), (0.0022, 0.009))
+        return out - 0.0028 * cut(x, y)
+
+    def tone(x, ax, y):
+        t = mix(skin, lit, 0.7 * bump(ax, y, (0.055, 0.0955), (0.018, 0.006)) + 0.6 * bump(x - bent(y), y, (0, 0.092), (0.006, 0.02)) + 0.5 * bump(ax, y, (0.034, 0.139), (0.024, 0.005)))
+        t = mix(t, shadow, 0.85 * bump(ax, y, (0.058, 0.066), (0.022, 0.017)) + 0.5 * bump(ax, y, (0.08, 0.15), (0.02, 0.02)) + 0.6 * bump(ax, y, (0.027, 0.07), (0.005, 0.014)))
+        t = mix(t, sore, 0.75 * bump(ax, y, (0.0365, 0.106), (0.022, 0.0125)) + 0.35 * bump(x, y, (0, 0.08), (0.012, 0.009)))
+        t = mix(t, pit, 0.95 * bump(ax, y, (0.036, 0.1165), (0.019, 0.0115)) + 0.8 * bump(ax, y, (0.008, 0.069), (0.0045, 0.0035)))
+        t = mix(t, grime, 0.55 * bump(x, y, (0, 0.1535 + 3 * ax * ax), (0.045, 0.0024)) + 0.55 * bump(x, y, (0, 0.167 + 3 * ax * ax), (0.05, 0.0024)) + 0.7 * bump(ax, y, (0.0065, 0.139), (0.0022, 0.009)))
+        return mix(t, scar, 0.9 * cut(x, y))
+    sculpt(m, ys, wide, deep, back, relief, tone, lift, scale)
+
+
 def hunter_head():
     m = Part("hunter.head")
-    n = 10
-    # Gaunt: hollow round the eyes and under the cheekbones.
-    def face(i, j):
-        if i == 3 and front(j, n, 3):
-            return HOLLOW
-        if i == 1 and not front(j, n, 1):
-            return 0x6f6a62
-        return PALE
-    m.loft([
-        ring(0.0, -0.02, 0.055, (0.07, 0.06), 2.3), ring(0.05, -0.008, 0.078, (0.096, 0.09), 2.3), ring(0.105, 0, 0.1, (0.108, 0.104), 2.4), ring(0.122, 0, 0.104, (0.112, 0.108), 2.5),
-        ring(0.172, 0, 0.104, (0.107, 0.112), 2.5), ring(0.2, 0, 0.106, (0.116, 0.112), 2.4), ring(0.26, 0, 0.1, 0.108, 2.2),
-    ], face, "flat", n, half=True, angle=30, caps=(True, False))
-    m.loft([ring(0.178, -0.1, 0.012, 0.012), ring(0.13, -0.112, 0.016, (0.024, 0.01), 2.2), ring(0.1, -0.11, 0.014, (0.012, 0.01))], PALE, "flat", 6, half=True)
-    # Strips of cloth wound over the mouth and jaw, each at its own angle.
-    for y, z, a, tilt, c in ((-0.012, -0.012, 0.094, 0.1, WRAP), (0.03, -0.008, 0.106, -0.12, WRAP_LIT), (0.068, -0.004, 0.115, 0.1, WRAP)):
-        m.loft([ring(y - 0.02, z, a - 0.004, a + 0.008, 2.3, tilt), ring(y + 0.026, z, a, a + 0.012, 2.3, tilt), ring(y + 0.034, z, a - 0.016, a - 0.004, 2.3, tilt)],
-               c, "flat", 10, angle=35, caps=(False, False))
-    m.strip([(0.05, 0.04, -0.118), (0.058, -0.02, -0.135), (0.05, -0.08, -0.142), (0.06, -0.145, -0.15)], 0.06, 0.012, WRAP_LIT, taper=[1, 1, 0.85, 0.45])
+    scale, lift = 1.05, 0.028
+    hunter_face(m, scale, lift)
+    m.loft([ring(-0.02, -0.004, 0.05, 0.056), ring(0.07, 0.0, 0.056, 0.064)], 0x5e544b, "flat", 8, caps=(False, False))
+    for s in (-1, 1):
+        # Lids narrowed to a slit round the ember eyes (CharacterRig), lower toward the nose; bristling brows.
+        at, turn = (s * 0.0385, 0.147, -0.0845), s * 0.12
+        lid(m, at, 0.0192, lambda u: 13 + 4 * u - 18 * u * u, 88, 0x4a3b35, 0x120c0b, s, turn, thick=0.0022)
+        lid(m, at, 0.019, lambda u: -19 + 5 * u + 16 * u * u, -80, 0x5c4038, 0x1d1311, s, turn, thick=0.002)
+        for up, out, wide, c in ((0.0, 0.0, 0.012, 0x3f3a35), (0.0055, 0.0012, 0.0075, 0x6b655c)):
+            m.strip([(s * 0.0135, 0.1655 + up, -0.1175 - out), (s * 0.0265, 0.1715 + up, -0.1205 - out), (s * 0.041, 0.1775 + up, -0.1155 - out), (s * 0.0545, 0.1815 + up, -0.1035 - out), (s * 0.068, 0.1805 + up * 0.4, -0.088 - out)], wide, 0.007, c, "flat", (-0.3 * s, 1, 0.2), smooth=True, taper=[0.8, 1.0, 0.95, 0.75, 0.2])
+    # Lank grey hair, down to the collar behind and in strings beside the face.
+    n = 18
+    m.loft([ring(0.03, 0.022, 0.086, 0.096, 2.2), ring(0.09, 0.014, 0.1, 0.112, 2.2), ring(0.16, 0.006, 0.103, 0.116, 2.2), ring(0.262, 0.002, 0.103, 0.114, 2.2)], lambda i, j: (0x4b4742, 0x5f5a53, 0x3a3632, 0x55504a)[j * 3 % 4], "flat", n,
+           arc=lambda i: (1.9, 1.65, 1.4, 1.2)[i], fold=lambda i, j, t: (0.94 if j in (0, n) else 1.0) + 0.028 * (1 if j % 2 else -1), caps=(False, False), angle=40)
+    for s in (-1, 1):
+        for z, x, long, c in ((-0.052, 0.09, 0.165, 0x55504a), (-0.03, 0.1, 0.215, 0x3f3b36), (-0.006, 0.105, 0.19, 0x625d55)):
+            y = 0.235
+            m.strip([(s * x, y, z), (s * (x + 0.005), y - long * 0.4, z - 0.004), (s * (x + 0.001), y - long * 0.75, z - 0.001), (s * (x - 0.006), y - long, z - 0.008)], 0.021, 0.006, c, "flat", (0.25 * s, 0, 1), smooth=True, taper=[1, 0.9, 0.7, 0.15])
+    # A rag wound over the mouth and jaw: creased bands, each at its own angle, the last tucked under the nose.
+    def creases(p):
+        return lambda i, j, t: 1 + 0.016 * math.sin(j * 2.4 + p + i * 1.3) + (0.012 if j % 3 == 0 else 0)
+    for q, (y, z, a, b, tilt, c) in enumerate(((-0.004, -0.004, 0.083, 0.098, 0.12, WRAP), (0.03, -0.006, 0.09, 0.104, -0.13, WRAP_LIT), (0.066, -0.005, 0.0955, 0.108, 0.13, WRAP))):
+        m.loft([ring(y - 0.024, z, a - 0.005, (b - 0.004, b + 0.006), 2.2, tilt), ring(y - 0.006, z, a + 0.003, (b + 0.004, b + 0.01), 2.2, tilt), ring(y + 0.014, z, a + 0.0035, (b + 0.004, b + 0.011), 2.2, tilt), ring(y + 0.027, z, a, (b, b + 0.008), 2.2, tilt), ring(y + 0.03, z, a - 0.012, (b - 0.014, b - 0.004), 2.2, tilt)],
+               c, "flat", 20, angle=60, caps=(False, False), fold=creases(q * 2.1))
+    m.strip([(0.05, 0.04, -0.104), (0.06, -0.01, -0.128), (0.054, -0.07, -0.142), (0.066, -0.145, -0.15)], 0.052, 0.01, WRAP_LIT, smooth=True, taper=[1, 1, 0.85, 0.45])
     # Hat: a wide brim that dips in front and lifts at the sides, a tall pinched crown.
     k = 15
     def wave(p):
@@ -399,12 +493,14 @@ def hunter_head():
                     q = (d - 0.16) / 0.15
                     v.y += q * (0.03 * abs(v.x) / d - 0.028 * max(0, -v.z) / d - 0.012 * max(0, v.z) / d) + 0.006 * q * math.sin(math.atan2(v.z, v.x) * 5 + 1)
     start = len(m.faces)
-    m.loft([ring(0.236, 0, 0.11, 0.115), ring(0.232, 0, 0.2, 0.205), ring(0.236, 0, 0.3, 0.31), ring(0.25, 0, 0.302, 0.312), ring(0.254, 0, 0.2, 0.205), ring(0.27, 0, 0.125, 0.135)],
+    m.loft([ring(0.252, 0, 0.09, 0.095), ring(0.232, 0, 0.2, 0.205), ring(0.236, 0, 0.3, 0.31), ring(0.25, 0, 0.302, 0.312), ring(0.254, 0, 0.2, 0.205), ring(0.27, 0, 0.125, 0.135)],
            HAT, "flat", k, half=True, caps=(False, False), angle=50)
     wave(m)
     m.loft([ring(0.258, 0.0, 0.135, 0.145, 2.1), ring(0.304, 0.003, 0.131, 0.141, 2.1), ring(0.308, 0.003, 0.12, 0.13, 2.1)], HAT_BAND, "flat", 12, half=True, caps=(False, False), angle=40)
     m.loft([ring(0.3, 0, 0.125, 0.135, 2.1), ring(0.33, 0.006, 0.122, 0.132, 2.2), ring(0.405, 0.016, 0.1, 0.12, 2.4), ring(0.435, 0.02, 0.082, 0.102, 2.6), ring(0.42, 0.018, 0.045, 0.07, 2.2)], HAT, "flat", 10, half=True, caps=(False, True), angle=45,
            fold=lambda i, j, t: 1 - (0.16 if i in (2, 3) and front(j, 10, 2) else 0))
+    # Pulled down over the brow.
+    nudge(m, start, lambda v: setattr(v, "y", v.y - 0.018 + 0.05 * v.z))
     return m
 
 

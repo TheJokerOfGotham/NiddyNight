@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { NO_PROP, PLAYER_COLORS, PLAYER_SHAPE, type Role } from "@niddynight/shared";
+import { NO_PROP, PLAYER_CENTER_HEIGHT, PLAYER_COLORS, PLAYER_SHAPE, type Role } from "@niddynight/shared";
 import type { SeenPlayer } from "../networking/views.js";
 import type { MilkPose } from "./milkPose.js";
 import type { HorseView } from "../world/HorseView.js";
@@ -256,6 +256,12 @@ export class RemotePlayer {
   milk: { pose: MilkPose; yaw: number } | null = null;
   horse: HorseView | null = null;
   private onHorse = 0;
+  /** The hunter carrying them, as drawn (their feet and heading), set by the session; null: nobody. */
+  carrier: { x: number; feet: number; z: number; heading: number } | null = null;
+  /** Reeling from a head-jump (hunter), set by the session. */
+  dazed = false;
+  /** Carrying someone (hunter), set by the session. */
+  laden = false;
   /** They fall the way they sat, wherever they look. */
   private thrownYaw = 0;
 
@@ -349,6 +355,9 @@ export class RemotePlayer {
       seatRider(this.root, this.horse, this.onHorse, this.root.position, this.root.rotation.y, this.survivorRig.root.position.y);
       this.thrownYaw = this.horse.root.rotation.y;
     }
+    this.rig.draped = this.carrier !== null;
+    this.rig.dazed = this.dazed;
+    this.rig.laden = this.laden;
     this.rig.milk = this.milk?.pose ?? null;
     this.rig.riding = riding > 0;
     this.rig.mountPitch = this.horse?.pitch ?? 0;
@@ -369,6 +378,15 @@ export class RemotePlayer {
       this.rig.update(dt, riding || this.milk ? 0 : sprinting ? Math.max(this.speed, 6) : this.speed, !riding && Math.abs(this.vy) > 1.2, this.status === "captured", this.seated && this.speed < 0.3, this.bodyDowned || this.status === "downed" || this.status === "carried");
       if (!this.milk) this.rig.look(pitch);
     }
+  }
+
+  /** Carried: hangs over the hunter's left shoulder (the club is in the right hand), head behind their back. */
+  ride(): void {
+    const c = this.carrier;
+    if (!c) return;
+    const s = Math.sin(c.heading), k = Math.cos(c.heading), side = -0.27, back = 0.06;
+    this.root.position.set(c.x + k * side + s * back, c.feet + PLAYER_CENTER_HEIGHT, c.z - s * side + k * back);
+    this.root.rotation.set(0, c.heading + Math.PI, 0);
   }
 
   private setName(name: string): void {

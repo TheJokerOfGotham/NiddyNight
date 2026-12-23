@@ -50,6 +50,7 @@ classes and tokens are specified in [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) and are
 | See our own whole body in first person | `RiderView` | `client/src/player/riding.ts` |
 | See our own arms, seated at a cow | `MilkerView` | `client/src/player/milking.ts` |
 | First-person hands (downed, crawling) | `CrawlHands` | `client/src/player/CrawlHands.ts` |
+| The hunter's own view of a stun (view, club, hand, stars) | `DazedView` | `client/src/player/dazed.ts` |
 | Convert filtered state to client shapes | `seenPlayer`, `makeMe`, `entityAsPlayer` | `client/src/networking/views.ts` |
 | Current server tick | `ServerClock` | `client/src/networking/ServerClock.ts` |
 | Get a modelled geometry (null: draw the code-built shapes) | `modelGeometry` | `client/src/assets/modelLibrary.ts` |

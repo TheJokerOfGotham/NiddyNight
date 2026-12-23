@@ -58,7 +58,7 @@ const WRAP = lambert(0x1e1918);
 const WOOD = lambert(0x4a3524);
 const IRON = lambert(0x55575c);
 /** Unlit (kept out of the baked mesh), so they glow faintly in the dark. */
-const EMBER = 0xff5a2a;
+const EMBER = 0xff4a1c, EMBER_HOT = 0xffc25e;
 
 const mesh = (g: THREE.BufferGeometry, m: THREE.Material) => new THREE.Mesh(g, m);
 const pivot = (x: number, y: number, z: number, ...kids: THREE.Object3D[]) => {
@@ -106,6 +106,8 @@ function stepLeg(phase: number, cycle: number, run: number, reach: number): { ah
 /** Left shoulder forward and inward, left elbow; the same for the right. */
 type ArmPose = [number, number, number, number, number, number];
 const HIPS_Y = 0.86;
+/** Hips of someone lying over the hunter's shoulder, above the hunter's feet. */
+const DRAPED_Y = 1.62;
 const SHOULDER = { side: 0.26, up: 0.5 };
 const UPPER = 0.3, FORE = 0.33;
 /**
@@ -229,9 +231,10 @@ export class CharacterRig {
       );
       return shapes;
     }, { tints }));
-    // The hunter's eyes: slits, slanting down to the nose.
-    if (hunter) this.head.add(eyes([-1, 1].map((side) =>
-      [new THREE.OctahedronGeometry(1).scale(0.038, 0.02, 0.014).rotateZ(side * 0.2).translate(side * 0.047, 0.147, -0.111), EMBER])));
+    // The hunter's eyes: embers with a hot middle, narrowed to slits by the model's lids.
+    if (hunter) this.head.add(eyes([-1, 1].flatMap((side): Array<[THREE.BufferGeometry, number]> => [
+      [new THREE.SphereGeometry(0.0172, 10, 6, Math.PI * 1.5 - 1.15, 2.3, 0.95, 1.25).translate(side * 0.0385, 0.147, -0.0845), EMBER],
+      [new THREE.CircleGeometry(0.0062, 10).rotateY(Math.PI - side * 0.1).translate(side * 0.0395, 0.146, -0.1022), EMBER_HOT]])));
 
     // Torso (in the chest, so it bends and twists with it), sharing its lowest part with the hips.
     const chest = this.chest = pivot(0, 0, 0, this.head, this.armL, this.armR), hips = this.hips = pivot(0, 0.86, 0);
@@ -315,6 +318,15 @@ export class CharacterRig {
   milk: MilkPose | null = null;
   private milkK = 0;
   private readonly lastMilk: MilkPose = { t: 0, drinkT: 0 };
+  /** Over the hunter's shoulder: folded at the waist, limbs hanging. The rig's root is then at the hunter's feet (RemotePlayer.ride). */
+  draped = false;
+  private drape = 0;
+  /** Someone is over the left shoulder (hunter): that arm holds their legs. */
+  laden = false;
+  private load = 0;
+  /** Stunned: reeling on the spot, a hand to the head. */
+  dazed = false;
+  private daze = 0;
   /** Caged blend 0..1 (sitting on the floor against the bars). */
   private slump = 0;
   /** Collapse progress 0..1 (downed): drops to the knees, then falls forward onto the ground. */
@@ -479,7 +491,7 @@ export class CharacterRig {
     // Downed: knees buckle (first 40%), then the body tips forward onto the ground,
     // arms thrown out past the head, face turned to the side.
     this.fall = Math.min(1, Math.max(0, this.fall + (downed ? dt / 1.1 : -dt / 0.6)));
-    let tipX = 0, twist = 0;
+    let tipX = 0, twist = 0, inHead = 0;
     if (this.fall > 0) {
       const k = smooth(Math.min(1, this.fall / 0.4));
       const tip = smooth(Math.max(0, (this.fall - 0.4) / 0.6));
@@ -528,6 +540,44 @@ export class CharacterRig {
       }
     } else {
       this.crawl = 0;
+    }
+
+    // Carried: belly down across the hunter's shoulder. The upper body hangs down their back and the legs
+    // down their front, all of it knocked about by the hunter's steps.
+    this.drape = Math.min(1, Math.max(0, this.drape + (this.draped ? dt / 0.35 : -dt / 0.2)));
+    if (this.drape > 0) {
+      const k = smooth(this.drape), t = this.time, jog = Math.sin(t * 9) * Math.min(1, speed / 3);
+      hipsY = mix(hipsY, DRAPED_Y - HIPS_Y + 0.012 * jog, k);
+      tipX = mix(tipX, -1.75, k);
+      legL = mix(legL, 1.62 + 0.06 * jog, k); legR = mix(legR, 1.5 - 0.06 * jog, k);
+      kneeL = mix(kneeL, -0.35, k); kneeR = mix(kneeR, -0.2, k);
+      chestX = mix(chestX, -0.85 + 0.04 * jog, k); chestY = mix(chestY, 0.05 * Math.sin(t * 1.3), k);
+      armL = mix(armL, 2.75 + 0.12 * jog, k); armR = mix(armR, 2.6 - 0.12 * jog, k);
+      elbowL = mix(elbowL, 0.25, k); elbowR = mix(elbowR, 0.4, k);
+      twist = mix(twist, 0, k);
+      headX = mix(headX, -0.25 + 0.05 * jog, k); headY = mix(headY, 0.12 * Math.sin(t * 0.9), k);
+      bob *= 1 - k; flat *= 1 - k; toes = mix(toes, -0.9, k);
+    }
+
+    this.load = Math.min(1, Math.max(0, this.load + (this.laden ? dt / 0.3 : -dt / 0.2)));
+    if (this.load > 0) {
+      const k = smooth(this.load);
+      armL = mix(armL, 0.75, k); elbowL = mix(elbowL, 1.55, k); inHead = 0.12 * k;
+      chestX = mix(chestX, -0.1 - this.lean, k);
+    }
+
+    // Stunned: the hips go round one way and the shoulders the other, the head lolls, one hand holds it.
+    this.daze = Math.min(1, Math.max(0, this.daze + (this.dazed ? dt / 0.2 : -dt / 0.35)));
+    let reelX = 0, loll = 0;
+    if (this.daze > 0) {
+      const k = smooth(this.daze), t = this.time;
+      reelX = 0.05 * Math.sin(t * 2.6) * k;
+      hipsY -= 0.05 * k;
+      chestX = mix(chestX, -0.24 + 0.1 * Math.cos(t * 2.6), k); chestY = mix(chestY, 0.16 * Math.sin(t * 2.6 + 0.8), k);
+      headX = mix(headX, -0.3 + 0.16 * Math.sin(t * 2.6), k); headY = mix(headY, 0, k);
+      loll = 0.24 * Math.sin(t * 2.6 + 1.2) * k;
+      armL = mix(armL, 2.0, k); elbowL = mix(elbowL, 2.1, k); inHead = 0.5 * k;
+      armR = mix(armR, 0.12 + 0.12 * Math.sin(t * 2.6), k); elbowR = mix(elbowR, 0.12, k);
     }
 
     // One-shot actions override the upper body.
@@ -606,12 +656,12 @@ export class CharacterRig {
     const roll = -0.05 * step * go, yaw = -0.09 * Math.cos(this.phase) * go;
     const turn = Math.cos(this.phase - 0.25) * mix(0.16, 0.26, rush) * go;
     const crawlRoll = Math.sin(this.crawlPhase) * 0.09 * this.crawl;
-    this.hips.position.set(swayX * flat, HIPS_Y + bob + hipsY, 0);
+    this.hips.position.set(swayX * flat + reelX, HIPS_Y + bob + hipsY, 0);
     this.hips.rotation.set(tipX, yaw, roll + crawlRoll);
     this.chest.rotation.set(chestX + breathe * 0.8, chestY - yaw + turn, -roll * 1.6);
-    this.head.rotation.set(headX - breathe * 0.5, headY - turn * 0.85, roll * 0.6 + Math.sin(this.phase * 2 - 0.5) * 0.02 * go * rush);
+    this.head.rotation.set(headX - breathe * 0.5, headY - turn * 0.85, roll * 0.6 + loll + Math.sin(this.phase * 2 - 0.5) * 0.02 * go * rush);
     // The legs undo the hips' sway, so the feet stay where they stand.
-    const plumb = (-swayX / HIP_UP) * flat;
+    const plumb = ((-swayX - reelX) / HIP_UP) * flat;
     this.legL.rotation.set(legL, -yaw, splayL + plumb - roll);
     this.legR.rotation.set(legR, -yaw, splayR + plumb - roll);
     this.kneeL.rotation.x = kneeL;
@@ -620,7 +670,7 @@ export class CharacterRig {
     this.footL.rotation.x = ankle(fl.pitch, legL, kneeL);
     this.footR.rotation.x = ankle(fr.pitch, legR, kneeR);
     const out = (0.06 + breathe * 0.8) * still + 0.05 * this.stride + 0.35 * this.air;
-    const pose: ArmPose = [armL, reach + inL - out * (1 - this.milkK), elbowL, armR, out * (1 - this.milkK) - reach - inR, elbowR];
+    const pose: ArmPose = [armL, reach + inL + inHead - out * (1 - this.milkK), elbowL, armR, out * (1 - this.milkK) - reach - inR, elbowR];
     // Out of a blow the arms come back by themselves: no jump from its last moment.
     if (this.action) { this.held = pose; this.release = 1; }
     else if (this.release > 0) {

@@ -4,7 +4,7 @@ import { part } from "./figure.js";
 /** Where the club sits in the hunter's hand, and how far it is tipped forward (rad). */
 export const HELD = new THREE.Vector3(0, -0.08, -0.02), HELD_AT = 0.55;
 /** The hunter's coat. */
-const COAT = new THREE.Color(0x241a17);
+export const COAT = new THREE.Color(0x241a17);
 /** Of the model's size: it is held close to the eye. */
 const SCALE = 0.72;
 

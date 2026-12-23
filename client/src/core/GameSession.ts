@@ -104,6 +104,7 @@ import { PropFx } from "../world/PropFx.js";
 import { CollisionDebug, type DebugBody } from "../world/CollisionDebug.js";
 import { IdLabels } from "../world/IdLabels.js";
 import { clubInHand } from "../player/clubInHand.js";
+import { DazedView } from "../player/dazed.js";
 import { CrawlHands } from "../player/CrawlHands.js";
 import { MilkerView } from "../player/milking.js";
 import { RiderView } from "../player/riding.js";
@@ -253,6 +254,8 @@ export class GameSession {
   private spectating = "";
   /** First-person club for the hunter. */
   private readonly viewModel = new THREE.Group();
+  /** The hunter's own view of a stun. */
+  private readonly dazed = new DazedView();
   private viewSwingT = -1;
   /** Test hook: keep the camera exactly where it is (pixel comparisons). */
   private cameraFrozen = false;
@@ -402,7 +405,7 @@ export class GameSession {
     this.viewModel.add(club);
     this.viewModel.position.set(0.32, -0.42, -0.55);
     this.viewModel.visible = false;
-    renderer.camera.add(this.viewModel);
+    renderer.camera.add(this.viewModel, this.dazed.group);
     if (!renderer.camera.parent) renderer.scene.add(renderer.camera);
 
     this.pingTimer = window.setInterval(() => {
@@ -1220,12 +1223,14 @@ export class GameSession {
     for (const h of this.env.horses) h.update(renderTime, frameDt);
     for (const c of this.env.cows) c.update(frameDt);
     this.updateMilkingSets(local, frameDt);
-    for (const remote of this.remotes.values()) {
+    for (const [id, remote] of this.remotes) {
       if (remote.renderRiding) remote.horse = this.env.horses[remote.renderRiding - 1] ?? null;
       // Standing still on a bench seat: sit down (pose only, derived on every client).
       remote.seated = remote.inPlay && remote.renderProp === NO_PROP && this.propView.seatAt(remote.renderPos.x, remote.renderPos.y - 0.9, remote.renderPos.z);
+      remote.dazed = now < this.stunUntil && this.stunned === id;
       remote.update(renderTime, frameDt);
     }
+    this.hangCarried();
     for (const track of this.entityTracks.values()) track.update(renderTime, frameDt);
     this.updatePushObstacles(local);
     if (this.status === "carried") this.holdOnHunter();
@@ -1274,6 +1279,25 @@ export class GameSession {
     }
   }
 
+  /**
+   * Bodies on a hunter's shoulder. Told only that a body is down, we see it is carried by where it is:
+   * held up behind a hunter. It is then drawn hanging from that hunter as drawn here, not from its own
+   * (server-timed) position, so it doesn't trail behind the hunter we are.
+   */
+  private hangCarried(): void {
+    for (const h of this.remotes.values()) h.laden = this.status === "carried" && h.role === "hunter";
+    for (const r of this.remotes.values()) {
+      r.carrier = null;
+      if (!r.downed || !r.inPlay || r.renderProp !== NO_PROP) continue;
+      const base = r.renderPos.y - PLAYER_CENTER_HEIGHT;
+      const held = (at: { x: number; y: number; z: number }) => base - (at.y - PLAYER_CENTER_HEIGHT) > 0.9 && Math.hypot(at.x - r.renderPos.x, at.z - r.renderPos.z) < 1.6;
+      const on = (at: { x: number; y: number; z: number }, heading: number) => { r.carrier = { x: at.x, feet: at.y - PLAYER_CENTER_HEIGHT, z: at.z, heading }; };
+      if (this.role === "hunter" && this.me?.carrying) { if (held(this.renderPos)) on(this.renderPos, this.look.yaw); }
+      else for (const h of this.remotes.values()) if (h.role === "hunter" && h.inPlay && held(h.renderPos)) { on(h.renderPos, h.renderYaw); h.laden = true; }
+      r.ride();
+    }
+  }
+
   /** Heading the hunter carrying us is drawn with (null when not carried). */
   private carriedHeading: number | null = null;
 
@@ -1291,6 +1315,8 @@ export class GameSession {
     carryPose({ x: p.x, y: p.y, z: p.z, heading: hunter.renderHeading }, local.form.centerToBase, local.form.shape.radius, this.renderPos);
     this.renderTilt.x = this.renderTilt.z = 0;
     this.carriedHeading = hunter.renderHeading;
+    this.carriedBy.x = p.x;
+    this.carriedBy.z = p.z;
   }
 
   /**
@@ -1405,9 +1431,13 @@ export class GameSession {
     // Downed: the eye sinks with the collapse to just above the ground (face down, crawling),
     // and rises again on getting up.
     const lpe = this.local;
-    const downView = this.inPlay && this.status === "downed" && !!lpe && lpe.form.cameraDistance <= 0 && !lpe.form.type;
+    // Carried, the eye is as low over the body, which lies on the hunter's shoulder: standing on it we would look out of the cellar's ceiling.
+    const carried = this.status === "carried";
+    const downView = this.inPlay && (carried || this.status === "downed") && !!lpe && lpe.form.cameraDistance <= 0 && !lpe.form.type;
+    if (carried && downView) this.downEye = 1;
     this.downEye += ((downView ? 1 : 0) - this.downEye) * Math.min(1, dt * (downView ? 2.4 : 3.5));
     if (this.downEye > 0.001 && lpe && lpe.form.cameraDistance <= 0) this.eye.y -= (lpe.form.centerToEye - lpe.form.centerToBase - DOWNED_EYE_HEIGHT) * this.downEye;
+    if (carried && downView) this.clearOfWalls();
     // On a horse or falling off it: through the eyes of the body we see.
     // "Reduce motion": the view turns with it but never tips, and the horse bucks gently (HorseView.calm).
     const steady = document.documentElement.classList.contains("reduce-motion");
@@ -1461,6 +1491,11 @@ export class GameSession {
         if (!steady) { nod += (0.4 - Math.min(0, pitch)) * f; roll += 0.3 * f; }
       }
     }
+    // Stunned (hunter): the blow, then the view swims.
+    const stun = this.role === "hunter" && firstPerson ? lp!.state.stun : 0;
+    this.dazed.update(dt, stun / 60, BALANCE.headJump.stunTicks / 60, steady);
+    nod += this.dazed.view.nod;
+    roll += this.dazed.view.roll;
     // Bucked about.
     if (this.local?.riding && this.rider.on && !steady) {
       const tip = this.rider.on.pitch * this.rider.weight;
@@ -1468,11 +1503,28 @@ export class GameSession {
       roll += Math.sin(performance.now() / 190) * 0.12 * Math.min(1, Math.abs(tip) * 3);
     }
     cam.rotation.order = "YXZ";
-    cam.rotation.set(pitch + nod, yaw, roll);
+    cam.rotation.set(pitch + nod, yaw + this.dazed.view.turn, roll);
     cam.updateMatrixWorld();
     if (this.me) this.crawlHands.setColor(PLAYER_COLORS[this.me.colorIndex] ?? 0xffffff);
-    this.crawlHands.update(dt, cam, downView && this.downEye > 0.5, lpe ? Math.hypot(lpe.state.vx, lpe.state.vz) : 0, BALANCE.downed.crawlSpeed);
+    this.crawlHands.update(dt, cam, downView && !carried && this.downEye > 0.5, lpe ? Math.hypot(lpe.state.vx, lpe.state.vz) : 0, BALANCE.downed.crawlSpeed);
   }
+
+  /** Carried: the eye is behind the hunter's back, which may be against a wall. */
+  private clearOfWalls(): void {
+    const local = this.local!, ray = this.wallRay;
+    const h = this.carriedHeading;
+    if (h === null) return;
+    const back = Math.hypot(this.eye.x - this.carriedBy.x, this.eye.z - this.carriedBy.z);
+    ray.origin.x = this.carriedBy.x; ray.origin.y = this.eye.y; ray.origin.z = this.carriedBy.z;
+    ray.dir.x = Math.sin(h); ray.dir.y = 0; ray.dir.z = Math.cos(h);
+    const hit = local.phys.world.castRay(ray, back + 0.15, true, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS | RAPIER.QueryFilterFlags.ONLY_FIXED);
+    if (!hit) return;
+    const d = Math.max(0, hit.timeOfImpact - 0.15);
+    this.eye.x = this.carriedBy.x + ray.dir.x * d;
+    this.eye.z = this.carriedBy.z + ray.dir.z * d;
+  }
+  private readonly wallRay = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
+  private readonly carriedBy = { x: 0, z: 0 };
 
   /**
    * Driving: the chase camera swings back behind the vehicle whenever the player hasn't
@@ -2048,6 +2100,13 @@ export class GameSession {
     if (this.viewModel.position.y !== -0.42 && this.viewSwingT < 0) {
       this.viewModel.position.y = -0.42;
       club.rotation.set(-0.5, 0, -0.35);
+    }
+    if (this.dazed.sag > 0) {
+      const sag = this.dazed.sag, sway = Math.sin(performance.now() / 380) * 0.07 * sag;
+      this.viewSwingT = -1;
+      this.viewModel.position.y = -0.42 - 0.1 * sag;
+      club.rotation.set(-0.5 - 0.45 * sag + sway, 0, -0.35 - 0.3 * sag + sway);
+      return;
     }
     if (this.viewSwingT < 0) return;
     this.viewSwingT += dt;
@@ -2821,6 +2880,7 @@ export class GameSession {
     this.hud.onPauseNav(null);
     this.propView.reset();
     this.viewModel.removeFromParent();
+    this.dazed.dispose();
     this.abilityFx.group.removeFromParent();
     for (const t of this.entityTracks.values()) t.dispose();
     this.entityTracks.clear();

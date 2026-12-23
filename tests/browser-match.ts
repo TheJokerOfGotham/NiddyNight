@@ -17,7 +17,7 @@
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
 import { Client, type Room } from "@colyseus/sdk";
 import { mkdirSync } from "node:fs";
-import { BALANCE, Button, ClientMessage, FAST_TEST_TIMING, FARM_MAP, NO_PROP, initPhysics, type NetRoomState, type Vec3 } from "@niddynight/shared";
+import { BALANCE, Button, CELLAR, ClientMessage, FAST_TEST_TIMING, FARM_MAP, NO_PROP, initPhysics, type NetRoomState, type Vec3 } from "@niddynight/shared";
 import { BROWSER_ARGS } from "./browserArgs.js";
 import { NetBot, prisonAt } from "./support/netBot.js";
 
@@ -549,6 +549,13 @@ await hunter.page.keyboard.press("KeyE");
 const recarried = await waitFor(async () => (await snap(victim.page)).me!.status === "carried", 2000);
 check("and the next press picks them up again", recarried);
 await sleep(400);
+// Through the root cellar, the lowest ceiling of the farm: what the carried survivor sees stays below it.
+await teleport(hunter.page, -30.5, CELLAR.floorY, -6);
+await sleep(900);
+const under = (await snap(victim.page)).camera;
+await victim.page.screenshot({ path: `${OUT}/10b-carried-in-the-cellar.png` });
+await hunter.page.screenshot({ path: `${OUT}/10c-hunter-carrying.png` });
+check("carried through the cellar, the survivor's view stays under its ceiling", under.y > CELLAR.floorY + 1 && under.y < CELLAR.ceilingBottom - 0.2 && under.x < CELLAR.room1.maxX && under.x > CELLAR.room1.minX, `eye at ${under.x.toFixed(1)}, ${under.y.toFixed(2)}, ${under.z.toFixed(1)}`);
 // Carry them to the barn cage's lock and hold E to lock them in.
 await teleport(hunter.page, ...(sites.prisons[0]!.lock.stand as [number, number, number]));
 await sleep(700);

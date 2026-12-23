@@ -1505,7 +1505,6 @@ export class GameSession {
     cam.rotation.order = "YXZ";
     cam.rotation.set(pitch + nod, yaw + this.dazed.view.turn, roll);
     cam.updateMatrixWorld();
-    if (this.me) this.crawlHands.setColor(PLAYER_COLORS[this.me.colorIndex] ?? 0xffffff);
     this.crawlHands.update(dt, cam, downView && !carried && this.downEye > 0.5, lpe ? Math.hypot(lpe.state.vx, lpe.state.vz) : 0, BALANCE.downed.crawlSpeed);
   }
 

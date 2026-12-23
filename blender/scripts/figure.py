@@ -1,5 +1,5 @@
 """
-Helpers for bodies (people.py, animals.py): lofted limbs and trunks on top of niddy.Model.
+Helpers for bodies (blender/scripts/models): lofted limbs and trunks on top of niddy.Model.
 
 A body is one model per moving part, built around the part's own pivot, so the game can hang it on
 the same pivots it animates. The game's one character material has no detail patterns, so the surface
@@ -164,3 +164,10 @@ def shade_together(placed, strength=0.5, distance=0.16):
                 f[2][:] = g[2]
             part.shaded = True
         at += n
+
+
+def nudge(m, start, move):
+    """Moves the corners added since face `start`: move(v) changes v in place."""
+    for f in m.faces[start:]:
+        for v in f[0]:
+            move(v)

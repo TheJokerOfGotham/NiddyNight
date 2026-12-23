@@ -35,7 +35,11 @@ class Flesh:
         self.name, self.pivots, self.soft = name, dict(pivots), soft
         self.softness = {}
         self.bodies = {"": []}  # separate surfaces (a jaw that must open): name -> shapes
-        self.hard = []          # (Part, bone, pattern, gloss)
+        self.hard = []          # (Part, bone, pattern, gloss, levels)
+        self.trims = {}         # surface -> f(p): cut away where it is positive (a hem)
+        self.folds = {}         # surface -> f(p): metres added to the distance (creases)
+        self.fine = {}          # surface -> size of the grid it is meshed on
+        self.apart = {}         # bone -> f(p): metres further than it is (a sleeve hanging beside the hip)
         self.sheets = []        # leather and cloth lying on the body
         self.body = ""
         self.frame = Matrix.Identity(4)
@@ -123,15 +127,16 @@ class Flesh:
             count += 2 * m
         self.sheets.append((np.concatenate(p), t, np.concatenate(c), slot, pattern, gloss, bone))
 
-    def add(self, part, bone, pattern="flat", gloss=0.0):
-        """A rigid piece (horn, hoof, eye)."""
+    def add(self, part, bone, pattern="flat", gloss=0.0, levels=LEVELS):
+        """A rigid piece (horn, hoof, eye); or `bone` is f(points) -> (bones, weights) for one that bends.
+        levels: the levels of detail it belongs to."""
         if self.frame != Matrix.Identity(4):
             moved = type(part)(part.name)
             r = self.frame.to_3x3()
             for vs, ns, cs, s, ao, fn in part.faces:
                 moved.faces.append(([self.frame @ v for v in vs], [r @ n for n in ns], cs, s, ao, r @ fn))
             part = moved
-        self.hard.append((part, bone, pattern, gloss))
+        self.hard.append((part, bone, pattern, gloss, levels))
 
     # ---- distance ---------------------------------------------------------------
     @staticmethod
@@ -159,6 +164,10 @@ class Flesh:
         for s in self.bodies[body]:
             if s[4]:
                 d = -melt(-d, self._far(s, p), s[3])
+        if body in self.folds:
+            d = d + self.folds[body](p)
+        if body in self.trims:
+            d = np.maximum(d, self.trims[body](p))
         return d
 
     def normals(self, p, body="", h=0.0015):
@@ -180,6 +189,9 @@ class Flesh:
             if not s[4]:
                 i = bones.index(s[0])
                 d[:, i] = np.minimum(d[:, i], self._far(s, p))
+        for i, bone in enumerate(bones):
+            if bone in self.apart:
+                d[:, i] += self.apart[bone](p)
         soft = np.array([self.softness.get(b, self.soft) for b in bones])
         w = np.exp(-(d - d.min(axis=1, keepdims=True)) / soft)
         return bones, w / w.sum(axis=1, keepdims=True)
@@ -245,7 +257,7 @@ class Flesh:
     def build(self, counts, paint, voxel=0.012, dense=None, ao=0.55, reach=0.3, share=None, prepare=None):
         """One Skin per level. counts: {suffix: triangles of the main surface}; share: {surface: part of that count}.
         paint(p, n, body) -> (colours (n, 3) linear, slots, patterns, gloss) as arrays."""
-        meshes = {b: self._mesh(b, voxel if not b else voxel * 0.55) for b in self.bodies}
+        meshes = {b: self._mesh(b, self.fine.get(b, voxel if not b else voxel * 0.55)) for b in self.bodies}
         skins = []
         for suffix, count in counts.items():
             skin = Skin(self.name + suffix, self.pivots)
@@ -255,7 +267,9 @@ class Flesh:
                 bones, w = self.weights(p, b)
                 w = smooth(w, t, 2)
                 skin.put(p, n, t, bones, w, *paint(p, n, b))
-            for part, bone, pattern, gloss in self.hard:
+            for part, bone, pattern, gloss, levels in self.hard:
+                if suffix not in levels:
+                    continue
                 skin.put_part(part, bone, pattern, gloss)
             for p, t, color, slot, pattern, gloss, bone in self.sheets:
                 bones, w = self.weights(p) if bone is None else ([bone], np.ones((len(p), 1)))
@@ -315,7 +329,8 @@ class Skin:
         v = np.array(verts)
         layer = SURFACES.index(pattern)
         slots = v[:, 11].astype(int)
-        self.put(v[:, 0:3], v[:, 3:6], np.array(idx).reshape(-1, 3), [bone], np.ones((len(v), 1)), v[:, 6:9], slots, np.full(len(v), layer), np.full(len(v), gloss))
+        bones, w = bone(v[:, 0:3]) if callable(bone) else ([bone], np.ones((len(v), 1)))
+        self.put(v[:, 0:3], v[:, 3:6], np.array(idx).reshape(-1, 3), bones, w, v[:, 6:9], slots, np.full(len(v), layer), np.full(len(v), gloss))
 
     def occlude(self, strength, reach, rays=48):
         """Soft contact shading, baked into the colours."""

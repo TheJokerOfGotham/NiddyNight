@@ -1,7 +1,7 @@
 /**
  * Contact sheets of people and animals from the dev preview page (client/preview.html):
  *   npm run preview:characters -- <out dir> [sheet ...]      (the client dev server must be running; CLIENT_URL)
- * Sheets: models, faces, cowboy, huntsman, humans, poses, crawl, dog, cow, horse, gaits, rider, carry, stun, night.
+ * Sheets: models, faces, cowboy, huntsman, swing, humans, poses, crawl, dog, cow, horse, gaits, rider, carry, stun, night.
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { chromium } from "playwright";
@@ -19,9 +19,10 @@ const sheets: Record<string, { shots: Shot[]; cols: number; w: number; h: number
   faces: { cols: 3, w: 520, h: 460, shots: ALL.flatMap((who) => [0, 40, 90].map((yaw) => ({ who, state: REST[who]!, yaw, pitch: 2, zoom: who === "survivor" || who === "hunter" ? 0.26 : 0.36 }))) },
   cowboy: { cols: 4, w: 480, h: 480, shots: [0, 35, 90, -60].map((yaw) => ({ who: "survivor" as const, state: "idle", yaw, pitch: 2, zoom: 0.2 })).concat([{ light: "night", yaw: 20, zoom: 0.24 }, { yaw: 30, zoom: 1.01 }, { light: "night", yaw: 0, zoom: 1.01, variant: 1 }, { yaw: 150, zoom: 0.24 }].map((o) => ({ who: "survivor" as const, state: "idle", pitch: 2, ...o })) as never) },
   huntsman: { cols: 4, w: 480, h: 480, shots: [0, 35, 90, -60].map((yaw) => ({ who: "hunter" as const, state: "idle", yaw, pitch: 2, zoom: 0.2 })).concat([{ light: "night", yaw: 20, zoom: 0.24 }, { yaw: 30, zoom: 1.01 }, { light: "night", yaw: 0, zoom: 1.01, variant: 1 }, { yaw: 150, zoom: 0.24 }].map((o) => ({ who: "hunter" as const, state: "idle", pitch: 2, ...o })) as never) },
+  swing: { cols: 5, w: 400, h: 420, shots: at("hunter", "swing", over(0.02, 0.36, 5), { yaw: 40, zoom: 0.55 }).concat(at("hunter", "swing", over(0.02, 0.36, 5), { yaw: 150, zoom: 0.55 })) },
   humans: { cols: 8, w: 250, h: 330, shots: (["survivor", "hunter"] as const).flatMap((who) => [...at(who, "walk", over(1.5, 1.1, 8), { yaw: 80 }), ...at(who, "sprint", over(1.5, 0.55, 8), { yaw: 80 })]).concat(at("hunter", "swing", over(0.02, 0.36, 8), { yaw: 40 }), at("hunter", "slam", over(0.02, 0.62, 8), { yaw: 60 })) },
   poses: { cols: 7, w: 300, h: 330, shots: (["survivor", "hunter"] as const).flatMap((who) => ["idle", "air", "seated", "drive", "caged", "scan", "flinch"].flatMap((s) => at(who, s, [s === "scan" ? 0.5 : s === "flinch" ? 0.15 : 1.5]))).concat(at("survivor", "milk", over(1, 5, 7), { yaw: 60 })) },
-  crawl: { cols: 8, w: 270, h: 230, shots: [...at("survivor", "downed", over(0.05, 1.4, 8), { yaw: 75 }), ...at("survivor", "crawl", over(3, 2, 8), { yaw: 75 }), ...at("survivor", "crawl", over(3, 2, 8), { yaw: 25, pitch: 20 }), ...at("survivor", "thrown", over(0.05, 1.5, 8), { yaw: 80 })] },
+  crawl: { cols: 8, w: 270, h: 230, shots: [...at("survivor", "downed", over(0.05, 1.4, 8), { yaw: 75 }), ...at("survivor", "crawl", over(3, 2, 8), { yaw: 75 }), ...at("survivor", "crawl", over(3, 2, 8), { yaw: 60, pitch: 50 }), ...at("survivor", "thrown", over(0.05, 1.5, 8), { yaw: 80 })] },
   dog: { cols: 8, w: 270, h: 230, shots: [...at("dog", "walk", over(1.5, 0.75, 8), { yaw: 85 }), ...at("dog", "return", over(1.5, 0.4, 8), { yaw: 85 }), ...at("dog", "chase", over(1.5, 0.35, 8), { yaw: 85 }), ...["sniff", "pee", "sit", "scratch", "lie", "stretch", "alert", "stand"].flatMap((s) => at("dog", s, [2], { yaw: 50 }))] },
   dogface: { cols: 4, w: 480, h: 420, shots: [...[0, 40, 90, 150].map((yaw) => ({ who: "dog" as const, state: "stand", yaw, zoom: 0.42 })), { who: "dog" as const, state: "alert", yaw: 30, zoom: 0.5 }, { who: "dog" as const, state: "stand", yaw: 60 }, { who: "dog" as const, state: "stand", yaw: 215 }, { who: "dog" as const, state: "stand", yaw: 40, light: "night" as const }] },
   cow: { cols: 4, w: 480, h: 400, shots: [...([["stand", 55, 1], ["stand", 90, 1], ["stand", 180, 1], ["stand", 0, 1]] as const).flatMap(([s, yaw, t]) => at("cow", s, [t], { yaw })), ...(["chew", "eat", "lie", "restless"] as const).flatMap((s) => at("cow", s, [s === "lie" ? 6 : 2.6], { yaw: 60 })), ...[1, 2, 3, 4].flatMap((variant) => at("cow", "stand", [1], { variant, yaw: 125 }))] },

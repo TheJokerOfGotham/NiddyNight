@@ -1,6 +1,4 @@
 import * as THREE from "three";
-import { limb } from "../player/figure.js";
-import type { Binder } from "../player/bakeSkinned.js";
 
 /**
  * Legs of the farm's animals. A foot on the ground is held where it stands in the world and the leg
@@ -49,11 +47,6 @@ export class Leg {
     this.foot.position.y = -shape.lower;
     this.hip.add(this.knee);
     this.knee.add(this.foot);
-  }
-
-  /** For the model of the lower leg, which includes the foot. `r`, `ankle`: how far each bend spreads (m). */
-  bindLower(r: number | null, ankle: number): Binder {
-    return limb(this.knee, r === null ? null : { bone: this.hip, r }, { bone: this.foot, at: -this.shape.lower, r: ankle });
   }
 }
 

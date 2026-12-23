@@ -20,7 +20,7 @@ const SUFFIX: Record<QualityLevel, string> = { low: "@low", medium: "@medium", h
 let level: QualityLevel = "medium";
 
 /** Relief (mm at full contrast) and edge light of a pattern. */
-const FEEL: Partial<Record<Surface, [relief: number, rim: number]>> = { fur: [5, 1], hair: [6, 0.9], cloth: [2.5, 0.6], skin: [1.2, 0.35], leather: [2.5, 0.2] };
+const FEEL: Partial<Record<Surface, [relief: number, rim: number]>> = { fur: [5, 1], hair: [6, 0.9], cloth: [2.5, 0.6], skin: [0.8, 0.35], leather: [1.1, 0.2] };
 const list = (f: (s: Surface) => number) => `float[](${SURFACES.map((s) => f(s).toFixed(4)).join(", ")})`;
 
 const LIGHTING = /* glsl */ `
@@ -59,6 +59,15 @@ edge += 0.13 * sin( vBody.z * 11.0 + vBody.y * 7.0 + vBody.x * 5.0 ) + 0.07 * si
 float soft = max( fwidth( edge ), 0.02 );
 diffuseColor.rgb *= mix( vec3( 1.0 ), patchTint, smoothstep( soft, -soft, edge ) * vSurf.x );
 #endif
+#ifdef WOVEN_BANDS
+// Bands woven into cloth, at fixed heights of the body as modelled.
+vec3 woven = vec3( 1.0 );
+for ( int i = 0; i < WOVEN_BANDS; i ++ ) {
+  float from = abs( vBody.y - bands[i].x + 0.004 * sin( vBody.x * 23.0 + vBody.z * 17.0 ) ) - bands[i].y, thread = max( fwidth( from ), 0.0012 );
+  woven = mix( woven, bandTint[int( bands[i].z )], smoothstep( thread, -thread, from ) );
+}
+diffuseColor.rgb *= mix( vec3( 1.0 ), woven, vSurf.x );
+#endif
 diffuseColor.rgb *= 1.0 + ( hide - 0.5 ) * 2.6 * detailStrength;`;
 
 const RELIEF = /* glsl */ `
@@ -85,9 +94,14 @@ outgoingLight += reflectedLight.directSpecular;
 /** Patches of a coat: their colour over the colour of the coat, and rounded blots, each a middle and its reach (across, up, along). */
 export interface Patches { tint: THREE.Color; blots: ReadonlyArray<readonly [number, number, number, number, number, number]> }
 
-export function fleshMaterial(patch?: Patches): THREE.MeshLambertMaterial {
+/** Bands woven into the cloth: two colours over the colour of the cloth, and each band's height, half width (m) and colour; later ones lie over earlier ones. */
+export interface Weave { tints: readonly [THREE.Color, THREE.Color]; bands: ReadonlyArray<readonly [number, number, 0 | 1]> }
+
+/** `glow`: lit by this share of its own colour whatever the light (hands close to the eye, at night). */
+export function fleshMaterial(patch?: Patches, weave?: Weave, glow = 0): THREE.MeshLambertMaterial {
   const material = new THREE.MeshLambertMaterial({ vertexColors: true });
   if (patch) material.defines = { COAT_PATCHES: patch.blots.length };
+  if (weave) material.defines = { WOVEN_BANDS: weave.bands.length };
   material.onBeforeCompile = (shader) => {
     shader.uniforms.detailMap = detailUniforms.detailMap;
     shader.uniforms.detailStrength = detailUniforms.detailStrength;
@@ -96,7 +110,8 @@ export function fleshMaterial(patch?: Patches): THREE.MeshLambertMaterial {
       patchAt: { value: patch.blots.map((b) => new THREE.Vector3(b[0], b[1], b[2])) },
       patchSize: { value: patch.blots.map((b) => new THREE.Vector3(b[3], b[4], b[5])) },
     });
-    const head = `#include <common>\n#define FLESH_TIER ${TIER[level]}\nvarying vec3 vRest;\nvarying vec3 vRestNormal;\nvarying vec2 vSurf;\nflat varying vec3 vFeel;\n#ifdef COAT_PATCHES\nvarying vec3 vBody;\n#endif\n`;
+    if (weave) Object.assign(shader.uniforms, { bandTint: { value: weave.tints }, bands: { value: weave.bands.map((b) => new THREE.Vector3(...b)) } });
+    const head = `#include <common>\n#define FLESH_TIER ${TIER[level]}\nvarying vec3 vRest;\nvarying vec3 vRestNormal;\nvarying vec2 vSurf;\nflat varying vec3 vFeel;\n#if defined( COAT_PATCHES ) || defined( WOVEN_BANDS )\nvarying vec3 vBody;\n#endif\n`;
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", `${head}attribute vec4 surf;
 const float SIZE[${SURFACES.length}] = ${list((s) => 1 / SURFACE_TILE[s])};
@@ -106,19 +121,19 @@ const float RIM[${SURFACES.length}] = ${list((s) => FEEL[s]?.[1] ?? 0)};`)
 int pattern = int( surf.x + 0.5 );
 vRest = position * SIZE[pattern];
 vRestNormal = normal;
-#ifdef COAT_PATCHES
+#if defined( COAT_PATCHES ) || defined( WOVEN_BANDS )
 vBody = position;
 #endif
 vSurf = surf.zw / 255.0;
 vFeel = vec3( surf.x, RELIEF[pattern], RIM[pattern] );`);
     shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", `${head}uniform highp sampler2DArray detailMap;\nuniform float detailStrength;\n#ifdef COAT_PATCHES\nuniform vec3 patchTint, patchAt[COAT_PATCHES], patchSize[COAT_PATCHES];\n#endif`)
+      .replace("#include <common>", `${head}uniform highp sampler2DArray detailMap;\nuniform float detailStrength;\n#ifdef COAT_PATCHES\nuniform vec3 patchTint, patchAt[COAT_PATCHES], patchSize[COAT_PATCHES];\n#endif\n#ifdef WOVEN_BANDS\nuniform vec3 bandTint[2], bands[WOVEN_BANDS];\n#endif`)
       .replace("#include <color_fragment>", SURFACE)
       .replace("#include <lights_lambert_pars_fragment>", LIGHTING)
       .replace("#include <normal_fragment_maps>", RELIEF)
-      .replace("#include <opaque_fragment>", OUT);
+      .replace("#include <opaque_fragment>", glow ? `outgoingLight += diffuseColor.rgb * ${glow.toFixed(3)};\n${OUT}` : OUT);
   };
-  material.customProgramCacheKey = () => `niddy-flesh-${TIER[level]}`;
+  material.customProgramCacheKey = () => `niddy-flesh-${TIER[level]}-${glow}`;
   return material;
 }
 
@@ -131,8 +146,8 @@ export interface SkinOptions {
   material: THREE.Material;
   tints: Tints;
   bounds: THREE.Sphere;
-  /** Where the material's patches may be, in the body as modelled. */
-  patched?: (p: THREE.Vector3) => boolean;
+  /** Where the material's patches or bands may be: a place in the body as modelled, and its tint slot. */
+  patched?: (p: THREE.Vector3, slot: number) => boolean;
 }
 
 /**
@@ -157,7 +172,47 @@ export function skinnedModel(name: string, o: SkinOptions): THREE.SkinnedMesh | 
   const mesh = new THREE.SkinnedMesh(shape(), o.material);
   mesh.bind(new THREE.Skeleton(bones as THREE.Bone[], bones.map((b) => b.matrixWorld.clone().invert())), new THREE.Matrix4());
   mesh.boundingSphere = o.bounds;
-  mesh.userData.refit = () => { mesh.geometry = shape(); };
+  mesh.userData.refit = () => {
+    const old = mesh.geometry;
+    mesh.geometry = shape();
+    if (old !== mesh.geometry) old.dispose();
+  };
+  return mesh;
+}
+
+/**
+ * A piece of a body as a plain mesh, for a view of one's own hands: what follows these bones, with `pivot`
+ * (its place in the body as modelled) at the origin. Null if the bundle didn't load.
+ */
+export function bodyPiece(name: string, bones: string[], pivot: readonly [number, number, number], material: THREE.Material): THREE.Mesh | null {
+  if (!skinModel(name)) return null;
+  const shape = () => {
+    const m = skinModel(name + SUFFIX[level]) ?? skinModel(name)!, own = new Set(bones.map((b) => m.bones.indexOf(b)));
+    const follows = (i: number) => {
+      let share = 0;
+      for (let k = 0; k < 4; k++) if (own.has(m.bone.getComponent(i, k))) share += m.weight.getComponent(i, k);
+      return share > 0.5;
+    };
+    const to = new Map<number, number>(), index: number[] = [];
+    for (let i = 0; i < m.index.count; i += 3) {
+      const t = [m.index.getX(i), m.index.getX(i + 1), m.index.getX(i + 2)];
+      if (t.every(follows)) for (const v of t) { if (!to.has(v)) to.set(v, to.size); index.push(to.get(v)!); }
+    }
+    const g = new THREE.BufferGeometry(), from = [...to.keys()];
+    const pick = (a: THREE.BufferAttribute, size: number, off: readonly number[] = []) => {
+      const data = new Float32Array(from.length * size);
+      from.forEach((v, i) => { for (let k = 0; k < size; k++) data[i * size + k] = a.getComponent(v, k) - (off[k] ?? 0); });
+      return new THREE.BufferAttribute(data, size);
+    };
+    g.setIndex(index);
+    g.setAttribute("position", pick(m.position, 3, pivot));
+    g.setAttribute("normal", pick(m.normal, 3));
+    g.setAttribute("color", pick(m.color, 3));
+    g.setAttribute("surf", pick(m.surf, 4));
+    return g;
+  };
+  const mesh = new THREE.Mesh(shape(), material);
+  mesh.userData.refit = () => { mesh.geometry.dispose(); mesh.geometry = shape(); };
   return mesh;
 }
 
@@ -169,7 +224,7 @@ function coloured(m: SkinModel, o: SkinOptions): THREE.BufferGeometry {
     colors[i * 3] = m.color.getX(i) * (t?.r ?? 1) * 65535;
     colors[i * 3 + 1] = m.color.getY(i) * (t?.g ?? 1) * 65535;
     colors[i * 3 + 2] = m.color.getZ(i) * (t?.b ?? 1) * 65535;
-    slots[i * 4 + 2] = o.patched?.(p.fromBufferAttribute(m.position, i)) ? 255 : 0;
+    slots[i * 4 + 2] = o.patched?.(p.fromBufferAttribute(m.position, i), m.surf.getY(i)) ? 255 : 0;
   }
   g.setIndex(m.index);
   g.setAttribute("position", m.position);

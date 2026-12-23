@@ -26,7 +26,7 @@ export type Surface = (typeof SURFACES)[number];
 export const SURFACE_TILE: Record<Surface, number> = {
   flat: 4, planks: 1.4, boards: 1.8, siding: 1.4, shingles: 1.1, corrugated: 1.2, stone: 1.6, concrete: 2.5,
   soil: 3, grass: 3, fabric: 0.7, bark: 1.2, metal: 1.4, hay: 0.9, tile: 0.8, wallpaper: 1.2,
-  fur: 0.5, skin: 0.35, leather: 0.4, cloth: 0.22, hair: 0.3,
+  fur: 0.5, skin: 0.2, leather: 0.16, cloth: 0.22, hair: 0.3,
 };
 
 export function surfaceIndex(s: Surface): number {

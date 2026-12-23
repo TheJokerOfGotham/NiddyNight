@@ -1,6 +1,6 @@
 import * as THREE from "three";
-import { part } from "./figure.js";
-import { COAT } from "./clubInHand.js";
+import { bodyPiece, fleshMaterial } from "../render/flesh.js";
+import { WRIST } from "./clubInHand.js";
 
 const STARS = 5;
 const smooth = (v: number) => { const k = Math.min(1, Math.max(0, v)); return k * k * (3 - 2 * k); };
@@ -23,10 +23,8 @@ export class DazedView {
   private spin = 0;
 
   constructor() {
-    const forearm = new THREE.Group();
-    forearm.position.y = 0.28;
-    forearm.add(...part("hunter.forearm", () => [], { mirror: true, tints: { fabric: COAT } }));
-    this.hand.add(...part("hunter.hand", () => [], { mirror: true }), forearm);
+    const hand = bodyPiece("hunter", ["hand.l", "elbow.l"], [-WRIST[0], WRIST[1], WRIST[2]], fleshMaterial());
+    if (hand) this.hand.add(hand);
     this.hand.scale.setScalar(1.05);
     const star = new THREE.OctahedronGeometry(0.011, 0);
     for (let i = 0; i < STARS; i++) {

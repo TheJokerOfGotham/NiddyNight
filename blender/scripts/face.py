@@ -108,9 +108,11 @@ def ear(part, at, side, skin, inner, high=0.031, deep=0.018, lean=0.22):
     sheet(part, grid, cols, closed=True, flip=side > 0)
 
 
-def sculpt(part, ys, wide, deep, back, relief, tone, lift=0.0, scale=1.0, half=14, warp=None):
+def sculpt(part, ys, wide, deep, back, relief, tone, lift=0.0, scale=1.0, half=14, warp=None, coarse=False):
     """The skin: `wide`, `deep` and `back` (behind the ears) by height, `relief(x, ax, y)` out from that and
     `tone(x, ax, y)` its colour. `ax` is |x|. Heights are the design's; the part gets y * scale + lift."""
+    if coarse:  # every other row and fewer sides, for the lowest level of detail
+        ys, half = ys[::2] + ys[-1:] * (len(ys) % 2 == 0), 9
     grid, colors = [], []
     for y in ys:
         row, tones = [], []

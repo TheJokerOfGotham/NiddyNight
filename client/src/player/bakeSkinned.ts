@@ -1,15 +1,9 @@
 import * as THREE from "three";
 
 /**
- * Which bones a point of a part follows, and how much: call `add` for each (at most four, adding up
- * to 1). `p`: the point in the part's own space. Set as `mesh.userData.bind`.
- */
-export type Binder = (p: THREE.Vector3, add: (bone: THREE.Object3D, weight: number) => void) => void;
-
-/**
- * Merges every Lambert part under `root` into one skinned mesh with vertex colours (one draw
+ * For bodies made of plain shapes (when a modelled one didn't load): merges every Lambert part under `root` into one skinned mesh with vertex colours (one draw
  * call); the groups holding the parts become its bones, so posing them still animates it. A part
- * follows the group it hangs from, unless it brings a Binder to bend between several. Its colour is
+ * follows the group it hangs from. Its colour is
  * its material's times its vertex colours, if it has any. Unlit parts stay separate meshes.
  * `bounds`: a fixed culling sphere that covers every pose.
  */
@@ -31,17 +25,14 @@ export function bakeSkinned(root: THREE.Object3D, material: THREE.Material, boun
   let at = 0;
   for (const part of parts) {
     const own = boneIndex(part.parent!), g = part.geometry, index = g.index;
-    const bind = part.userData.bind as Binder | undefined;
     const pos = g.getAttribute("position"), nor = g.getAttribute("normal"), col = g.getAttribute("color");
     const tint = (part.material as THREE.MeshLambertMaterial).color;
     normalMatrix.getNormalMatrix(part.matrixWorld);
     for (let k = 0; k < (index?.count ?? pos.count); k++, at++) {
       const i = index ? index.getX(k) : k;
       p.fromBufferAttribute(pos, i);
-      if (bind) {
-        let slot = at * 4;
-        bind(p, (bone, weight) => { if (weight > 1e-4) { skinIndex[slot] = boneIndex(bone); skinWeight[slot++] = weight; } });
-      } else { skinIndex[at * 4] = own; skinWeight[at * 4] = 1; }
+      skinIndex[at * 4] = own;
+      skinWeight[at * 4] = 1;
       p.applyMatrix4(part.matrixWorld).toArray(positions, at * 3);
       n.fromBufferAttribute(nor, i).applyMatrix3(normalMatrix).normalize().toArray(normals, at * 3);
       colors[at * 3] = tint.r * (col ? col.getX(i) : 1);

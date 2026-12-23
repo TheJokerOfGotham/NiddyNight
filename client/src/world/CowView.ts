@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { COWS, CowMode, type CowCoat, type NetCow } from "@niddynight/shared";
+import { modelGeometry } from "../assets/modelLibrary.js";
 import { bakeSkinned } from "../player/bakeSkinned.js";
-import { part } from "../player/figure.js";
 import { fleshMaterial, skinnedModel, type Patches } from "../render/flesh.js";
 import { burst, Leg, Legs, type FreeLeg, type LegShape } from "./gait.js";
 
@@ -121,7 +121,7 @@ export class CowView {
     if (skin) this.root.add(skin);
     this.skin = skin ?? this.plain(c, legs, bounds);
     // What is left of the hay in front of it.
-    this.hay = part("cow.hay", () => [new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.12, 0.26), new THREE.MeshLambertMaterial({ color: 0xb09a4e }))])[0] as THREE.Mesh;
+    this.hay = new THREE.Mesh(modelGeometry("cow.hay")?.clone() ?? new THREE.BoxGeometry(0.6, 0.12, 0.26), new THREE.MeshLambertMaterial(modelGeometry("cow.hay") ? { vertexColors: true } : { color: 0xb09a4e }));
     this.hay.geometry.translate(def.heading === 0 ? 0.15 : -0.15, 0.6, -1.26);
     this.hay.visible = false;
     this.root.add(this.hay);

@@ -17,6 +17,8 @@ import { WIND_GLSL, wind } from "./wind.js";
 export const SURFACES = [
   "flat", "planks", "boards", "siding", "shingles", "corrugated", "stone", "concrete",
   "soil", "grass", "fabric", "bark", "metal", "hay", "tile", "wallpaper",
+  // Of people and animals (flesh.ts).
+  "fur", "skin", "leather", "cloth", "hair",
 ] as const;
 export type Surface = (typeof SURFACES)[number];
 
@@ -24,6 +26,7 @@ export type Surface = (typeof SURFACES)[number];
 export const SURFACE_TILE: Record<Surface, number> = {
   flat: 4, planks: 1.4, boards: 1.8, siding: 1.4, shingles: 1.1, corrugated: 1.2, stone: 1.6, concrete: 2.5,
   soil: 3, grass: 3, fabric: 0.7, bark: 1.2, metal: 1.4, hay: 0.9, tile: 0.8, wallpaper: 1.2,
+  fur: 0.5, skin: 0.35, leather: 0.4, cloth: 0.22, hair: 0.3,
 };
 
 export function surfaceIndex(s: Surface): number {
@@ -325,6 +328,46 @@ const PATTERNS: Record<Surface, Recipe> = {
         const sprig = -0.15 * Math.max(1 - ramp(0.05, 0.085, leaf), 1 - ramp(0.045, 0.075, bud), stem ? 1 : 0);
         return 0.5 + stripe + sprig + paper[i]! * 0.1;
       };
+    },
+  },
+  // Short coat: fine hairs lying back and down in tufts, with soft whorls.
+  fur: {
+    mean: 0.5,
+    make: () => {
+      const lain = strokes(3600, 26, [0.45, 0.3], 161), tuft = field(14, 22, 3, 162), whorl = field(3, 3, 2, 163);
+      return (_u, _v, i) => 0.5 + lain[i]! * 0.15 + tuft[i]! * 0.3 + whorl[i]! * 0.22;
+    },
+  },
+  // Skin: pores and faint creases, blotches of blood under it.
+  skin: {
+    mean: 0.5,
+    make: () => {
+      const pore = cells(34, 171), blotch = field(4, 4, 3, 173), fine = field(48, 48, 2, 174);
+      return (_u, _v, i) => 0.5 + 0.07 * ramp(0.03, 0.16, pore.border[i]!) - 0.05 + fine[i]! * 0.1 + blotch[i]! * 0.2;
+    },
+  },
+  // Worn leather: creases round soft plates, rubbed pale in places.
+  leather: {
+    mean: 0.5,
+    make: () => {
+      const plate = cells(15, 181), rub = field(4, 4, 4, 183), grain = field(40, 40, 2, 184);
+      return (_u, _v, i) => 0.5 - 0.2 * (1 - ramp(0.0, 0.1, plate.border[i]!)) + rub[i]! * 0.42 + grain[i]! * 0.14;
+    },
+  },
+  // Homespun cloth: a twill whose threads vary, fluff and wear.
+  cloth: {
+    mean: 0.5,
+    make: () => {
+      const worn = field(3, 3, 4, 191), slub = field(6, 64, 2, 192), warp = field(64, 6, 2, 193);
+      return (u, v, i) => 0.5 + Math.sin((u + v) * Math.PI * 2 * 32) * 0.09 + slub[i]! * 0.2 + warp[i]! * 0.2 + worn[i]! * 0.36;
+    },
+  },
+  // Long hair, mane and tail: strands from top to bottom in locks.
+  hair: {
+    mean: 0.48,
+    make: () => {
+      const strand = field(64, 2, 3, 201), locks = field(14, 2, 2, 202), wave = field(3, 3, 2, 203);
+      return (u, _v, i) => 0.5 + strand[i]! * 0.5 + locks[i]! * 0.4 + 0.05 * Math.sin((u * 9 + wave[i]! * 1.5) * Math.PI * 2);
     },
   },
 };

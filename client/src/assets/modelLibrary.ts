@@ -12,12 +12,30 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 const BUNDLES = [
   "props/props-house.glb", "props/props-yard.glb",
   "environment/interior.glb", "environment/machinery.glb", "environment/nature.glb", "environment/buildings.glb",
-  "characters/animals.glb", "characters/people.glb",
+  "characters/animals.glb", "characters/people.glb", "characters/cow.glb",
 ];
 /** Give up on a bundle after this long without a single byte: a slow line gets its time, a dead one doesn't hold the game up. */
 const STALLED_MS = 8000;
 
 const models = new Map<string, THREE.BufferGeometry>();
+
+/** A body modelled as one skin (blender/scripts/flesh.py; drawn by render/flesh.ts). Shared: don't change it. */
+export interface SkinModel {
+  bones: string[];
+  index: THREE.BufferAttribute;
+  position: THREE.BufferAttribute;
+  normal: THREE.BufferAttribute;
+  color: THREE.BufferAttribute;
+  /** Pattern, tint slot, 0, gloss. */
+  surf: THREE.BufferAttribute;
+  bone: THREE.BufferAttribute;
+  weight: THREE.BufferAttribute;
+}
+const skins = new Map<string, SkinModel>();
+
+export function skinModel(name: string): SkinModel | null {
+  return skins.get(name) ?? null;
+}
 
 /** Loads every bundle. Never rejects. */
 export async function loadModels(base = "/assets/"): Promise<void> {
@@ -27,7 +45,11 @@ export async function loadModels(base = "/assets/"): Promise<void> {
       const gltf = await loader.parseAsync(await download(base + path), "");
       gltf.scene.traverse((o) => {
         // The loader strips dots from names ("wheelbarrow.wheel") and keeps the original in userData.
-        if ((o as THREE.Mesh).isMesh) models.set((o.userData.name as string | undefined) ?? o.name, normalise((o as THREE.Mesh).geometry));
+        if (!(o as THREE.Mesh).isMesh) return;
+        const name = (o.userData.name as string | undefined) ?? o.name, g = (o as THREE.Mesh).geometry, bones = o.userData.bones as string[] | undefined;
+        if (!bones) { models.set(name, normalise(g)); return; }
+        const a = (k: string) => g.getAttribute(k) as THREE.BufferAttribute;
+        skins.set(name, { bones, index: g.index!, position: a("position"), normal: a("normal"), color: a("color"), surf: a("_surf"), bone: a("_bone"), weight: a("_weight") });
       });
     } catch (err) {
       console.warn(`[models] ${path} not loaded, using the shapes in code`, err);

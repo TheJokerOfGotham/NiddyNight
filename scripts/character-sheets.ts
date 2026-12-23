@@ -23,7 +23,10 @@ const sheets: Record<string, { shots: Shot[]; cols: number; w: number; h: number
   poses: { cols: 7, w: 300, h: 330, shots: (["survivor", "hunter"] as const).flatMap((who) => ["idle", "air", "seated", "drive", "caged", "scan", "flinch"].flatMap((s) => at(who, s, [s === "scan" ? 0.5 : s === "flinch" ? 0.15 : 1.5]))).concat(at("survivor", "milk", over(1, 5, 7), { yaw: 60 })) },
   crawl: { cols: 8, w: 270, h: 230, shots: [...at("survivor", "downed", over(0.05, 1.4, 8), { yaw: 75 }), ...at("survivor", "crawl", over(3, 2, 8), { yaw: 75 }), ...at("survivor", "crawl", over(3, 2, 8), { yaw: 25, pitch: 20 }), ...at("survivor", "thrown", over(0.05, 1.5, 8), { yaw: 80 })] },
   dog: { cols: 8, w: 270, h: 230, shots: [...at("dog", "walk", over(1.5, 0.75, 8), { yaw: 85 }), ...at("dog", "return", over(1.5, 0.4, 8), { yaw: 85 }), ...at("dog", "chase", over(1.5, 0.35, 8), { yaw: 85 }), ...["sniff", "pee", "sit", "scratch", "lie", "stretch", "alert", "stand"].flatMap((s) => at("dog", s, [2], { yaw: 50 }))] },
-  cow: { cols: 5, w: 380, h: 330, shots: [...["stand", "chew", "eat", "lie", "restless"].flatMap((s) => at("cow", s, [2.6], { yaw: 60 })), ...[0, 1, 2, 3, 4].flatMap((variant) => at("cow", "stand", [1], { variant, yaw: 125 }))] },
+  cow: { cols: 4, w: 480, h: 400, shots: [...([["stand", 55, 1], ["stand", 90, 1], ["stand", 180, 1], ["stand", 0, 1]] as const).flatMap(([s, yaw, t]) => at("cow", s, [t], { yaw })), ...(["chew", "eat", "lie", "restless"] as const).flatMap((s) => at("cow", s, [s === "lie" ? 6 : 2.6], { yaw: 60 })), ...[1, 2, 3, 4].flatMap((variant) => at("cow", "stand", [1], { variant, yaw: 125 }))] },
+  cowface: { cols: 4, w: 480, h: 420, shots: [...[0, 40, 90, 140].map((yaw) => ({ who: "cow" as const, state: "stand", yaw, zoom: 0.33 })), ...[1, 4].map((variant) => ({ who: "cow" as const, state: "chew", yaw: 45, zoom: 0.33, variant })), { who: "cow" as const, state: "stand", yaw: 40, zoom: 0.5, light: "night" as const }, { who: "cow" as const, state: "stand", yaw: 60, light: "night" as const }] },
+  milk: { cols: 4, w: 480, h: 400, shots: [...at("cow", "milk", [1.3, 1.9, 2.5, 5.5], { yaw: 235 }), ...at("cow", "milk", [1.3, 1.9, 2.5, 5.5], { yaw: 200 })] },
+  cowlie: { cols: 6, w: 330, h: 260, shots: [...at("cow", "lie", over(0.3, 3.6, 6), { yaw: 80 }), ...[30, 90, 150, 210, 270, 330].map((yaw) => ({ who: "cow" as const, state: "lie", yaw, t: 7 })), ...at("cow", "restless", over(1.5, 1.4, 6), { yaw: 80 }), ...at("cow", "eat", over(2.5, 3, 6), { yaw: 80 })] },
   gaits: { cols: 8, w: 290, h: 260, shots: [...at("horse", "walk", over(2, 1, 8), { yaw: 88 }), ...at("horse", "trot", over(2, 0.75, 8), { yaw: 88 }), ...at("horse", "bolt", over(2, 0.6, 8), { yaw: 88 }), ...at("horse", "buck", over(2, 0.62, 8), { yaw: 88 })] },
   horse: { cols: 4, w: 440, h: 400, shots: ["stand", "graze", "look", "poop", "rear"].flatMap((s) => at("horse", s, [s === "rear" ? 0.4 : 2], { yaw: 65 })).concat(at("horse1", "stand", [1], { yaw: 35 }), at("horse1", "graze", [2], { yaw: 120 }), at("horse1", "walk", [2], { yaw: 160 })) },
   rider: { cols: 6, w: 330, h: 360, shots: [...at("rider", "mount", over(0.02, 0.6, 6), { yaw: 60 }), ...at("rider", "buck", over(2, 0.62, 6), { yaw: 88 }), ...at("rider", "buck", over(2, 0.62, 6), { yaw: 25 }), ...at("rider", "rear", over(0.05, 0.8, 6), { yaw: 70 })] },
@@ -36,7 +39,7 @@ const browser = await chromium.launch({ headless: true, args: BROWSER_ARGS });
 const page = await browser.newPage();
 page.on("pageerror", (e) => console.log("[pageerror]", e.message));
 page.on("console", (m) => { if (m.type() === "warning" || m.type() === "error") console.log(`[${m.type()}]`, m.text().slice(0, 200)); });
-await page.goto(`${process.env.CLIENT_URL ?? "http://localhost:5173"}/preview.html?still`);
+await page.goto(`${process.env.CLIENT_URL ?? "http://localhost:5173"}/preview.html?still&quality=${process.env.QUALITY ?? "high"}`);
 await page.waitForFunction("window.ready", undefined, { timeout: 60000 });
 for (const [name, s] of Object.entries(sheets)) {
   if (only.length && !only.includes(name)) continue;

@@ -4,7 +4,7 @@ export interface MilkPose { t: number; drinkT: number }
 /** The bucket (m): radius at the rim, height. */
 export const BUCKET = { radius: 0.15, height: 0.26 };
 /** Where the near teats are from the stool: ahead, up, and to each side. */
-export const TEAT = { ahead: 0.46, y: 0.44, side: 0.085 };
+export const TEAT = { ahead: 0.52, y: 0.44, side: 0.085 };
 /** Hands start once seated (s), then pull in turn, one squirt each (s). */
 const FIRST = 1;
 const PULL = 0.58;
@@ -32,5 +32,5 @@ export function pull(p: MilkPose): { hand: number; k: number } {
 export function bucketPose(p: MilkPose): { y: number; ahead: number; up: number; tip: number } {
   const down = ease((p.drinkT - LOWER) / 0.4), up = ease(p.drinkT / LIFTED) * (1 - down);
   const tip = ease((p.drinkT - LIFTED + 0.1) / 0.4) * (1 - down) * (0.75 + 0.45 * Math.min(1, p.drinkT / LOWER));
-  return { y: 0.02 + 0.74 * up, ahead: TEAT.ahead - 0.04 * up, up, tip };
+  return { y: 0.02 + 0.74 * up, ahead: TEAT.ahead - 0.1 * up, up, tip };
 }

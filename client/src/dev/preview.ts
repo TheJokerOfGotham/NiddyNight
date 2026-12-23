@@ -1,11 +1,14 @@
 import * as THREE from "three";
-import { CowMode, DogMode, HORSES, HorseMode } from "@niddynight/shared";
+import { COW, CowMode, DogMode, HORSES, HorseMode } from "@niddynight/shared";
 import { loadModels } from "../assets/modelLibrary.js";
 import { CharacterRig, type RigAction } from "../player/CharacterRig.js";
 import { clubInHand } from "../player/clubInHand.js";
 import { DazedView } from "../player/dazed.js";
 import { RemotePlayer } from "../player/RemotePlayer.js";
 import { seatRider } from "../player/riding.js";
+import type { QualityLevel } from "../core/quality.js";
+import { buildDetailTexture, detailUniforms } from "../render/detailTextures.js";
+import { setFleshLevel } from "../render/flesh.js";
 import { CowView } from "../world/CowView.js";
 import { DogView } from "../world/DogView.js";
 import { Droppings, HorseView } from "../world/HorseView.js";
@@ -42,7 +45,7 @@ const SPEEDS = { idle: 0, walk: 1.8, run: 4.5, sprint: 6.8 };
 const human = ["idle", "walk", "run", "sprint", "air", "seated", "drive", "caged", "downed", "crawl", "swing", "slam", "scan", "flinch", "thrown", "milk", "stunned"];
 const names = (o: Record<string, number>) => Object.keys(o).map((k) => k.toLowerCase());
 export const STATES: Record<Who, string[]> = {
-  survivor: human, hunter: human, dog: names(DogMode), cow: names(CowMode), horse: names(HorseMode), horse1: names(HorseMode), rider: ["mount", "buck", "rear", "thrown"], carry: ["idle", "walk"], pov: ["stunned"],
+  survivor: human, hunter: human, dog: names(DogMode), cow: [...names(CowMode), "milk"], horse: names(HorseMode), horse1: names(HorseMode), rider: ["mount", "buck", "rear", "thrown"], carry: ["idle", "walk"], pov: ["stunned"],
 };
 const valueOf = (o: Record<string, number>, state: string) => Object.entries(o).find(([k]) => k.toLowerCase() === state)?.[1] ?? 0;
 const COLORS = [0x3f6fae, 0xb04a3a, 0x4d8a4e, 0xc08a2e, 0x7a5aa0];
@@ -127,7 +130,22 @@ function subject(scene: THREE.Scene, shot: Shot): Subject {
     const cow = new CowView(scene, v % 5);
     cow.root.position.set(0, 0, 0);
     cow.root.rotation.y = 0;
-    return { root: cow.root, size: 2.5, height: 0.85, face: new THREE.Vector3(0, 1.3, -1), step: (dt) => { cow.set({ mode: valueOf(CowMode, state), moos: 0 } as never); cow.update(dt); }, dispose: () => cow.root.removeFromParent() };
+    // Being milked, by a survivor on the stool.
+    const milker = state === "milk" ? new CharacterRig("survivor", COLORS[0]!) : null;
+    let t = 0;
+    if (milker) {
+      milker.root.position.set(COW.stool, 0, COW.udder);
+      milker.root.rotation.y = Math.PI / 2;
+      scene.add(milker.root);
+    }
+    return { root: cow.root, size: 2.5, height: 0.85, face: new THREE.Vector3(0, 1.3, -1), step: (dt) => {
+      cow.set({ mode: valueOf(CowMode, state), moos: 0 } as never);
+      cow.update(dt);
+      if (!milker) return;
+      t += dt;
+      milker.milk = { t, drinkT: Math.max(0, t - 4) };
+      milker.update(dt, 0, false, false);
+    }, dispose: () => { cow.root.removeFromParent(); milker?.dispose(); } };
   }
   const droppings = new Droppings(scene);
   const horse = new HorseView(scene, shot.who === "horse1" ? 1 : v % 2, droppings);
@@ -259,5 +277,8 @@ function live(): void {
 }
 
 await loadModels();
+detailUniforms.detailMap.value = buildDetailTexture(256, 8);
+const tier = (new URLSearchParams(location.search).get("quality") ?? "high") as QualityLevel;
+setFleshLevel(tier);
 Object.assign(window, { sheet, STATES, ready: true });
 if (!new URLSearchParams(location.search).has("still")) live();

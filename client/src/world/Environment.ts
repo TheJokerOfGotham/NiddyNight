@@ -20,6 +20,7 @@ import { LAMP_GAIN, LightView } from "./LightView.js";
 import { BlobShadows } from "./BlobShadows.js";
 import { ShadowRig } from "./ShadowRig.js";
 import { applyDetail, buildDetailTexture, detailUniforms } from "../render/detailTextures.js";
+import { setFleshLevel } from "../render/flesh.js";
 import { recompile, setAir } from "../render/heightFog.js";
 import { showMist, updateWeather, weather } from "../render/weather.js";
 import { setShadowFilter } from "../render/shadowFilter.js";
@@ -258,6 +259,7 @@ export function buildEnvironment(scene: THREE.Scene, renderer: THREE.WebGLRender
     }
     setAir(q.heightFog, q.post === "none", q.wetGround, scene);
     setShadowFilter(q.shadowFilter);
+    setFleshLevel(q.level, scene);
     (scene.fog as THREE.FogExp2).density = baseFog / q.viewDistance;
     if (q.turf > 0 && !turfPlanted) {
       turfPlanted = true;

@@ -36,7 +36,7 @@ const SCAN = 0.25;
  * Props, copies and decoys are one batch, so they are in all of these or in none.
  */
 export class ShadowRig {
-  readonly moon = new THREE.DirectionalLight(0xbccdff, 1.5);
+  readonly moon = new THREE.DirectionalLight(0xb8ccff, 1.8);
   /** Lends the moon its map of what moves, and is never shaded itself: its colour says where the map lies (shadowFilter.ts). */
   private readonly movers = new THREE.DirectionalLight(0x000000, 1);
   private readonly right = new THREE.Vector3();

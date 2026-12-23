@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { MapDefinition, NetLightGroup } from "@niddynight/shared";
+import { LampGlow } from "./LampGlow.js";
 import { ShadowRig } from "./ShadowRig.js";
 
 /**
@@ -7,6 +8,11 @@ import { ShadowRig } from "./ShadowRig.js";
  * fittings stay visible). Linear colour: 0.025 shows as about 15% on screen.
  */
 const OFF_LEVEL = 0.025;
+/**
+ * Lamps and lit windows shine brighter than what they light; the grade rolls it off on every setting. Just enough
+ * for lamps to pass the bloom threshold on High (PostFX.ts) and for windows not to: a pane fills a kitchen with haze.
+ */
+export const LAMP_GAIN = 1.4;
 /** Lamp shadow map: size of a cube face (px). */
 const LAMP_MAP = 512;
 /** Fade between on and off (1/s). */
@@ -78,6 +84,8 @@ interface Group {
 export class LightView {
   private readonly groups: Group[];
   private readonly hemiBase: number;
+  /** Halos, cones and spill of every lamp, dimmed with its group. */
+  readonly glow: LampGlow;
   private flashT = Infinity;
   private flashSeed = 0;
   /** Lightning: a directional light that is always there (no shader recompiles) but dark until a flash. */
@@ -103,6 +111,8 @@ export class LightView {
     this.bolt.position.set(30, 60, -40);
     scene.add(this.bolt, this.bolt.target);
     const names = map.interactives.lightGroups;
+    this.glow = new LampGlow(map, names);
+    scene.add(this.glow.mesh);
     const faulty = new Set(map.interactives.flickery ?? []);
     this.groups = names.map((n) => ({ lights: [], material: null, level: 1, faulty: faulty.has(n) }));
     for (const l of map.lights) {
@@ -115,6 +125,7 @@ export class LightView {
       const geo = groupGeometry.get(name);
       if (!geo) return;
       const material = new THREE.MeshBasicMaterial({ vertexColors: true });
+      material.color.setScalar(LAMP_GAIN);
       const mesh = new THREE.Mesh(geo, material);
       mesh.matrixAutoUpdate = false;
       mesh.name = `lights-${name}`;
@@ -133,7 +144,8 @@ export class LightView {
       // Fade a little (switching off), but flicker hard.
       g.level = s && tick < s.flickerUntil ? target : g.level + (target - g.level) * Math.min(1, dt * FADE_RATE);
       for (const l of g.lights) l.intensity = l.base * g.level;
-      if (g.material) g.material.color.setScalar(OFF_LEVEL + (1 - OFF_LEVEL) * g.level);
+      if (g.material) g.material.color.setScalar(OFF_LEVEL + (LAMP_GAIN - OFF_LEVEL) * g.level);
+      this.glow.setLevel(i, g.level);
     });
     // Lightning: two quick flashes.
     this.flashT += dt;

@@ -15,7 +15,7 @@ import { MilkingSet } from "./MilkingSet.js";
 import { Droppings, HorseView } from "./HorseView.js";
 import { DeviceView } from "./DeviceView.js";
 import { DoorView } from "./DoorView.js";
-import { LightView } from "./LightView.js";
+import { LAMP_GAIN, LightView } from "./LightView.js";
 import { BlobShadows } from "./BlobShadows.js";
 import { ShadowRig } from "./ShadowRig.js";
 import { applyDetail, buildDetailTexture, detailUniforms } from "../render/detailTextures.js";
@@ -77,10 +77,10 @@ export function buildEnvironment(scene: THREE.Scene, renderer: THREE.WebGLRender
   const ZENITH = new THREE.Color(0x0b1430), HORIZON = new THREE.Color(0x222c48);
   scene.background = ZENITH;
   scene.fog = new THREE.FogExp2(HORIZON, 0.021);
-  // Cold moonlight and a dim blue fill: dark, but every space stays readable.
-  const hemi = new THREE.HemisphereLight(0x6a80bf, 0x1e2a1c, 1.3);
+  // A deep blue fill under a cold, clear moon (ShadowRig): dark, but every space stays readable.
+  const hemi = new THREE.HemisphereLight(0x5c78c8, 0x1e2a1e, 1.25);
   scene.add(hemi);
-  scene.add(new THREE.AmbientLight(0x384468, 0.95));
+  scene.add(new THREE.AmbientLight(0x35456f, 0.97));
 
   const shadows = new ShadowRig(scene, renderer, map);
   scene.add(buildSky(renderer, ZENITH, HORIZON, shadows.direction));
@@ -93,6 +93,7 @@ export function buildEnvironment(scene: THREE.Scene, renderer: THREE.WebGLRender
   const geo = world.build(map, loadQuality().mapDetail);
   shadows.addFarm(world);
   const glow = new THREE.Mesh(geo.emissive, new THREE.MeshBasicMaterial({ vertexColors: true }));
+  glow.material.color.setScalar(LAMP_GAIN);
   glow.matrixAutoUpdate = false;
   glow.name = "map-emissive";
   scene.add(glow);
@@ -239,6 +240,7 @@ export function buildEnvironment(scene: THREE.Scene, renderer: THREE.WebGLRender
     // Props and vehicles cast real shadows only when everything does (originals and copies alike); otherwise blob shadows.
     blobs.enabled = q.dynamicShadows !== "all";
     rain.enabled = q.level !== "low";
+    lights.glow.setInline(q.post === "none");
     lights.setPoolSize(q.pointLights, q.lampShadows);
     shadows.applyQuality(q);
     recompile(scene);

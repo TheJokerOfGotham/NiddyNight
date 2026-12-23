@@ -38,6 +38,7 @@ classes and tokens are specified in [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) and are
 |---|---|---|
 | Show a message, feed line or prompt | `Hud.flashNotice`, `Hud.feed`, `Hud.setPrompt` | `client/src/ui/Hud.ts` |
 | Ask yes / no | `Confirm.ask` | `client/src/ui/Dialogs.ts` |
+| Menu sounds and controller taps | nothing to do: `MenuNav` reports them; `nav.tell(kind)` for keys a layer handles itself | `client/src/fx/MenuAudio.ts` |
 | A new overlay with controls | register a `NavLayer` with `MenuNav` | `client/src/ui/MenuNav.ts` |
 | Key or button hint text | `actionTok`, `renderRich` with `bindings` | `client/src/ui/glyphs.ts`, `client/src/input/bindings.ts` |
 | Keyboard vs controller right now | `inputDevice` | `client/src/input/device.ts` |

@@ -5,6 +5,8 @@
  *  - Title screen at 1280x720, 1920x1080 and 2560x1440: the wordmark
  *    and the menu fully on screen, no server warning, no overflow; joining on
  *    its own page; How to play and Settings by keyboard alone.
+ *  - Menu music and sounds: both tracks take turns on the title screen and stop in a room; every
+ *    menu action sounds once; a (pretend) controller taps, unless Vibration is off.
  *  - In-room lobby panel: code, roster with ready ticks, the
  *    Ready button (real click), the countdown.
  *  - HUD in a round: key elements visible and not overlapping, at 1280x720 and
@@ -92,6 +94,87 @@ for (let i = 0; i < 2; i++) { await page.keyboard.press("Escape"); trail.push(aw
 await page.keyboard.press("Escape");
 check("Settings by keyboard: Controls > Keyboard, Esc goes up one list at a time and out", deep === "keyboard" && trail.join() === "controls,settings" && (await page.isHidden("#pause")), `${deep}, ${trail}`);
 
+// ---------------------------------------------------------------- menu music, sounds and taps
+type MenuAudioDbg = { unlocked: boolean; track: number; time: number; playing: boolean; level: number; played: Record<"move" | "select" | "back" | "change", number>; master: number };
+const menuAudio = () => page.evaluate(() => (window as any).__niddy.menuAudio()) as Promise<MenuAudioDbg>;
+/** What a menu action played, e.g. "move 1". */
+const heard = async (act: () => Promise<unknown>): Promise<string> => {
+  await sleep(300);
+  const a = (await menuAudio()).played;
+  await act();
+  await sleep(150);
+  const b = (await menuAudio()).played;
+  return (Object.keys(b) as Array<keyof typeof b>).filter((k) => b[k] !== a[k]).map((k) => `${k} ${b[k] - a[k]}`).join(", ") || "nothing";
+};
+const musicOn = await waitFor(async () => { const m = await menuAudio(); return m.unlocked && m.playing && m.level === 1 && m.time > 0.5; }, 8000);
+const first = await menuAudio();
+await page.evaluate(() => (window as any).__niddy.menuMusicSkip(2.5));
+const nextTrack = await waitFor(async () => { const m = await menuAudio(); return m.track !== first.track && m.playing && m.level === 1; }, 8000);
+const second = await menuAudio();
+await page.evaluate(() => (window as any).__niddy.menuMusicSkip(2.5));
+const firstAgain = await waitFor(async () => { const m = await menuAudio(); return m.track === first.track && m.playing && m.level === 1 && m.time < 10; }, 8000);
+check("title music: starts once the player has pressed something, and the two tracks take turns", musicOn && nextTrack && firstAgain, `track ${first.track}, ${second.track}, back to the first ${firstAgain}`);
+
+const key = (k: string) => heard(() => page.keyboard.press(k));
+await page.keyboard.press("ArrowUp"); // wherever the highlight is: from here on it is on the list
+const byKey = [await key("ArrowDown"), await key("Escape")];
+const hover = [await heard(() => page.hover("#join-open")), await heard(() => page.mouse.move(1200, 60))];
+const byMouse = [await heard(() => page.click("#join-open")), await heard(() => page.click("#join-back"))];
+check("menu sounds: one for a move, a choice and going back; none where nothing happens", byKey.join() === "move 1,nothing" && hover.join() === "move 1,nothing" && /select 1/.test(byMouse[0]!) && /back 1/.test(byMouse[1]!),
+  `keys ${byKey}; hover ${hover}; clicks ${byMouse}`);
+
+// A pretend controller that writes down its rumbles.
+await page.evaluate(() => {
+  const w = window as any;
+  w.__taps = [];
+  w.__held = [];
+  w.__padOn = true;
+  const actuator = { playEffect: (_: string, p: any) => { w.__taps.push(p); return Promise.resolve("complete"); } };
+  navigator.getGamepads = () => (w.__padOn ? [{ id: "Xbox Wireless Controller (STANDARD GAMEPAD Vendor: 045e Product: 0b13)", index: 0, connected: true, mapping: "standard", timestamp: performance.now(), axes: [0, 0, 0, 0],
+    buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: w.__held.includes(i), touched: false, value: w.__held.includes(i) ? 1 : 0 })), vibrationActuator: actuator }] : []) as any;
+});
+const press = async (button: number) => {
+  await page.evaluate((b) => { (window as any).__held = [b]; }, button);
+  await sleep(120);
+  await page.evaluate(() => { (window as any).__held = []; });
+  await sleep(120);
+};
+const taps = async (act: () => Promise<unknown>) => {
+  await page.evaluate(() => { (window as any).__taps = []; });
+  const sound = await heard(act);
+  return { sound, taps: (await page.evaluate(() => (window as any).__taps)) as Array<{ duration: number; strongMagnitude: number; weakMagnitude: number }> };
+};
+const [A, B, DOWN] = [0, 1, 13];
+await page.evaluate(() => (document.querySelector("#join-open") as HTMLElement).dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" })));
+const padSelect = await taps(() => press(A)), padBack = await taps(() => press(B)), padNowhere = await taps(() => press(B)), padMove = await taps(() => press(DOWN));
+const light = [padSelect, padBack, padMove].every((p) => p.taps.length === 1 && p.taps[0]!.strongMagnitude === 0 && p.taps[0]!.weakMagnitude <= 0.3 && p.taps[0]!.duration <= 40);
+check("controller: one light tap with the sound of a choice, going back and a move; none where nothing happens", light && padSelect.sound === "select 1" && padBack.sound === "back 1" && padMove.sound === "move 1" && padNowhere.sound === "nothing" && padNowhere.taps.length === 0,
+  JSON.stringify([padSelect, padBack, padNowhere, padMove].map((p) => [p.sound, p.taps.length])));
+const elsewhere = await page.evaluate(() => (document.querySelector("#join-open")!.classList.contains("nav-focus") ? "#create-btn" : "#join-open"));
+const mouseTap = await taps(() => page.hover(elsewhere));
+check("the mouse never taps the controller", mouseTap.sound === "move 1" && mouseTap.taps.length === 0, `${mouseTap.sound}, ${mouseTap.taps.length} taps`);
+const vibration = (on: boolean) => page.evaluate((v) => {
+  const box = document.querySelector<HTMLInputElement>("#pad-rumble")!;
+  box.checked = v;
+  box.dispatchEvent(new Event("change", { bubbles: true }));
+}, on);
+await vibration(false);
+const still = await taps(() => press(DOWN));
+await vibration(true);
+check("Vibration off: the sound stays, the tap doesn't", still.sound === "move 1" && still.taps.length === 0, `${still.sound}, ${still.taps.length} taps`);
+await page.evaluate(() => { (window as any).__padOn = false; });
+
+// Settings > Audio: a slider's step, and mute.
+await page.click("#settings-title");
+await page.click('#pause .page:not([hidden]) [data-go="audio"]');
+const slider = await heard(async () => { await page.focus("#vol-effects"); await page.evaluate(() => { const s = document.querySelector<HTMLInputElement>("#vol-effects")!; s.value = String(Number(s.value) - 5); s.dispatchEvent(new Event("input", { bubbles: true })); }); });
+await page.click("#mute-btn");
+const muted = await waitFor(async () => (await menuAudio()).master < 0.001, 2000);
+await page.click("#mute-btn");
+const unmuted = await waitFor(async () => (await menuAudio()).master > 0.05, 2000);
+check("Settings: a slider sounds, mute silences the menu, unmuting brings it back", slider === "change 1" && muted && unmuted, `${slider}, muted ${muted}, unmuted ${unmuted}`);
+for (let i = 0; i < 2; i++) await page.keyboard.press("Escape");
+
 // ---------------------------------------------------------------- in-room lobby
 await page.fill("#name-input", "Host");
 await page.click("#create-btn");
@@ -103,6 +186,7 @@ for (const n of ["Bot1", "Bot2", "Bot3"]) {
   await b.init();
   bots.push(b);
 }
+check("title music: fades out and stops once in a room", await waitFor(async () => !(await menuAudio()).playing, 4000));
 type LineupDbg = { shown: boolean; slots: Array<{ id: string; kind: string; x: number; tag: string; tagVisible: boolean }> };
 const lineup = () => page.evaluate(() => (window as any).__niddy.lineup()) as Promise<LineupDbg>;
 // An invite link opens Join room with the code filled in.

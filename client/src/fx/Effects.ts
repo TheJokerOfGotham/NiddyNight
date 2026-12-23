@@ -163,6 +163,11 @@ export class Effects {
 
   // ------------------------------------------------------------------ volume
 
+  /** The volumes as they are now (MenuAudio follows them). */
+  get prefs(): AudioPrefs {
+    return { master: this._volume, ambient: this._ambient, effects: this._effects, muted: this._muted };
+  }
+
   get volume(): number {
     return this._volume;
   }
@@ -219,7 +224,7 @@ export class Effects {
 
   private save(): void {
     try {
-      window.localStorage.setItem(AUDIO_KEY, JSON.stringify({ master: this._volume, ambient: this._ambient, effects: this._effects, muted: this._muted }));
+      window.localStorage.setItem(AUDIO_KEY, JSON.stringify(this.prefs));
     } catch {
       /* ignore */
     }
@@ -708,12 +713,17 @@ export class Effects {
 
   // ------------------------------------------------------------------ environment
 
+  /** How often lights were heard going on and off (tests). */
+  readonly lightClicks = { on: 0, off: 0 };
+
   door(x: number, y: number, z: number, open: boolean): void {
     this.play(open ? "door_open" : "door_close", this.volumeAt(x, y, z));
   }
 
-  switchClick(x: number, y: number, z: number): void {
-    this.play("switch", this.volumeAt(x, y, z));
+  /** Farm lights switched on or off, heard at their switch. */
+  lightSwitch(x: number, y: number, z: number, on: boolean): void {
+    this.lightClicks[on ? "on" : "off"]++;
+    this.play(on ? "light_on" : "light_off", this.volumeAt(x, y, z));
   }
 
   /** The farm bell: three strikes. */

@@ -3,7 +3,7 @@
  * (needs ffmpeg on the PATH). Run it after adding or changing a sound: `npm run audio:levels`.
  * With --check nothing is written; it fails if the table is out of date.
  *
- * K-weighted loudness (ITU-R BS.1770): the whole file for a loop, the loudest 200 ms for a one-shot
+ * K-weighted loudness (ITU-R BS.1770): the whole file for a loop or the menu music, the loudest 200 ms for a one-shot
  * (about the time the ear needs to judge how loud a short sound is).
  */
 import { spawn } from "node:child_process";
@@ -69,7 +69,7 @@ await Promise.all(Array.from({ length: Math.min(6, availableParallelism()) }, as
     const stem = files[i]!.replace(/\.mp3$/, "");
     const name = stem.replace(/_\d+$/, "");
     const x = await decode(files[i]!);
-    const lufs = loudness(x, name in LOOP_SECONDS);
+    const lufs = loudness(x, name in LOOP_SECONDS || name === "menu_music");
     let peak = 0;
     for (const v of x) peak = Math.max(peak, Math.abs(v));
     const level = LEVELS[name as keyof typeof LEVELS] as number | undefined;

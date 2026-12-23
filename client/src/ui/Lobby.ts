@@ -86,7 +86,11 @@ export class Lobby {
       isOpen: () => !this.root.hidden,
       enterSelects: () => true,
       escBack: () => this.joining,
-      back: () => { if (this.joining && !this.busy) this.showJoin(false); },
+      back: () => {
+        if (!this.joining || this.busy) return false;
+        this.showJoin(false);
+        return;
+      },
       initial: () => (this.joining ? this.codeInput : this.createBtn.disabled ? this.nameInput : this.createBtn),
       activate: (target, via) => {
         if (via !== "pad") return false;

@@ -11,6 +11,14 @@ music_1.mp3
   Atmospheric game music by BloodPixelHero -- https://freesound.org/s/609664/ -- License: Attribution 4.0
   https://creativecommons.org/licenses/by/4.0/
 
+menu_music_1.mp3 (title screen)
+  "Chill Game Music [123bpm]" by Seth_Makes_Sounds is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+  https://freesound.org/people/Seth_Makes_Sounds/sounds/706018
+
+menu_music_2.mp3 (title screen)
+  "Edgy Game Music [120bpm]" by Seth_Makes_Sounds is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+  https://freesound.org/people/Seth_Makes_Sounds/sounds/702337
+
 win_1.mp3 (results screen, round won)
   "Victory Fanfare (Light Wills Ever) no drums" by SilverIllusionist is licensed under CC BY 4.0. To view a copy of this license, visit https://creativecommons.org/licenses/by/4.0/.
   https://freesound.org/people/SilverIllusionist/sounds/669323
@@ -18,6 +26,21 @@ win_1.mp3 (results screen, round won)
 lose_1.mp3 (results screen, round lost)
   "Scene Ending Music.mp3" by dominictreis is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
   https://freesound.org/people/dominictreis/sounds/400664
+
+
+MENUS
+-----
+ui_move_1.mp3
+  "Wooden Hover" by BenjaminNelan is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+  https://freesound.org/people/BenjaminNelan/sounds/321082
+
+ui_select_1.mp3
+  "Wooden Click" by BenjaminNelan is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+  https://freesound.org/people/BenjaminNelan/sounds/321083
+
+ui_back_1.mp3
+  "Click - Wooden 1" by GameAudio is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+  https://freesound.org/people/GameAudio/sounds/220195
 
 
 THE BROKEN PICKUP
@@ -381,9 +404,9 @@ roll_metal_1.mp3, roll_wood_1.mp3, roll_soft_1.mp3 (low layer), and the pickup
   "Rolling Metal Barrel" by Mateusz_Chenc is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
   https://freesound.org/people/Mateusz_Chenc/sounds/512215
 
-switch_1.mp3, switch_2.mp3
-  "Light Switch Click On and Off" by SomeoneCool15 is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
-  https://freesound.org/people/SomeoneCool15/sounds/423512
+light_on_1.mp3, light_off_1.mp3 (re-pitched)
+  "Light switch on off.wav" by greatsoundstube is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+  https://freesound.org/people/greatsoundstube/sounds/631534
 
 work_1.mp3, work_2.mp3
   "using an allen key wrench.wav" by 21100495 is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.

@@ -86,6 +86,9 @@ export class LightView {
   private readonly hemiBase: number;
   /** Halos, cones and spill of every lamp, dimmed with its group. */
   readonly glow: LampGlow;
+  /** Called when a group goes on or off after the first sync (sound). */
+  onSwitch: ((group: number, on: boolean) => void) | null = null;
+  private readonly was: Array<boolean | undefined> = [];
   private flashT = Infinity;
   private flashSeed = 0;
   /** Lightning: a directional light that is always there (no shader recompiles) but dark until a flash. */
@@ -134,10 +137,17 @@ export class LightView {
     });
   }
 
+  /** Another room: its lights are as they are, nobody has just switched them. */
+  resync(): void {
+    this.was.length = 0;
+  }
+
   /** Per frame: group states from the room, the current (estimated) server tick. */
   update(states: ArrayLike<NetLightGroup | undefined>, tick: number, dt: number): void {
     this.groups.forEach((g, i) => {
       const s = states[i];
+      if (s && this.was[i] !== undefined && s.on !== this.was[i]) this.onSwitch?.(i, s.on);
+      this.was[i] = s?.on;
       let target = !s || s.on ? 1 : 0;
       if (s && s.on && tick < s.flickerUntil) target = flickerOn(tick, i) ? 1 : 0.15;
       else if (s && s.on && (g.faulty ? faultyFlicker(tick, i) : ambientFlicker(tick, i))) target = 0.35;

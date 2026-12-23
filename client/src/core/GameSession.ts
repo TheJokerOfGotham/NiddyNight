@@ -81,7 +81,7 @@ import { coarseStatus, copyBody, entityAsPlayer, makeMe, seenPlayer, type Me } f
 import type { LocalSource } from "../player/LocalPlayer.js";
 import type { QualitySettings } from "./quality.js";
 import { FirstPersonLook } from "../camera/FirstPersonLook.js";
-import { Effects } from "../fx/Effects.js";
+import { Effects, type AudioPrefs } from "../fx/Effects.js";
 import { VoiceChat } from "../networking/VoiceChat.js";
 import { clientConfig, voiceIceServers } from "./config.js";
 import { NetworkClient } from "../networking/NetworkClient.js";
@@ -369,6 +369,12 @@ export class GameSession {
     env.doors.onSwing = (i, open) => {
       const c = doorCenter(FARM_MAP.interactives.doors[i]!);
       this.effects.door(c[0], c[1], c[2], open);
+    };
+    env.lights.resync();
+    env.lights.onSwitch = (g, on) => {
+      const { switches, lightGroups } = FARM_MAP.interactives;
+      const at = switches.find((s) => s.group === lightGroups[g])?.point;
+      if (at) this.effects.lightSwitch(at[0], at[1], at[2], on);
     };
     env.devices.hooks = {
       fired: (d) => {
@@ -866,6 +872,11 @@ export class GameSession {
   private needleNow(c: SkillCheckMessage): number {
     const seq = this.local?.upcomingSeq ?? 0;
     return (seq - c.startSeq - c.leadFrames) / c.travelFrames;
+  }
+
+  /** The volumes as they are now. */
+  get audioPrefs(): AudioPrefs {
+    return this.effects.prefs;
   }
 
   setVolume(v: number): void {
@@ -2632,6 +2643,7 @@ export class GameSession {
       skill: this.local ? { cd: this.local.state.skillCd, ticks: this.local.state.skillTicks } : null,
       entities: Object.fromEntries([...this.entityTracks].map(([id, r]) => [id, { x: r.renderPos.x, y: r.renderPos.y, z: r.renderPos.z, prop: r.renderProp }])),
       doors: FARM_MAP.interactives.doors.map((_, i) => ({ open: this.room?.doors.at(i)?.open ?? true, openness: this.env.doors.openness(i) })),
+      lightClicks: { ...this.effects.lightClicks },
       lights: FARM_MAP.interactives.lightGroups.map((_, i) => ({ on: this.room?.lights.at(i)?.on ?? true, level: this.env.lights.level(i) })),
       devices: FARM_MAP.interactives.devices.map((_, i) => this.room?.devices.at(i)?.firedTick ?? 0),
       prisons: this.room ? Array.from({ length: this.room.prisons.length }, (_, i) => this.room!.prisons.at(i)?.count ?? 0) : [],
@@ -2802,6 +2814,7 @@ export class GameSession {
     for (const t of this.entityTracks.values()) t.dispose();
     this.entityTracks.clear();
     this.env.doors.onSwing = null;
+    this.env.lights.onSwitch = null;
     this.hud.onSpectatePick = null;
     this.lineupView.dispose();
     this.hud.setLineupMode(false);

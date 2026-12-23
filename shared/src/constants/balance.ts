@@ -531,7 +531,6 @@ export const BALANCE = {
       offTicks: 40 * 60,
       /** ...flickering for this long. */
       restoreFlickerTicks: 2 * 60,
-      toggleCooldownTicks: 10 * 60,
       /** Brief disturbances on events. */
       flickerObjectiveTicks: 60,
       flickerGateTicks: 2 * 60,

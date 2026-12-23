@@ -240,9 +240,18 @@ export class GamepadInput {
    * hasn't turned it off. Browsers without vibration support ignore it.
    */
   rumble(strength: number, ms: number): void {
+    this.vibrate(strength, strength * 0.8, ms);
+  }
+
+  /** A light tap in the hand for the menus: the small motor only, far softer than anything in play. */
+  tap(strength: number, ms: number): void {
+    this.vibrate(0, strength, ms);
+  }
+
+  private vibrate(strong: number, weak: number, ms: number): void {
     if (!this.settings.rumble || !this.pad) return;
     const act = (this.pad as Gamepad & { vibrationActuator?: { playEffect?: (type: string, p: object) => Promise<unknown> } }).vibrationActuator;
-    void act?.playEffect?.("dual-rumble", { startDelay: 0, duration: ms, strongMagnitude: clamp(strength, 0, 1), weakMagnitude: clamp(strength * 0.8, 0, 1) })?.catch(() => {});
+    void act?.playEffect?.("dual-rumble", { startDelay: 0, duration: ms, strongMagnitude: clamp(strong, 0, 1), weakMagnitude: clamp(weak, 0, 1) })?.catch(() => {});
   }
 
   /**

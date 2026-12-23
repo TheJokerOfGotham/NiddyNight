@@ -8,7 +8,7 @@
  *             expiry, hits like a player, capture reveals it, never escapes),
  *             Burst (speed bound per size, walls, cooldown, ground only, human form, rules).
  *  World:     doors (toggle, both colliders, anti-trap, range, line of sight, cooldown),
- *             light groups (toggle, auto-restore, cooldown, event flicker),
+ *             light groups (toggle without a cooldown, auto-restore, event flicker),
  *             distractions (survivors only, delay, cooldowns, use limit).
  *  Camping:   watch meters (fill, drain, hysteresis), consequences (faster rescue,
  *             paused cage timeout, faster escape) and the hunter's counterplay.
@@ -464,14 +464,12 @@ section("Light switches");
   check(`the ${sw.name.toLowerCase()} switches its group off`, r.ok && r.kind === "switch" && !w.ix.lights[g]!.on);
   check("other groups are untouched (no global power-off)", w.ix.lights.every((l, i) => i === g || l.on));
   const quick = w.ix.press("S", 1001, true);
-  check("switches have a cooldown", !quick.ok && quick.reason === "cooldown");
+  check("switches have no cooldown: anyone can switch them back on straight away", quick.ok && quick.kind === "switch" && quick.on && w.ix.lights[g]!.on);
+  w.ix.press("S", 1000, true);
   w.ix.update(1000 + ENV.lights.offTicks - 1);
   const stillOff = !w.ix.lights[g]!.on;
   w.ix.update(1000 + ENV.lights.offTicks);
   check(`lights come back on by themselves after ${ENV.lights.offTicks / 60} s, flickering`, stillOff && w.ix.lights[g]!.on && w.ix.lights[g]!.flickerUntil > 1000 + ENV.lights.offTicks);
-  w.ix.press("S", 1000 + ENV.lights.offTicks + ENV.lights.toggleCooldownTicks, true);
-  const back = w.ix.press("S", 1000 + ENV.lights.offTicks + 2 * ENV.lights.toggleCooldownTicks, true);
-  check("anyone can switch them back on early", back.ok && back.kind === "switch" && back.on);
   w.ix.flicker(5000, 60);
   check("events make every lit group flicker briefly", w.ix.lights.every((l) => l.flickerUntil >= 5060));
   const near = w.ix.groupsNear(FARM_MAP.lights, FARM_MAP.round.objectives[1]!.point, 15);

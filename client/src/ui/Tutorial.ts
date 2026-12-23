@@ -139,6 +139,7 @@ export class Tutorial {
     const n = Math.max(0, Math.min(slides.length - 1, i));
     if (n === this.index) return;
     this.index = n;
+    this.nav.tell("move"); // a page turned, by whatever key
     const slide = slides[n]!;
     const src = imageUrl(slide.image);
     if (!this.img.src.endsWith(src)) {

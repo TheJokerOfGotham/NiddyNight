@@ -8,14 +8,15 @@
  */
 import RAPIER from "@dimforge/rapier3d-compat";
 import {
-  BALANCE, FARM_MAP, FIXED_DT, HOUSE, HUMAN_FORM, PLAYER_SHAPE, POSE, PROP_TYPES, ROLLING, TIPPING, Button, applyTipImpulse, createFormCollider,
+  BALANCE, FARM_MAP, FIXED_DT, HOUSE, HUMAN_FORM, HUNTER_FORM, PLAYER_CENTER_HEIGHT, PLAYER_SHAPE, POSE, PROP_TYPES, ROLLING, TIPPING, Button, applyTipImpulse, createFormCollider,
   createMoveState, createPhysicsWorld, formSpec, initPhysics, posedCollider, propType, stepMovement, viewOrigin,
   type FormSpec, type MapDefinition, type MoveInput, type MoveState, type PropInstance,
 } from "@niddynight/shared";
 import { TEST_LEVEL } from "./fixtures/testLevel.js";
 import { PlayerBodies } from "../server/src/physics/PlayerBodies.js";
+import { HeadJumpSystem } from "../server/src/systems/HeadJumpSystem.js";
 import { PropSystem } from "../server/src/systems/PropSystem.js";
-import { HealthRules, propHealthMax, type HealthPlayer } from "../server/src/systems/HealthSystem.js";
+import { HealthRules, propHealthMax, takeDamage, type HealthPlayer } from "../server/src/systems/HealthSystem.js";
 
 await initPhysics();
 const phys = createPhysicsWorld(TEST_LEVEL);
@@ -147,6 +148,133 @@ section("Jumping and landing");
   b.run(IDLE, 180, (s) => { if (s.pose !== POSE.upright) left = true; });
   b.dispose();
   check("a knockback hop never topples a prop (it settles upright)", !left && deg(b.s) === 0);
+}
+
+// ------------------------------------------------------------------ double jump
+section("Double jump");
+{
+  const J = input(Button.Jump);
+  const NAMES = ["bucket", "barrel", "wheelbarrow"];
+  /** Presses Jump at tick 0 and on each tick of `presses`, from standing still; how high it got and how many rises began. */
+  const hop = (f: FormSpec, presses: number[], held = false) => {
+    const b = new Body(f, createMoveState(0, -f.centerToBase + PLAYER_SHAPE.skin, 3));
+    b.run(IDLE, 15);
+    const from = b.base;
+    let top = 0, air = 0, vy = 0, landed = -1;
+    for (let t = 0; t < 200 && landed < 0; t++) {
+      b.run(held || t === 0 || presses.includes(t) ? J : IDLE, 1);
+      if (t > 0 && !b.s.grounded && b.s.vy > vy) air++;
+      vy = b.s.vy;
+      top = Math.max(top, b.base - from);
+      if (b.s.grounded) landed = t;
+    }
+    const r = { top, air, landed, used: b.s.airJumped };
+    b.dispose();
+    return r;
+  };
+  const rows = NAMES.map((id) => ({ id, one: hop(form(id), []), two: hop(form(id), [28]), many: hop(form(id), [28, 34, 40, 50, 60]), held: hop(form(id), [], true) }));
+  check("a second press in the air jumps once more, at BALANCE.props.airJumpFactor of the first", rows.every((r) => r.one.air === 0 && r.two.air === 1 && r.two.top > r.one.top + 0.9 && r.two.top < r.one.top * (1 + BALANCE.props.airJumpFactor ** 2) + 0.05),
+    rows.map((r) => `${r.id} ${r.one.top.toFixed(2)} -> ${r.two.top.toFixed(2)} m`).join(", "));
+  check("only one: further presses in the air do nothing", rows.every((r) => r.many.air === 1 && r.many.top === r.two.top && r.many.landed === r.two.landed));
+  check("holding Jump doesn't trigger it (same jump as a tap)", rows.every((r) => r.held.air === 0 && r.held.top === r.one.top && r.held.landed === r.one.landed));
+  check("landing gives it back", rows.every((r) => !r.two.used));
+  const people = [HUMAN_FORM, HUNTER_FORM].map((f) => ({ one: hop(f, []), two: hop(f, [15, 20]) }));
+  check("humans and the hunter have none", people.every((r) => r.two.air === 0 && r.two.top === r.one.top));
+
+  // Holding still re-jumps on landing, and that jump has its own air jump.
+  const again = Body.at("bucket", 0, 0, 3);
+  let jumps = 0, vy = 0;
+  again.run(J, 150, (st) => { if (st.vy > 5 && vy <= 0) jumps++; vy = st.vy; });
+  check("holding Jump still re-jumps on every landing", jumps === 3, `${jumps} jumps in 2.5 s`);
+  again.dispose();
+
+  // Off a ledge (the 1 m platform): one air jump, no more.
+  const ledge = Body.at("bucket", 13.5, 1, -8);
+  while (ledge.s.grounded && ledge.s.x < 17) ledge.run(input(Button.Forward, -Math.PI / 2), 1);
+  ledge.run(J, 1);
+  const up = ledge.s.vy;
+  ledge.run(IDLE, 3).run(J, 1);
+  check("walking off a ledge leaves the one air jump", ledge.s.airJumped && up > 6 && ledge.s.vy < up, `rises at ${up.toFixed(1)} m/s`);
+  ledge.dispose();
+
+  // Pressed against the 4 m perimeter wall (its face at z = -39.5): touching it gives nothing back.
+  const wall = Body.at("bucket", 0, 0, -38.8);
+  wall.run(input(Button.Forward, 0), 30).run(input(Button.Forward | Button.Jump, 0), 1).run(input(Button.Forward, 0), 27).run(input(Button.Forward | Button.Jump, 0), 1);
+  let back = false, tries = 0;
+  for (let i = 0; i < 40 && !wall.s.grounded; i++) { wall.run(input(Button.Forward | (i % 2 ? Button.Jump : 0), 0), 1); if (!wall.s.grounded) { tries++; if (!wall.s.airJumped || wall.s.vy > 7) back = true; } }
+  check("a wall doesn't give it back", tries > 20 && !back && wall.s.z < -39, `${tries} ticks against it`);
+  wall.dispose();
+
+  // Knocked over: Jump keeps meaning "get up" or "hop"; no air jump while lying.
+  const lying = Body.at("drum", 0, 2, 3);
+  lying.s.grounded = false; lying.s.pose = POSE.lying; lying.s.tiltZ = ROLLING.lieTilt; lying.s.y += 1;
+  lying.run(J, 1);
+  check("no air jump while lying", !lying.s.airJumped && lying.s.vy < 0);
+  lying.dispose();
+
+  // Stunned: nothing, and a press held through the stun isn't a fresh one.
+  const stunned = Body.at("bucket", 0, 0, 3);
+  stunned.run(J, 1).run(IDLE, 5);
+  stunned.s.stun = 5;
+  stunned.run(J, 12);
+  check("no air jump while stunned, nor by holding through it", !stunned.s.airJumped);
+  stunned.dispose();
+}
+{
+  // Real farm bodies: slippery tops, form changes and the bounce off the hunter's head don't give it back.
+  const bodies = new PlayerBodies();
+  const small = FARM_MAP.props.findIndex((p) => p.type === "wooden_box"), other = FARM_MAP.props.findIndex((p) => p.type === "crate");
+  const F1 = formSpec(FARM_MAP.props, small), F2 = formSpec(FARM_MAP.props, other);
+  const corn = FARM_MAP.shapes.find((s) => s.slippery && s.kind !== "cylinder")!;
+  bodies.spawnForm("C", F1, { x: corn.pos[0], y: 4.2 - F1.centerToBase, z: corn.pos[2] }, 0);
+  const c = bodies.get("C")!.state;
+  c.airJumped = true;
+  let onCorn = 0, given = false;
+  for (let i = 0; i < 300 && !c.grounded; i++) {
+    const before = c.vy;
+    bodies.step("C", { buttons: i % 2 ? Button.Jump : 0, yaw: 0, pitch: 0 }, FIXED_DT);
+    if (!c.grounded && c.y + F1.centerToBase > 1) { if (c.vy > before) onCorn++; if (!c.airJumped || c.vy > 3) given = true; }
+  }
+  check("sliding off the corn doesn't give it back; the ground beside it does", onCorn > 0 && !given && c.grounded && !c.airJumped, `held up by it for ${onCorn} ticks`);
+
+  // From the dairy barn's roof (4 m from the edge of the farm), bursting and jumping twice outwards.
+  bodies.spawnForm("R", F1, { x: 66, y: 9.3 - F1.centerToBase, z: -79 }, 0);
+  for (let i = 0; i < 30; i++) bodies.step("R", IDLE, FIXED_DT);
+  const r = bodies.get("R")!.state, ridge = r.y + F1.centerToBase;
+  let reach = 0, top = 0;
+  for (let i = 0; i < 180; i++) {
+    bodies.step("R", { buttons: Button.Forward | (i < 2 ? Button.Ability2 : 0) | (i === 4 || i === 34 ? Button.Jump : 0), yaw: 0, pitch: 0 }, FIXED_DT);
+    reach = Math.min(reach, r.z); top = Math.max(top, r.y + F1.centerToBase);
+  }
+  check("no roof is high enough to get out of the farm", ridge > 6 && top > 9 && reach < FARM_MAP.bounds.minZ + 1 && reach > FARM_MAP.bounds.minZ && r.grounded, `from ${ridge.toFixed(1)} m up to ${top.toFixed(1)} m, stopped at z ${reach.toFixed(2)}`);
+
+  bodies.spawnForm("A", F1, { x: -1, y: 3 - F1.centerToBase, z: -5 }, 0);
+  const a = bodies.get("A")!;
+  bodies.step("A", { buttons: Button.Jump, yaw: 0, pitch: 0 }, FIXED_DT);
+  const used = a.state.airJumped && a.state.vy > 6;
+  const fresh = () => createMoveState(a.state.x, a.state.y, a.state.z);
+  const kept: boolean[] = [];
+  for (const f of [F2, HUMAN_FORM, F1]) {
+    bodies.setForm("A", f, fresh(), 0);
+    bodies.step("A", { buttons: 0, yaw: 0, pitch: 0 }, FIXED_DT);
+    bodies.step("A", { buttons: Button.Jump, yaw: 0, pitch: 0 }, FIXED_DT);
+    kept.push(a.state.airJumped && a.state.vy < 0);
+  }
+  check("switching props, reverting and transforming in the air don't give it back", used && kept.every(Boolean), kept.join(", "));
+
+  bodies.spawnForm("H", HUNTER_FORM, { x: 2, y: PLAYER_CENTER_HEIGHT + PLAYER_SHAPE.skin, z: -5 }, 0);
+  bodies.setForm("A", F1, createMoveState(2, 3.5 - F1.centerToBase, -5), 0);
+  const heads = new HeadJumpSystem(bodies);
+  const who = new Map([["A", { role: "survivor", status: "active", alive: true, connected: true }], ["H", { role: "hunter", status: "none", alive: true, connected: true }]]);
+  let bounced = false;
+  for (let i = 0; i < 90 && !bounced; i++) {
+    bodies.step("H", IDLE, FIXED_DT); bodies.step("A", IDLE, FIXED_DT);
+    a.state.airJumped = true; // used on the way
+    bounced = heads.update(i, who, true).length > 0;
+  }
+  bodies.step("A", { buttons: Button.Jump, yaw: 0, pitch: 0 }, FIXED_DT);
+  check("the bounce off the hunter's head doesn't give it back", bounced && a.state.airJumped && a.state.vy < BALANCE.headJump.bounceSpeed);
+  bodies.dispose();
 }
 
 // ------------------------------------------------------------------ rolling
@@ -283,50 +411,91 @@ section("Camera");
 // ------------------------------------------------------------------ health
 section("Health rules");
 const player = (health = 100): HealthPlayer & { role: "survivor"; alive: boolean } => ({
-  role: "survivor", alive: true, status: "active", sprinting: false, health, propHealth: 0, milkHealth: 0, lastHurtTick: -Infinity, regenCarry: 0, disguiseLockedUntil: 0, breakPending: false,
+  role: "survivor", alive: true, status: "active", sprinting: false, health, propHealth: 0, propMax: 0, propWear: 1, milkHealth: 0, lastHurtTick: -Infinity, regenCarry: 0, disguiseLockedUntil: 0, breakPending: false,
 });
 check("disguise pools are below the human maximum, larger props sturdier", propHealthMax("small") < propHealthMax("medium") && propHealthMax("medium") < propHealthMax("large") && propHealthMax("large") < BALANCE.survivor.maxHealth,
   `${propHealthMax("small")} / ${propHealthMax("medium")} / ${propHealthMax("large")} (human ${BALANCE.survivor.maxHealth})`);
+const PH = BALANCE.propHealth, MAX = BALANCE.survivor.maxHealth, SWING = BALANCE.melee.damage, SLAM = BALANCE.abilities.slam;
+/** Damage as the room deals it. Returns true if the disguise broke. */
+const strike = (p: HealthPlayer, amount: number, tick: number, floor = 0) => { takeDamage(p, amount, floor); return HealthRules.hurt(p, tick); };
 {
-  const p = player();
-  HealthRules.disguise(p, "small", null);
-  const hit = (dmg: number, tick: number) => { p.health = Math.max(0, p.health - dmg); return HealthRules.hurt(p, dmg, tick, true, p.health <= 0); };
-  const first = hit(BALANCE.melee.damage, 100);
-  check("a hit costs human health and wears the disguise down", !first && p.health === 66 && p.propHealth === 60 - 34);
-  const second = hit(BALANCE.melee.damage, 200);
-  check("a small disguise breaks on the second hit: forced back to human form, human health kept", second && p.breakPending && p.health === 32 && p.propHealth === 0);
-  check("no new disguise for a few seconds after a break", !HealthRules.mayDisguise(p, 200 + BALANCE.propHealth.breakLockoutTicks - 1) && HealthRules.mayDisguise(p, 200 + BALANCE.propHealth.breakLockoutTicks));
-  HealthRules.undisguise(p);
-  HealthRules.disguise(p, "medium", null);
-  check("transforming and reverting never touch human health", p.health === 32 && p.propHealth === propHealthMax("medium"));
-  HealthRules.disguise(p, "large", "medium");
-  check("switching props keeps the disguise's damage fraction (no free repair)", p.propHealth === propHealthMax("large"));
-  p.propHealth = 30;
-  HealthRules.disguise(p, "small", "large");
-  check("...e.g. a third-worn large disguise becomes a third-worn small one", p.propHealth === Math.round((30 / 90) * 60), `${p.propHealth}`);
+  // The same swings on every size; only the pool pays until it breaks.
+  let own = true, after = true;
+  const hits = (["small", "medium", "large"] as const).map((size) => {
+    const p = player();
+    HealthRules.disguise(p, size, 0);
+    own &&= p.propHealth === propHealthMax(size);
+    for (let n = 1; ; n++) {
+      if (strike(p, SWING, n)) { after &&= p.health === MAX - PH.breakPenalty && p.propHealth === 0 && p.breakPending; return n; }
+      own &&= p.health === MAX && p.propHealth === propHealthMax(size) - n * SWING;
+    }
+  });
+  check("identical hits: a small disguise breaks before a medium one, a medium one before a large one", hits[0]! < hits[1]! && hits[1]! < hits[2]!, `${hits.join(" / ")} hits`);
+  check("separate pools: hits on a disguise cost no human health until it breaks", own);
+  check("a break costs the fixed penalty only, whatever the last hit had left over", after && PH.breakPenalty > 0 && MAX - PH.breakPenalty > MAX - 2 * SWING, `${MAX - PH.breakPenalty} of ${MAX} left`);
 }
 {
   const p = player();
-  HealthRules.disguise(p, "medium", null);
-  const results: boolean[] = [];
-  for (let i = 0; i < 3; i++) { p.health = Math.max(0, p.health - 34); results.push(HealthRules.hurt(p, 34, 100 + i, true, p.health <= 0)); }
-  check("a medium disguise at full health: three hits down the survivor before it breaks (the downed copy stays)", results.every((r) => !r) && p.health === 0 && !p.breakPending);
-  const slam = BALANCE.abilities.slam.damage, hitD = BALANCE.melee.damage;
-  const sequence = (slams: number) => {
-    const s = player();
-    HealthRules.disguise(s, "medium", null);
-    let t = 10, broke = false;
-    for (let i = 0; i < slams; i++) { s.health -= slam; broke ||= HealthRules.hurt(s, slam, t++, true, false); }
-    for (let i = 0; i < 3 && !broke && s.health > 0; i++) { s.health = Math.max(0, s.health - hitD); broke ||= HealthRules.hurt(s, hitD, t++, true, s.health <= 0); }
-    return { broke, health: s.health };
-  };
-  const one = sequence(1), two = sequence(2);
-  check("a slam and three hits still down a medium disguise (no break)", !one.broke && one.health === 0);
-  check("worn down by two slams first, it breaks on the second hit instead (human health kept)", two.broke && two.health === 100 - 2 * slam - 2 * hitD, `${two.health}`);
+  HealthRules.disguise(p, "small", 0);
+  strike(p, SWING, 200);
+  check("no new disguise for a few seconds after a break", !HealthRules.mayDisguise(p, 200 + PH.breakLockoutTicks - 1) && HealthRules.mayDisguise(p, 200 + PH.breakLockoutTicks));
+  check("no room to turn back yet: a further hit reaches the human, and costs no second penalty", !strike(p, SWING, 201) && p.health === MAX - PH.breakPenalty - SWING);
+  HealthRules.undisguise(p);
+  const health = p.health;
+  HealthRules.disguise(p, "medium", 200 + PH.breakLockoutTicks);
+  check("after a break the next disguise is a fresh one", p.propHealth === PH.medium && p.health === health);
+  // Break after break: the penalties add up, and never down anyone.
+  let t = 1000, sum = true, floor = true;
+  for (let i = 0; i < 8; i++) {
+    HealthRules.disguise(p, "small", t);
+    const was = p.health;
+    strike(p, SWING, t++);
+    sum &&= p.health === Math.max(1, was - PH.breakPenalty);
+    floor &&= p.health >= 1;
+    HealthRules.undisguise(p);
+  }
+  check("repeated breaks add up but never down", sum && floor && p.health === 1, `${p.health}`);
+}
+{
+  // Reverting is no repair.
+  const p = player(55);
+  let t = 100;
+  HealthRules.disguise(p, "large", t);
+  strike(p, SWING, t);
+  const left = p.propHealth;
+  let level = true;
+  for (let i = 0; i < 40; i++) {
+    HealthRules.undisguise(p); level &&= p.propHealth === 0 && p.health === 55;
+    HealthRules.disguise(p, "small", ++t); level &&= p.propHealth === Math.round((left / PH.large) * PH.small) && p.health === 55;
+    HealthRules.disguise(p, "medium", ++t); level &&= p.propHealth === Math.round((left / PH.large) * PH.medium) && p.health === 55;
+    HealthRules.undisguise(p);
+    HealthRules.disguise(p, "large", ++t); level &&= p.propHealth === left && p.health === 55;
+  }
+  check("reverting, transforming and switching over and over neither mends the disguise nor touches human health", level && left === PH.large - SWING, `${p.propHealth} of ${PH.large}, health ${p.health}`);
+  HealthRules.undisguise(p);
+  HealthRules.disguise(p, "large", 100 + PH.mendTicks - 1);
+  const early = p.propHealth;
+  HealthRules.undisguise(p);
+  HealthRules.disguise(p, "large", 100 + PH.mendTicks);
+  check(`it has mended ${PH.mendTicks / 60} s after the last damage, not sooner`, early === left && p.propHealth === PH.large);
+  strike(p, SWING, 5000);
+  HealthRules.undisguise(p); HealthRules.freshDisguise(p);
+  HealthRules.disguise(p, "large", 5001);
+  check("a new round, prison or release starts with a fresh one", p.propHealth === PH.large);
+}
+{
+  // A slam's and the dog's human-health floors don't shield a disguise.
+  const p = player(BALANCE.dog.minHealth);
+  HealthRules.disguise(p, "medium", 0);
+  strike(p, BALANCE.dog.biteDamage, 1, BALANCE.dog.minHealth);
+  check("a bite wears a disguise in full even at the health the dog leaves people", p.propHealth === PH.medium - BALANCE.dog.biteDamage && p.health === BALANCE.dog.minHealth);
+  let broke = false;
+  for (let i = 0; i < 6 && !broke; i++) broke = strike(p, SLAM.damage, 2 + i, SLAM.minHealthLeft);
+  check("slams can break a disguise, and don't down whoever was in it", broke && p.health === 1);
 }
 {
   const p = player(40);
-  HealthRules.hurt(p, 10, 1000, false, false);
+  HealthRules.hurt(p, 1000);
   const D = BALANCE.survivor.regen.delayTicks;
   let tick = 1000;
   const run = (n: number, active = true) => { for (let i = 0; i < n; i++) HealthRules.regen(p, ++tick, active); };
@@ -338,7 +507,7 @@ check("disguise pools are below the human maximum, larger props sturdier", propH
   check("no regeneration while sprinting", p.health === 40 + 5 * BALANCE.survivor.regen.perSecond, `${p.health}`);
   p.sprinting = false; run(60);
   check("...and it resumes right after the sprint (no new wait)", p.health === 40 + 6 * BALANCE.survivor.regen.perSecond, `${p.health}`);
-  HealthRules.hurt(p, 1, tick, false, false);
+  HealthRules.hurt(p, tick);
   run(60 * 3);
   check("a new hit restarts the wait", p.health === 46);
   const h = p.health;

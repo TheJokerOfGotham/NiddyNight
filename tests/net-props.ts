@@ -272,6 +272,22 @@ section(`Transformed movement under ${LATENCY_MS} ms simulated latency`);
     const err = Math.hypot(s.x - bot.state.x, s.y - bot.state.y, s.z - bot.state.z);
     check("transformed movement stays consistent under latency (prediction == server)", tr.ok && bot.corrections === 0 && err < 0.01 && Math.abs(s.heading - bot.state.heading) < 1e-4, `${JSON.stringify(tr)}, corrections ${bot.corrections}, final error ${(err * 1000).toFixed(2)} mm`);
     check("tipping (pitch/roll) stays identical under latency: no rotation corrections", bot.maxTiltError === 0 && s.tiltX === bot.state.tiltX && s.tiltZ === bot.state.tiltZ, `largest tilt disagreement ${(bot.maxTiltError * 57.3).toFixed(4)}°`);
+    // Double jump, watched by a second client.
+    const seat = (await new Client(`ws://127.0.0.1:${LATENCY_PORT}`).joinById(room.roomId, { name: "Watcher" })) as R;
+    const watcher = new NetBot("Watcher", seat);
+    await watcher.init();
+    const floor = bot.server.y, dc = bot.corrections;
+    let seenTop = 0, again = 0, prevVy = 0;
+    const look = () => { const v = watcher.seen(bot.id)!; seenTop = Math.max(seenTop, v.y - floor); if (bot.state.vy > 3 && bot.state.vy > prevVy + 1) again++; prevVy = bot.state.vy; };
+    const beat = async (b: number, n: number) => { for (let i = 0; i < n; i++) { await bot.tick(b, Math.PI); look(); } };
+    await beat(Button.Jump, 1); await beat(0, 12); await beat(Button.Jump, 1); await beat(0, 5);
+    const usedAloft = bot.state.airJumped;
+    await beat(Button.Jump, 1); await beat(0, 45);
+    await bot.settle(30);
+    const v = propType("crate").movement, single = v.jumpSpeed ** 2 / 40, extra = v.airJumpSpeed ** 2 / 40;
+    check("double jump: one extra jump, predicted without corrections under latency", again === 2 && usedAloft && !bot.server.airJumped && bot.corrections === dc && Math.abs(bot.server.y - bot.state.y) < 0.001, `${again} jumps, ${bot.corrections - dc} corrections`);
+    check("...and other clients see it", seenTop > single + extra * 0.6 && seenTop < single + extra + 0.1, `${seenTop.toFixed(2)} m up (a single jump: ${single.toFixed(2)} m)`);
+    await seat.leave(true);
     const rv = await bot.revert();
     check("return to normal works under latency", rv.ok, JSON.stringify(rv));
 

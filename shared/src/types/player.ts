@@ -111,6 +111,10 @@ export interface MoveState {
   poseTicks: number;
   /** C (Roll) was held on the previous step: a roll starts / ends only on a fresh press. */
   rollHeld: boolean;
+  /** Jump was held on the previous step: the air jump takes a fresh press (holding it only re-jumps on landing). */
+  jumpHeld: boolean;
+  /** Disguised: the one air jump since the last real landing is used. Kept through form changes; only standing on something clears it. */
+  airJumped: boolean;
   /** Driving: front-wheel steering angle (rad, + = left), eased toward the A/D input. */
   steer: number;
 }
@@ -382,7 +386,7 @@ export interface NetPrison {
 }
 
 export function createMoveState(x = 0, y = 0, z = 0): MoveState {
-  return { x, y, z, vx: 0, vy: 0, vz: 0, grounded: false, heading: 0, tiltX: 0, tiltZ: 0, tiltVX: 0, tiltVZ: 0, skillCd: 0, skillTicks: 0, stun: 0, stamina: STAMINA.full, winded: false, pose: 0, poseTicks: 0, rollHeld: false, steer: 0 };
+  return { x, y, z, vx: 0, vy: 0, vz: 0, grounded: false, heading: 0, tiltX: 0, tiltZ: 0, tiltVX: 0, tiltVZ: 0, skillCd: 0, skillTicks: 0, stun: 0, stamina: STAMINA.full, winded: false, pose: 0, poseTicks: 0, rollHeld: false, jumpHeld: false, airJumped: false, steer: 0 };
 }
 
 export function copyMoveState(from: MoveState, to: MoveState): MoveState {
@@ -406,6 +410,8 @@ export function copyMoveState(from: MoveState, to: MoveState): MoveState {
   to.pose = from.pose;
   to.poseTicks = from.poseTicks;
   to.rollHeld = from.rollHeld;
+  to.jumpHeld = from.jumpHeld;
+  to.airJumped = from.airJumped;
   to.steer = from.steer;
   return to;
 }

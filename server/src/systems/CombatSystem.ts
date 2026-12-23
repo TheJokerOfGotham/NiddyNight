@@ -14,8 +14,9 @@ import {
   createMoveState,
   type MoveState,
 } from "@niddynight/shared";
-import { takeDamage } from "./HealthSystem.js";
+import { isSpent, takeDamage } from "./HealthSystem.js";
 import type { Body, PlayerBodies } from "../physics/PlayerBodies.js";
+import { MotionHistory, TELEPORT_GAP, type Sample } from "./MotionHistory.js";
 
 type V3 = { x: number; y: number; z: number };
 
@@ -24,6 +25,12 @@ export interface Combatant {
   role: string;
   alive: boolean;
   health: number;
+  decoy?: boolean;
+  /** A disguise's or decoy's pool, its full size and wear, and whether the last damage went there (takeDamage). */
+  propHealth?: number;
+  propMax?: number;
+  propWear?: number;
+  poolHit?: boolean;
   /** Extra health from milk (takeDamage). */
   milkHealth?: number;
   milkSaved?: number;
@@ -45,18 +52,14 @@ export type SwingResult =
       /** The survivor that was hit, if any. */
       victim: string | null;
       damage: number;
-      /** The hit took the survivor to zero health (the room downs them). */
+      /** The hit took the survivor to zero health, or emptied a decoy (the room downs them). */
       downed: boolean;
     };
 
 const M = BALANCE.melee;
 const COS_CONE = Math.cos((M.coneHalfAngleDeg * Math.PI) / 180);
 const COS_ASSIST = Math.cos((M.assistConeHalfAngleDeg * Math.PI) / 180);
-/** Consecutive history samples further apart than this were a teleport (respawn, release): no sweep across them. */
-const TELEPORT_GAP = 2;
 
-/** One remembered server tick of a body: where it was, in which form. */
-interface Sample { tick: number; prop: number; s: MoveState }
 /** A point of a target the swing can reach: how far, how far off the aim (cosine), and where it lands. */
 interface Reach { dist: number; cos: number; point: V3 }
 
@@ -87,32 +90,22 @@ interface Reach { dist: number; cos: number; point: V3 }
  */
 export class CombatSystem {
   private readonly lastSwing = new Map<string, number>();
-  /** Per body: the last `sweepTicks + maxPingTicks` server ticks, oldest first (entries are reused). */
-  private readonly history = new Map<string, Sample[]>();
+  /** Where every body was over the last ticks (the head-jump reads it too). */
+  readonly history: MotionHistory;
   private readonly mid = createMoveState();
 
-  constructor(private readonly bodies: PlayerBodies) {}
+  constructor(private readonly bodies: PlayerBodies) {
+    this.history = new MotionHistory(bodies);
+  }
 
   /** End of a server tick: remember where these bodies are, for the swept hit test. */
   record(tick: number, ids: Iterable<string>): void {
-    const keep = M.sweepTicks + M.maxPingTicks;
-    if (keep <= 0) return;
-    for (const id of ids) {
-      const b = this.bodies.get(id);
-      if (!b) continue;
-      let ring = this.history.get(id);
-      if (!ring) this.history.set(id, (ring = []));
-      const e = ring.length >= keep ? ring.shift()! : { tick: 0, prop: 0, s: createMoveState() };
-      copyMoveState(b.state, e.s);
-      e.tick = tick;
-      e.prop = b.form.prop;
-      ring.push(e);
-    }
+    this.history.record(tick, ids);
   }
 
   /** A body left (or was removed): drop its history. */
   forget(id: string): void {
-    this.history.delete(id);
+    this.history.forget(id);
     this.lastSwing.delete(id);
   }
 
@@ -138,7 +131,7 @@ export class CombatSystem {
       const b = this.bodies.get(id);
       if (!b) continue;
       if (b.form.prop === NO_PROP && !M.canHitHumanSurvivors) continue;
-      const hit = this.sweep(eye, dir, b, this.history.get(id), tick, back);
+      const hit = this.sweep(eye, dir, b, this.history.ring(id), tick, back);
       if (!hit) continue;
       // Closest to where the hunter aimed first (0 on the crosshair, 1 at the cone's edge), then nearest.
       const score = Math.acos(Math.min(1, hit.cos)) / ((M.coneHalfAngleDeg * Math.PI) / 180) + 0.3 * (hit.dist / M.range);
@@ -149,7 +142,7 @@ export class CombatSystem {
 
     const victim = players.get(best.id)!;
     const damage = takeDamage(victim, victim.driving ? BALANCE.tractor.knockOffDamage : M.damage);
-    const downed = victim.health <= 0;
+    const downed = isSpent(victim);
     // A downing blow doesn't push: the downed prop stays where it fell. A driver is pushed once off the tractor (by the room).
     if (!downed && !victim.driving) applyKnockback(body, best.body, M.knockbackHorizontal, M.knockbackVertical, M.knockbackTilt);
     return { ok: true, impact: best.point, victim: best.id, damage, downed };
@@ -158,7 +151,7 @@ export class CombatSystem {
   /** Forgets cooldowns and position history (new match). */
   reset(): void {
     this.lastSwing.clear();
-    this.history.clear();
+    this.history.reset();
   }
 
   /**

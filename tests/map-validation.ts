@@ -19,7 +19,7 @@ import {
   generatePropLayout,
   BARN, CELLAR, FARM_MAP, FIXED_DT, HOUSE, PLAYER_CENTER_HEIGHT, PLAYER_SHAPE, PROP_TYPES, Button, PropColliders, DoorColliders, doorCenter, doorLeafBox,
   axialBounds, colliderDescForShape, createMoveState, createPhysicsWorld, createPlayerCollider,
-  BALANCE, initPhysics, insideRect, propType, stepMovement, type MapShape, type MoveState,
+  BALANCE, COWS, DOG, HORSES, MAX_PLAYERS, TRACTOR, TRUCK, initPhysics, insideRect, propType, stepMovement, type MapShape, type MoveState, type Vec3,
 } from "@niddynight/shared";
 import { buildStaticGeometry } from "../client/src/world/staticGeometry.js";
 import { ROUTES, routesFor, type Waypoint } from "./routes.js";
@@ -193,10 +193,58 @@ const YAW = { north: 0, south: Math.PI, east: -Math.PI / 2, west: Math.PI / 2 };
     if (overlaps === 0 && bot.s.grounded && Math.abs(bot.s.y - (p[1] + PLAYER_CENTER_HEIGHT)) < 0.06) ok++;
   }
   const minApart = Math.min(...all.flatMap((a, i) => all.slice(i + 1).map((b) => Math.hypot(a[0] - b[0], a[2] - b[2]))));
-  const h = map.roleSpawns.hunter[0]!;
-  const nearestSurvivor = Math.min(...map.roleSpawns.survivor.map((s2) => Math.hypot(s2[0] - h[0], s2[2] - h[2])));
-  check("match spawns (hunter + 6 survivors) are clear and on the ground", ok === all.length, `${ok}/${all.length}`);
-  check("match spawns are apart, and the hunter starts far from every survivor", minApart > 2 && nearestSurvivor > 20, `closest pair ${minApart.toFixed(1)} m, hunter to nearest survivor ${nearestSurvivor.toFixed(1)} m`);
+  const { hunter, survivor } = map.roleSpawns, far = (a: Vec3, b: readonly { 0: number; 2: number }[]) => Math.min(...b.map((p) => Math.hypot(a[0] - p[0], a[2] - p[2])));
+  check(`match spawns (${hunter.length} hunter, ${survivor.length} survivor) are clear and on the ground`, ok === all.length, `${ok}/${all.length}`);
+  check("several hunter points, and more survivor points than a full room needs", hunter.length >= 4 && survivor.length > MAX_PLAYERS - 1);
+  const survivorsApart = Math.min(...survivor.map((a, i) => far(a, survivor.filter((_, j) => j !== i))));
+  check("match spawns are apart", minApart > 2 && survivorsApart > 10, `closest pair ${minApart.toFixed(1)} m, closest survivor points ${survivorsApart.toFixed(1)} m`);
+  const left = hunter.map((h) => survivor.filter((s2) => far(h, [s2]) >= BALANCE.spawn.hunterDistance).length);
+  check(`every hunter point leaves a full room enough survivor points ${BALANCE.spawn.hunterDistance} m away, with some to spare`, left.every((n) => n > MAX_PLAYERS - 1), left.join(", "));
+
+  // Nothing that is there at the start of a round is close: animals (at home), vehicles, prisons, escape zones.
+  const animals = [DOG.bed, DOG.kennel, ...HORSES.home, ...COWS].map((a) => ({ 0: a.x, 2: a.z }));
+  const vehicles = [TRACTOR.home, TRUCK.home].map((a) => ({ 0: a.x, 2: a.z }));
+  const toAnimal = Math.min(...all.map((p) => far(p, animals))), toVehicle = Math.min(...all.map((p) => far(p, vehicles)));
+  check("match spawns are away from the dog's bed, the horses, the cows and the vehicles", toAnimal > 4 && toVehicle > 3.5, `nearest animal ${toAnimal.toFixed(1)} m, vehicle ${toVehicle.toFixed(1)} m`);
+  const zones = [...map.round.prisons.map((p) => p.area), ...map.round.escapes.map((e) => e.zone)];
+  const toZone = Math.min(...all.flatMap((p) => zones.map((r) => Math.hypot(Math.max(r.minX - p[0], 0, p[0] - r.maxX), Math.max(r.minZ - p[2], 0, p[2] - r.maxZ)))));
+  check("match spawns are inside the map, outside every prison and escape zone", all.every((p) => insideRect(map.bounds, p[0], p[2])) && toZone > 2, `nearest ${toZone.toFixed(1)} m`);
+
+  // For several prop layouts: a person fits at every point, and can walk from the yard to all of them (doors open).
+  const isStatic = (c: RAPIER.Collider) => propColliders.propOf(c) === undefined && !doorColliders.isDoor(c);
+  const notDoor = (c: RAPIER.Collider) => !doorColliders.isDoor(c);
+  const body = new RAPIER.Capsule(PLAYER_SHAPE.halfHeight - 0.01, PLAYER_SHAPE.radius - 0.01);
+  const CELL = 0.5, flags = RAPIER.QueryFilterFlags.EXCLUDE_SENSORS;
+  const fits = (x: number, y: number, z: number) => !phys.world.intersectionWithShape({ x, y: y + PLAYER_CENTER_HEIGHT + 0.03, z }, { x: 0, y: 0, z: 0, w: 1 }, body, flags, undefined, undefined, undefined, notDoor);
+  const bad: string[] = [];
+  const seeds = [null, 11, 2024, 777777, 31337];
+  for (const layout of seeds) {
+    if (layout !== null) {
+      generatePropLayout(map, layout, phys, isStatic).poses.forEach((p, i) => propColliders.setRest(i, p));
+      propColliders.refresh();
+    }
+    for (const p of [...all, ...map.spawnPoints]) if (!fits(p[0], p[1], p[2])) bad.push(`layout ${layout}: ${p} blocked`);
+    // Flood fill over a grid: a step to the next cell is allowed onto ground no more than a stair step up, or a small drop.
+    const start = map.spawnPoints[0]!;
+    const seen = new Map<string, Vec3>(), queue: Vec3[] = [[Math.round(start[0] / CELL), start[1], Math.round(start[2] / CELL)]];
+    for (let at = queue.pop(); at; at = queue.pop()) {
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        const i = at[0] + dx, k = at[2] + dz, x = i * CELL, z = k * CELL;
+        const down = phys.world.castRay(new RAPIER.Ray({ x, y: at[1] + 0.8, z }, { x: 0, y: -1, z: 0 }), 1.6, true, flags, undefined, undefined, undefined, notDoor);
+        if (!down) continue;
+        const y = at[1] + 0.8 - down.timeOfImpact, key = `${i},${k},${Math.round(y)}`;
+        // On a slope or a stair the capsule's edge touches the next step: allow for it with a little lift.
+        if (y > at[1] + 0.5 || seen.has(key) || !(fits(x, y, z) || fits(x, y + 0.3, z))) continue;
+        seen.set(key, [x, y, z]);
+        queue.push([i, y, k]);
+      }
+    }
+    const reached = [...seen.values()];
+    for (const p of all) if (!reached.some((r) => Math.hypot(r[0] - p[0], r[2] - p[2]) < CELL && Math.abs(r[1] - p[1]) < 0.3)) bad.push(`layout ${layout}: ${p} out of reach`);
+  }
+  map.props.forEach((p, i) => propColliders.setRest(i, { x: p.pos[0], y: p.pos[1], z: p.pos[2], yaw: p.yaw }));
+  propColliders.refresh();
+  check(`${seeds.length} prop layouts: every spawn point is free, and every match spawn can be walked to from the yard`, bad.length === 0, bad.slice(0, 5).join("; "));
 }
 
 // ---------------------------------------------------------------- 3. traversal

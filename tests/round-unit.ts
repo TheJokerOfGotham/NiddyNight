@@ -14,7 +14,7 @@
  * disconnects and the round ending mid-channel.
  */
 import {
-  BALANCE, DEFAULT_TIMING, FARM_MAP, FIXED_DT, HOUSE, createMoveState, formSpec, initPhysics,
+  BALANCE, Button, DEFAULT_TIMING, FARM_MAP, FIXED_DT, HOUSE, HUNTER_FORM, createMoveState, formSpec, initPhysics, moveParams,
   insideRect, type RoundEventMessage, type SkillCheckMessage, type SurvivorStatus, type Vec3,
 } from "@niddynight/shared";
 import { PlayerBodies } from "../server/src/physics/PlayerBodies.js";
@@ -346,6 +346,67 @@ section("Downed and capture");
   w.run(2);
   const vb = w.bodies.get("V")!.state, hb = w.bodies.get("H")!.state;
   check(`carried for ${T.carryMaxTicks / 60} s without being locked up, a survivor struggles free beside the hunter`, still && v.status === "active" && v.health === BALANCE.carry.freedHealth && v.protectedUntil > w.tick && w.round.carriedBy("H") === null && w.events.some((e) => e.kind === "wriggled_free" && e.who === "V") && Math.hypot(vb.x - hb.x, vb.z - hb.z) < 3, `${Math.hypot(vb.x - hb.x, vb.z - hb.z).toFixed(2)} m from the hunter`);
+}
+{
+  // The hunter is slower while carrying, and back to normal on the very next step however it ends.
+  // Steps as the room does (NiddyRoom.stepBody): the slowdown is decided afresh each step.
+  const W = Button.Forward, S = Button.Forward | Button.Sprint;
+  /** Speed (m/s) the hunter settles at in the open yard. */
+  const pace = (w: ReturnType<typeof world>, buttons: number) => {
+    w.bodies.placeAt("H", [0, 0, -13], Math.PI);
+    const step = () => w.bodies.step("H", { buttons, yaw: Math.PI, pitch: 0 }, FIXED_DT, false, w.round.carriedBy("H") !== null)!;
+    for (let i = 0; i < 40; i++) step();
+    const z0 = w.bodies.get("H")!.state.z;
+    for (let i = 0; i < 30; i++) step();
+    return (w.bodies.get("H")!.state.z - z0) * 2;
+  };
+  const grab = () => {
+    const w = world();
+    const v = w.add("V", "survivor", [-1, 0, -8]);
+    w.add("H", "hunter", [-1, 0, -6.6]);
+    w.bodies.setForm("H", HUNTER_FORM, { ...w.bodies.get("H")!.state }, 0);
+    w.round.down("V", v, w.tick, w.fx);
+    w.holding.add("H");
+    w.run(T.captureTicks + 1);
+    w.holding.delete("H");
+    w.run(1);
+    return { w, v };
+  };
+  const put = (w: ReturnType<typeof world>) => { w.holding.add("H"); w.press("H", w.seq("H") + 1); w.run(1); w.holding.delete("H"); w.run(1); };
+  const H = BALANCE.hunter, near = (a: number, b: number) => Math.abs(a - b) < 0.02;
+  const { w } = grab();
+  const slow = pace(w, W), slowSprint = pace(w, S);
+  check("carrying, the hunter moves at BALANCE.carry.speedFactor of either speed", w.round.carriedBy("H") === "V" && near(slow, H.walkSpeed * BALANCE.carry.speedFactor) && near(slowSprint, H.sprintSpeed * BALANCE.carry.speedFactor),
+    `walk ${slow.toFixed(2)} of ${H.walkSpeed}, sprint speed (masked in play) ${slowSprint.toFixed(2)} of ${H.sprintSpeed} m/s`);
+  const ends: Array<[string, (g: ReturnType<typeof grab>) => void]> = [
+    ["put down", ({ w }) => put(w)],
+    ["locked up", ({ w }) => jail(w, "H", 0)],
+    ["head-jump", ({ w }) => { w.round.dropCarried("H", w.tick, w.players, w.fx, "jump_rescue"); }],
+    ["struggled free", ({ w }) => w.run(T.carryMaxTicks)],
+    ["survivor left", ({ w }) => { w.players.delete("V"); w.round.forget("V"); }],
+    ["round over", ({ w }) => w.round.reset()],
+  ];
+  const after = ends.map(([name, end]) => {
+    const g = grab();
+    pace(g.w, W);
+    end(g);
+    const same = moveParams(HUNTER_FORM, false, g.w.round.carriedBy("H") !== null) === HUNTER_FORM.params;
+    return { name, same, walk: pace(g.w, W), sprint: pace(g.w, S) };
+  });
+  check("normal speed again from the next step after every way of letting go", after.every((r) => r.same && near(r.walk, H.walkSpeed) && near(r.sprint, H.sprintSpeed)), after.map((r) => `${r.name} ${r.walk.toFixed(2)}/${r.sprint.toFixed(2)}`).join(", "));
+  // Picked up and put down again and again: never slower, never faster.
+  const { w: r } = grab();
+  const speeds: number[] = [];
+  for (let i = 0; i < 4; i++) {
+    speeds.push(pace(r, W));
+    r.place("H", [-1, 0, -6.6]);
+    put(r);
+    speeds.push(pace(r, W));
+    const vb = r.bodies.get("V")!.state;
+    r.place("H", [vb.x, 0, vb.z + 1.2]);
+    r.holding.add("H"); r.run(T.captureTicks + 1); r.holding.delete("H"); r.run(1);
+  }
+  check("repeated pick-ups never stack", speeds.every((x, i) => near(x, H.walkSpeed * (i % 2 ? 1 : BALANCE.carry.speedFactor))), speeds.map((x) => x.toFixed(2)).join(", "));
 }
 {
   // A head-jump makes the hunter drop the survivor they carry; prisoners stay put. The hunter disconnecting drops them too.

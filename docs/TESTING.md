@@ -25,7 +25,7 @@ non-zero on failure. What each suite asserts, in detail: [README › Automated](
 | Props, catalogue | `test:props`, `test:prop-variety`, `test:net-props` |
 | Map or placement | `test:map`, `test:placement`, `test:solid`; `test:browser-props` if collision inputs changed |
 | Abilities, doors, lights | `test:chaos`, `test:net-chaos` |
-| Head-jump | `test:headjump`, `test:net-round` |
+| Head-jump | `test:headjump`, `test:net-lag`, `test:net-round` |
 | Tractor | `test:tractor`, `test:solid`, `test:net-tractor` |
 | Broken pickup | `test:truck`, `test:net-truck`; `test:tractor` if `TractorSystem` changed |
 | Farm dog | `test:dog`, `test:solid`, `test:net-dog` |

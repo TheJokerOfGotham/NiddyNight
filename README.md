@@ -19,11 +19,11 @@ Everyone warms up in the lobby; when at least two players are ready, a round sta
   must repair **5 of the 7 machines**, passing **skill checks** on the way (press E when the
   needle crosses the window), to **power the two escape gates** (north and east), then open one
   at its switch (30 s of work, progress kept) and escape through it.
-- **The hunter** searches in first person and clubs suspicious objects. Three hits **down** a
-  survivor (a disguise drops: they collapse in human form); pressing **E** next to it **picks them up**, and the
+- **The hunter** searches in first person and clubs suspicious objects. Hits break a disguise
+  first (a bigger one takes more), then **down** the survivor (three from full health); pressing **E** next to it **picks them up**, and the
   hunter **carries** them to any of **four prisons** and locks them in at its lock. A teammate can
   **rescue** them at that prison's lock. Landing on the hunter's head as a prop (**head-jump**)
-  stuns the hunter for 6 s and drops the survivor being carried (it never opens a prison). A
+  stuns the hunter for 3 s and drops the survivor being carried (it never opens a prison). A
   second capture is permanent.
 - **Survivors win** if at least one escapes. **The hunter wins** if every survivor is captured or
   out, or the 9-minute timer runs out first. A results screen follows, then the lobby.
@@ -109,7 +109,7 @@ Bindings are remembered on this computer (`niddynight.keys`, `niddynight.padmap`
 | Click / **Play** | Capture mouse (Pointer Lock) |
 | W A S D | Move |
 | Mouse | Look |
-| Space | Jump (hold to re-jump on landing). As a prop: about 2 m, high enough to land on the hunter's head (head-jump), tipping as it takes off and lands |
+| Space | Jump (hold to re-jump on landing). As a prop: about 2 m, high enough to land on the hunter's head (head-jump), tipping as it takes off and lands; press again in the air for one more jump |
 | Shift | Sprint (humans and the hunter; props can't sprint) |
 | C | **Rollable prop** (barrel, drum, tyre, keg, bucket, cans, log stump, propane tank) moving at least 60% of walk speed: press to tip onto its side and roll; **press again to stand back up**. A press held before you move off tips it as soon as you're fast enough; holding C never toggles twice. While lying: W/S push, A/D or mouse steer, Space stands up (or hops while rolling fast) |
 | Enter | Lineup: go to the farm (after picking a role). Farm warm-up: ready / not ready |
@@ -232,7 +232,7 @@ Esc goes back one list, and the mouse hovers and clicks as usual.
   silos. Stalls, hay stacks, tractor, workbench, and a hayloft reached by stairs.
 - **Cornfield:** a 20×16 grid of 2 m cells (`shared/src/map/farm/cornfield.ts`). The corn is
   2.4 m tall at the paths and rises towards the middle of each stand (2.9 m in a single row), which
-  blocks sight and can't be jumped; nobody can stay on top of it, you slide off into the nearest path. There are two clearings (scarecrow, broken
+  blocks sight. People can't jump it; a prop's double jump gets it onto the top and over a row. Nobody can stay on top of it, you slide off into the nearest path. There are two clearings (scarecrow, broken
   cart), no dead ends, and five exits: two east to the yard, three south, one of which is
   stairwell B.
 - **Silo yard:** two silos with a grain auger, a lean-to shed, a fuel tank, a tractor and a plough,
@@ -319,7 +319,7 @@ shared/src/map/farm/*.ts ──► FARM_MAP (shapes, lights, decor)
 - The server builds its Rapier world from `FARM_MAP` at room creation. Every client does the same
   for prediction. Map data is a compiled module, so every client and the server always load the
   same map, whoever created the room.
-- Out-of-world safety net: anyone below `killY` is put back at their spawn by the server.
+- Out-of-world safety net: anyone below `killY` is put back at a free lobby spawn point by the server.
 
 ### Props: catalogue and instances
 
@@ -374,7 +374,11 @@ sprinting (also while disguised). Running it dry leaves them winded: no sprint u
 30%. The hunter's sprint is unlimited, so long chases favour the hunter and short bursts the
 survivor. The stamina is part of the shared movement step (predicted, no corrections) and shows as
 a thin bar above the health bar while it isn't full (orange and pulsing when winded). Jump heights: human 1.06 m; since Milestone 8 props jump high enough to clear a 1.8 m
-hunter's head (small 2.22 m, medium 2.11 m, large 1.99 m). Large props are too wide for the farmhouse's 1.2 m doors; small props fit
+hunter's head (small 2.22 m, medium 2.11 m, large 1.99 m). **Double jump:** a disguised survivor can press Jump
+again in the air, once, at 0.75 of the first jump's speed (`BALANCE.props.airJumpFactor`): 3.46 / 3.28 / 3.10 m in
+all, also after walking off a ledge. Holding Jump doesn't trigger it (that re-jumps on landing), and only standing on something
+again gives it back: not a wall, a slippery top, the bounce off the hunter's head, or a change of form. People, the hunter
+and a prop that is lying or falling over have none (`MoveState.jumpHeld`, `airJumped`). Large props are too wide for the farmhouse's 1.2 m doors; small props fit
 under the kitchen table, where a human can't go.
 
 ### Transformation lifecycle: copies
@@ -603,9 +607,12 @@ which encloses the parts at rest.
   - Picks stay between matches: after the results everyone keeps their role and just readies
     again.
 - **Start (server):** the player who picked Hunter is the hunter; everyone else is a survivor.
-  - Every transformation ends, health and round state are reset, and players are teleported: the
-    hunter to the silo yard, survivors to spots spread over the farm. All spawns are validated
-    clear of walls, props and each other.
+  - Every transformation ends, health and round state are reset, and players are teleported
+    to random spawns (`SpawnSystem`): the hunter to one of 5 points, each survivor to a different
+    one of 11 spread over the farm, at least 25 m from the hunter (`BALANCE.spawn`). All spawns
+    are validated clear of walls, props and each other.
+  - Lobby spawns are random too: joining, and coming back after a round, puts everyone on a free
+    point of the ring in the yard, or on the nearest free ground if all are taken.
   - Roles are fixed until the round ends. Someone joining mid-round spectates until the next one.
 - **Phases** (server-owned; every client shows the same `phaseEndsTick`):
 
@@ -657,7 +664,7 @@ which encloses the parts at rest.
 ### Downed, capture and rescue
 
 - **Downed:** the blow that takes a survivor to 0 health downs them instead of knocking them back.
-  A disguised survivor drops the disguise and goes down in human form where the copy was. The
+  A disguise breaks before that, so they go down in human form. The
   character collapses (knees, then face down; it gets back up when they recover or are freed)
   and can't be hit again. A downed survivor can only **crawl**: the movement keys at 0.9 m/s
   (`BALANCE.downed.crawlSpeed`, shared `CRAWL_MOVE`), no sprint, jump, roll, interact, abilities
@@ -674,8 +681,9 @@ which encloses the parts at rest.
   one press picks them up at once (`BALANCE.capture.channelTicks` is a one-tick channel), and that
   press does nothing else (no door or switch). The survivor (still in their prop form) now
   rides on the hunter's shoulder (status `carried`): no input, no prediction, held every tick at
-  `carryPose()` (shared `rules.ts`). The hunter moves at full speed and can still swing and use
-  abilities. A hunter carries one survivor at a time.
+  `carryPose()` (shared `rules.ts`). The hunter moves at 0.8 of their speed (`BALANCE.carry.speedFactor`:
+  3.92 m/s), can't sprint, and can still swing and use abilities. `moveParams()` picks the slower movement
+  for each step from who is carried right now, so full speed is back the moment they let go. A hunter carries one survivor at a time.
 - **Putting down:** carrying, the hunter presses E away from every prison lock (near one, E locks
   them up instead). The survivor lands about 1 m behind the hunter in human form, **still downed**,
   and their 30 s to get up starts again from zero (event `put_down`). That press does nothing else,
@@ -698,10 +706,18 @@ which encloses the parts at rest.
 
 - A **disguised survivor landing on the hunter's head** (the prop's base passing down through the
   top 30 cm of the hunter, head and shoulders, at ≥ 0.5 m/s, within the hunter's radius plus
-  1.2× the prop's radius horizontally) **stuns the hunter for exactly 6 s** (360 ticks): no moving, jumping, sprinting, swinging, abilities or interacting, and any channel
+  1.2× the prop's radius horizontally) **stuns the hunter for exactly 3 s** (180 ticks): no moving, jumping, sprinting, swinging, abilities or interacting, and any channel
   in progress is cancelled. If the hunter is **carrying** a survivor, they are dropped and freed
   (see Breaking free). It **never frees anyone from a prison**; only a rescue at the lock does.
   The jumper bounces off.
+- **Judged by what the jumper saw** (`HeadJumpSystem`, geometry in `shared/src/headJump.ts`): a landing
+  counts on the hunter where they are now, or where the jumper saw them. Others are drawn 100 ms late and
+  an input takes about 2 ticks more to be played (`HEAD_JUMP_DRAW_TICKS`, 8 ticks), plus the jumper's ping as the
+  server measures it, up to 150 ms (`BALANCE.headJump.maxPingTicks`). The rewound position is one the
+  server simulated itself (`MotionHistory`, shared with swings), never from across a teleport, and the
+  jumper must be no further from the hunter's present position than a sprint over that time explains.
+  The prop has to come down through the crown between two ticks, each measured against the crown of its
+  own tick, so a hunter who is jumping can be landed on too. The landing cue follows the same rule.
 - **Limits:** one trigger per landing; the hunter has a 3 s grace after a stun ends (no
   instant re-stun: at most one stun per 9 s); each survivor can do it once every 30 s. With the hunter in the grace or already
   stunned, it's only a **bonk** (a sound, nothing else).
@@ -777,8 +793,8 @@ which encloses the parts at rest.
 - **Getting away:** it runs at 5.6 m/s, quicker than a walk (4.5) and slower than a sprint (7.5). It
   gives up 14 m behind, 26 m from the middle of the yard, after 4 s at someone it can't reach (on top
   of something, in the farmhouse), or after 25 s. Then it trots back to its kennel and ignores everyone for 6 s.
-- **Bites** cost **8 health**, at most one every 1.5 s, and never take anyone below 10: the dog can't
-  down you. They wear a disguise down like any hit, don't interrupt a repair, and show as a red edge
+- **Bites** cost **5 health**, at most one every 1.5 s, and never take anyone below 10: the dog can't
+  down you. On a disguise they wear only its own health down, don't interrupt a repair, and show as a red edge
   and tooth marks on the side the dog is on.
 - **Noise:** its barking carries about **40 m**, to the hunter too.
 - **How it works:** `DogSystem` (server) moves it over a 0.5 m grid of the yard's ground, so raised
@@ -816,8 +832,8 @@ which encloses the parts at rest.
   hands and knees, the udder and the bucket filling.
   - It gives **20 extra health** on top of your own, in a bar of its own above the health bar. Hits take it
     first, it **never regenerates**, and it is gone if you go down. At full health the hunter needs
-    four hits instead of three. The bar the hunter sees over a target leaves the
-    milk out, so it can't tell a disguised survivor from a decoy.
+    four hits instead of three. The bar the hunter sees over someone in human form leaves the
+    milk out. A disguise's own health goes before either; the price of its break takes milk first.
   - Getting up early (E, jump or a movement key) or being hit by the hunter loses the milk, but not the
     chance: start again. One milker per cow. In the warm-up it is practice, as often as you like.
   - The squirts are heard within about **15 m**, by the hunter too.
@@ -882,22 +898,22 @@ rescue) is used only by test rooms on a `TEST_HOOKS=1` server.
     counts. The window is fixed by the server and never claimed by the client;
   - **ping:** that window is moved back by the hunter's round trip, up to 150 ms (`maxPingTicks`),
     so a swing is judged by where the hunter saw the survivor. It stays 100 ms long, so a slow connection
-    gives no wider swing. The server measures the ping itself (`PingMeter`: a numbered probe every
+    gives no wider swing. The server measures everyone's ping itself (`PingMeter`: a numbered probe every
     0.5 s during a round, the best of the last six answers);
   - a hit from an
     earlier position also needs the survivor to be in sight now (ducking behind cover saves them),
     and a teleport or a change of form is never swept across;
   - one victim per swing: the survivor closest to the aim (then the nearest).
 - **On a hit:**
-  - 34 damage (three hits down a survivor);
+  - 34 damage: off the disguise's own health if they wear one (below), else three hits down a survivor;
   - knockback of 4.5 m/s away from the hunter plus a small hop;
   - a tip impulse, so the copy visibly rocks.
 - **What everyone sees:** a swing broadcasts only `{ by, impact }`, identical in shape whether it
   hit a wall, an ordinary prop or a disguised player. Every client plays the hunter's swing and the
   same dust puff and thump at the impact point. Only the struck survivor receives a `hurt` message
-  (red screen edge and health bar).
-  - When the hunter's swing or slam hits a survivor, only the hunter gets a `hit` message: the
-    target's health floats over it as a bar with the damage, for 3 s after the last hit, and a marker
+  (red screen edge, health and disguise bars).
+  - When the hunter's swing or slam hits a survivor, only the hunter gets a `hit` message: what the
+    target has left (a copy or decoy: the disguise's health; human form: theirs) floats over it as a bar with the damage, for 3 s after the last hit, and a marker
     flashes on the crosshair. A disguised survivor and a decoy get exactly the same bar; a wall or an
     ordinary prop gets none. The bar hides behind walls and goes when the server stops sending the target.
     When their own swing lands on anything (wall, prop or player alike),
@@ -905,13 +921,15 @@ rescue) is used only by test rooms on a `TEST_HOOKS=1` server.
     red edge flashes. Both kicks are skipped with "Reduce motion".
   - What gives a disguise away is the copy being knocked back, as it would in reality, and the
     health bar that comes with it.
-- **Disguise health:** a disguise has its own pool, smaller than a human's 100: small 60, medium
-  80, large 90 (`BALANCE.propHealth`). A hit on a disguised survivor costs human health as before
-  **and** wears the disguise down by the same amount. When the pool reaches 0 (and the hit didn't
-  down them) the disguise breaks: the survivor is put back in human form by the server, can't
-  disguise again for 5 s (`disguise_broken`), and keeps whatever human health they had. Switching
-  prop to prop keeps the damaged fraction; transforming or reverting never restores human health.
-  The struck survivor's HUD shows a purple "Disguise X / max" bar; nobody else sees it.
+- **Disguise health:** a disguise has its own pool by size (`BALANCE.propHealth`): small 30, medium
+  60, large 90, so 1 / 2 / 3 swings. While it lasts it takes **all** damage (swing, slam, dog bite);
+  human health and milk aren't touched. At 0 it breaks: the server puts the survivor back in human
+  form, damage left over is lost, they can't disguise again for 5 s (`disguise_broken`), and it costs a
+  fixed **20 human health** (`breakPenalty`, milk first, never below 1), so 80 are left from full health.
+  Transforming or reverting never changes human health and is no repair: the next disguise starts as
+  worn as the last (same fraction of its size's pool) until 10 s without damage (`mendTicks`) or a break.
+  With no room to stand up, a broken disguise stays on and further hits reach the human.
+  The struck survivor's HUD shows it as a thin bar; their team is sent it, the hunter only what they hit.
 - **Regeneration:** human health regains 1 hp/s after 10 s without damage, only while the match is
   active and the survivor is active (not downed, captured or escaped). Any hit restarts the wait.
   Sprinting pauses it: no health comes back while sprinting, but the 10 s wait keeps counting.
@@ -929,8 +947,8 @@ All values are in `BALANCE.abilities` (`shared/src/constants/balance.ts`).
 | Ability | Who / key | What it does | Limits |
 |---|---|---|---|
 | **Prop Scan** | hunter, Q | Counts active disguised survivors within 10 m (through walls) and tells the hunter, privately, how many and which quarter around them (front / right / back / left) had one. Never positions, ids or distances; never ordinary props, decoys, human-form or downed survivors. Survivors are told "the hunter used a scan", and "you were picked up" only if counted. A translucent pulse shows around the hunter for players within 30 m. | 25 s cooldown; active round only; not mid-slam |
-| **Ground Slam** | hunter, F | An instant shockwave: everyone within 7 m is hit the moment F is pressed, with no wind-up or warning, so it can't be outrun; a bright sphere and ground ring of the real radius race outward. Then a 0.4 s recovery (held in place, no swinging). Survivors (disguised or in human form) and decoys inside the sphere (3D distance from the hunter's body centre, so jumping or standing on something is no escape) that the hunter's body centre can see (walls, floors and closed doors shield) are knocked back 6.5 m/s with a hop and a strong tip, and take 10 damage, never below 1 (a slam never downs). | 18 s cooldown; on the ground; active round only |
-| **Decoy** | disguised survivor, Q | A stationary copy of your current prop placed 1.3–2.4 m beside you on solid ground, where it fits (never at objectives, the cage lock, the cage, the escape zone, door swings, switches or devices). Hits and slams push and tip it exactly like a player; after 100 damage it freezes like a downed player; capturing it takes the full 2 s channel and then reveals it ("It was a decoy!"). | 45 s lifetime, 20 s cooldown, 1 out at a time, 2 per round, 6 in the room |
+| **Ground Slam** | hunter, F | An instant shockwave: everyone within 7 m is hit the moment F is pressed, with no wind-up or warning, so it can't be outrun; a bright sphere and ground ring of the real radius race outward. Then a 0.4 s recovery (held in place, no swinging). Survivors (disguised or in human form) and decoys inside the sphere (3D distance from the hunter's body centre, so jumping or standing on something is no escape) that the hunter's body centre can see (walls, floors and closed doors shield) are knocked back 6.5 m/s with a hop and a strong tip, and take 10 damage: off the disguise (which it can break) or human health, never below 1 (a slam never downs a survivor). | 18 s cooldown; on the ground; active round only |
+| **Decoy** | disguised survivor, Q | A stationary copy of your current prop placed 1.3–2.4 m beside you on solid ground, where it fits (never at objectives, the cage lock, the cage, the escape zone, door swings, switches or devices). Hits and slams push and tip it exactly like a player and wear the same pool as the disguise it copies (starting as worn as that); empty, it freezes in place, where a survivor would turn back into a human (left alone for 30 s it is whole again); capturing it takes the full 2 s channel and then reveals it ("It was a decoy!"). | 45 s lifetime, 20 s cooldown, 1 out at a time, 2 per round, 6 in the room |
 | **Burst** | disguised survivor, F | 0.3 s at 2× the prop's walk speed (9.0 / 7.6 / 6.2 m/s for small / medium / large) in the input direction, or facing. | 6 s cooldown; on the ground; walls still stop it |
 
 - **Slam and burst are movement:** they live in the shared movement step (`skillCd` /
@@ -1342,24 +1360,24 @@ needs real rendering or input.
 | `npm run test:horse` | nothing | unit | The horses on the real farm: twenty minutes in their field, shying from runners only, the bucking, the rear and the bolt, when and where the rider is thrown, nobody walks into one, a still copy isn't shoved |
 | `npm run test:cow` | nothing | unit | The cows: room for a milker at every stall, solid to walk into, half an hour of standing, chewing, eating and lying down, warning of the hunter, hay keeping them quiet; milk health lost first and never regenerated |
 | `npm run test:social` | nothing | unit | Voice permission matrix (lobby / round / Global Voice, spectators), signal validation (sizes, kinds, spoofed sender dropped), the server's `VoiceSystem` (lists only on change, team split, global both ways, drop / reconnect / leave, results), dread levels at several distances (monotonic, one level at a time, whole range), smoothing (rise / fall times, no abrupt change, frame-rate independent, settles at zero), vignette bounds, heartbeat and music at 0 / ½ / 1 and back to normal |
-| `npm run test:prop-physics` | nothing | unit | Prop speeds; jumps for every prop type; landing topples (drum, milk can) vs. stable props (tyre, crate); knockback never topples; rolling (drum, tyre, bucket): lying collider, no-slip spin, speed cap, coasting, stopping, steering, hop, standing up, slopes, walls; determinism and replay; disguise health, breaking, lockout, human health kept, regeneration |
+| `npm run test:prop-physics` | nothing | unit | Prop speeds; jumps for every prop type; the double jump (height, once only, holding, landing, ledge, wall, corn, form changes, head bounce); landing topples (drum, milk can) vs. stable props (tyre, crate); knockback never topples; rolling (drum, tyre, bucket): lying collider, no-slip spin, speed cap, coasting, stopping, steering, hop, standing up, slopes, walls; determinism and replay; disguise health by size, breaking and its penalty, lockout, no repair by reverting, mending, regeneration |
 | `npm run test:prop-variety` | nothing | unit | The prop-variety catalogue (every spec prop exists, parts and motions, materials, sounds, water / birds / doors / seat, hit and bump topples, rollables, parts within bounds); every new prop walks, jumps, lands upright, is stopped by a wall, and can be taken on and reverted on the farm; size agility; wheelbarrow coasting; round bale rolling; drum momentum vs. a default rollable; tyre steering lost at speed; a ladder toppling into a wall (a crate doesn't); knockOver; rockers rocking and settling; server PropActions on the farm: cupboard doors on originals and copies (cooldown, nearest wins, reset on form change), birds on E / strike / knock-over with cooldown |
 | `npm run test:clock` | nothing | unit | Client server-clock estimate: late samples, snaps |
 | `npm run test:rolling` | nothing | unit | Every rollable prop's model lies on the ground and stays round about its roll axis while it rolls |
 | `npm run test:fit` | nothing | survey | Lists where the models stand out of, or fall short of, their collision (3 to 6 min; `--no-map`, `--all`); not part of `npm test` |
 | `npm run test:physics` | nothing | unit | Movement mechanics on a small fixture level, for humans and every prop size: landing, jump height, sprint, a 17° ramp, a jumpable fence, prop jump heights, prop turn rates, sprint stamina (4 s of sprint, winded until 30%, 8 s refill, the hunter unlimited), **tipping** (bounded tilt and rate, settles exactly upright, no wobble when walking steadily, impacts, small > medium > large, humans never tip), determinism |
-| `npm run test:match` | nothing | unit | Match rules (start needs 2 ready players, countdown/cancel, exactly one hunter (the player who picked it), role selection (exclusive Hunter slot, switching, simultaneous requests, leaving frees the slot, invalid requests, two-hunter guard, changes cancel the countdown, locked during a match, picks kept between matches), fixed roles, spectators, end conditions, back to lobby) and combat rules in the real farm (valid hit, damage, knockback and tip, cooldown incl. same-tick swings, survivors can't attack, inactive match, range, cone, walls, ordinary props, human-form survivors take full damage, health floor and downing, downed/protected survivors can't be hit), round phases (head start, hunter held, timer, time-up, results and their numbers, every win condition) |
-| `npm run test:round` | nothing | unit | Round rules in the real farm: objectives (range, floor, line of sight, persistent progress, interruption by movement / damage / leaving / release, two workers per machine, all 7 machines and all 21 five-of-seven combinations, both doors after 5), **skill checks** (start, success, miss, no press, mashing, frame-exact timing, interruptions, two workers, difficulty), **prisons** (nearest, overflow, rescue at each, simultaneous captures, timeouts), downing (frozen, recovery), capture (range, LOS, interruptions, cage slot, second capture permanent, cage timeout), rescue (interruptions, longest-caged first, health, protection), escape (closed gate, hold time, leaving the zone), disconnects while working / downed / captured / channelling |
-| `npm run test:headjump` | nothing | unit | Milestone 8 head-jump in the real farm physics: a landing on the crown stuns for exactly 6 s (360 ticks), movement / attack / abilities / interact masked, capture interrupted, the longest-held captive freed; misses (beside, sliding off, too slow, from below); one trigger per landing; immunity; per-survivor cooldown; nobody captured gives only a bonk; two jumpers at once; human-form survivors can't |
+| `npm run test:match` | nothing | unit | Match rules (start needs 2 ready players, countdown/cancel, exactly one hunter (the player who picked it), role selection (exclusive Hunter slot, switching, simultaneous requests, leaving frees the slot, invalid requests, two-hunter guard, changes cancel the countdown, locked during a match, picks kept between matches), fixed roles, spectators, end conditions, back to lobby), random spawns (own point each, hunter distance, taken points skipped, more players than points) and combat rules in the real farm (valid hit, damage, knockback and tip, cooldown incl. same-tick swings, survivors can't attack, inactive match, range, cone, walls, ordinary props, human-form survivors take full damage, health floor and downing, downed/protected survivors can't be hit), round phases (head start, hunter held, timer, time-up, results and their numbers, every win condition) |
+| `npm run test:round` | nothing | unit | Round rules in the real farm: objectives (range, floor, line of sight, persistent progress, interruption by movement / damage / leaving / release, two workers per machine, all 7 machines and all 21 five-of-seven combinations, both doors after 5), **skill checks** (start, success, miss, no press, mashing, frame-exact timing, interruptions, two workers, difficulty), **prisons** (nearest, overflow, rescue at each, simultaneous captures, timeouts), downing (frozen, recovery), capture (range, LOS, interruptions, cage slot, second capture permanent, cage timeout), the hunter's speed while carrying and after every way of letting go, rescue (interruptions, longest-caged first, health, protection), escape (closed gate, hold time, leaving the zone), disconnects while working / downed / captured / channelling |
+| `npm run test:headjump` | nothing | unit | Milestone 8 head-jump in the real farm physics: a landing on the crown stuns for exactly 3 s (180 ticks), movement / attack / abilities / interact masked, capture interrupted, the longest-held captive freed; misses (beside, sliding off, too slow, from below); one trigger per landing; immunity; per-survivor cooldown; nobody captured gives only a bonk; two jumpers at once; human-form survivors can't; a walking and sprinting hunter landed on as drawn at 0, 100 and 200 ms, nothing beside, behind or ahead of them, over the ping cap, or across a teleport; a jumping hunter |
 | `npm run test:solid` | nothing | unit | What is solid, on the real farm: every prop type's collider follows it falling, rolling and getting up, also against walls; what others bump into is the prop on its side; nobody stays on a canopy or on the corn, whatever form they drop onto it in; the driven tractor and pickup are their parked box, and a minute's drive never ends inside anything; nobody walks, rolls or drives through the dog or a horse |
 | `npm run test:separation` | nothing | unit | Soft body separation (`BALANCE.bodyPush`) in the real farm physics: overlapping bodies pushed apart symmetrically, a walker can't pass through someone in the open, a body pinned against a wall gives way without entering it, hunter / disguised survivor / decoy pairs collide, a prop on the hunter's crown isn't pushed off, the client's predicted share matches the server |
 | `npm run test:placement` | nothing | unit | Milestone 8 seeded placement over hundreds of seeds: deterministic, every prop supported and overlap-free, machines, prison locks, escape zones, door swings, switches, spawns, keep-outs and walking routes clear, fallbacks valid, quantised poses; time per layout |
-| `npm run test:chaos` | nothing | unit | Milestone 6 in the real farm physics: **scan** (only active disguised survivors in range; not ordinary props, decoys, human-form, downed or far ones; quarters relative to facing; result shape; cooldown; roles; phase; mid-slam), **slam** (held during the recovery, cooldown, air, radius, sphere: jumping or standing on a prop is no escape, above the sphere is, floors shield, knockback and tip, damage floor, walls shield, protection, human form hit too, decoys hit), **decoys** (disguise needed, placement beside you, no overlap, rests on the ground, cooldown, limits, expiry, allowance reset, keep-out at objectives / door swings / escape zone, a swing hits it like a player, three hits down it silently, capture reveals it, never escapes), **burst** (per size: capped speed, distance vs walking; facing; cooldown kept across transforms; walls; air; human form; input rules), **doors** (toggle, blocks movement, cooldown, reopen, anti-trap, range, both sides, reset), **lights** (toggle, groups independent, cooldown, auto-restore with flicker, switch back on, event flicker, groups near a spot), **distractions** (hunter can't, delay, never names who, cooldowns, use limit), **no anti-camping** (Milestone 8: a hunter waiting at a prison or door changes nothing) |
+| `npm run test:chaos` | nothing | unit | Milestone 6 in the real farm physics: **scan** (only active disguised survivors in range; not ordinary props, decoys, human-form, downed or far ones; quarters relative to facing; result shape; cooldown; roles; phase; mid-slam), **slam** (held during the recovery, cooldown, air, radius, sphere: jumping or standing on a prop is no escape, above the sphere is, floors shield, knockback and tip, damage floor, walls shield, protection, human form hit too, decoys hit), **decoys** (disguise needed, placement beside you, no overlap, rests on the ground, cooldown, limits, expiry, allowance reset, keep-out at objectives / door swings / escape zone, a swing hits it like a player, the hunter is told the same as for a disguised survivor hit for hit, its empty pool downs it silently, capture reveals it, never escapes), **burst** (per size: capped speed, distance vs walking; facing; cooldown kept across transforms; walls; air; human form; input rules), **doors** (toggle, blocks movement, cooldown, reopen, anti-trap, range, both sides, reset), **lights** (toggle, groups independent, cooldown, auto-restore with flicker, switch back on, event flicker, groups near a spot), **distractions** (hunter can't, delay, never names who, cooldowns, use limit), **no anti-camping** (Milestone 8: a hunter waiting at a prison or door changes nothing) |
 | `npm run test:props` | nothing | unit | Prop catalogue and forms; server prop rules: valid/invalid/out-of-range/obstructed/occupied targets, the copy appears beside the original and can't walk into it, the original still blocks others; **where a copy appears** (open ground for small/medium/large, on the side facing the player, resting exactly on the ground; a wall on the preferred side; both sides blocked by a wall and a player; a narrow corridor; a pen with no room beside, so the copy appears where the player stands; refused when nowhere fits; the farmhouse kitchen; three transforms in one tick; every farm prop over 3 layouts), simultaneous claims, repeated clicks, cooldown, switching from third person; return to normal (copy gone, nearest spot that fits, no space, mid-jump); originals never move; leaving; third-person camera in the open and against a wall; prop movement by size, doors, under-table gaps, walls, stairs, determinism |
-| `npm run test:map` | nothing | unit | Farm map: collision/visual parity (20k rays), spawns, match spawns (clear, grounded, hunter far from survivors), a bot walking every area (including the north corn, orchard and pasture) with props in place, blocking; prop placement: on a surface, no overlaps, visuals inside the collider, spread over every area; the routes walked again with 5 seeded layouts |
+| `npm run test:map` | nothing | unit | Farm map: collision/visual parity (20k rays), spawns, match spawns (clear, grounded, reachable and free in 5 prop layouts, every hunter point far from enough survivor points), a bot walking every area (including the north corn, orchard and pasture) with props in place, blocking; prop placement: on a surface, no overlaps, visuals inside the collider, spread over every area; the routes walked again with 5 seeded layouts |
 | `npm run test:net` | server | integration | Room codes, 6-player cap, input validation, rate limiting, leaving and abrupt disconnects |
-| `npm run test:net-props` | server | integration | Prop transformation over the real protocol with 6 clients: simultaneous requests, repeated clicks, invalid/occupied/obstructed targets, state and ownership identical on every client, the copy appears beside the original at the same server-chosen spot on every client and the original never moves, copy movement sync and walls, return to normal, consented leave, drop + automatic reconnection, drop without return. Also starts its own server with 100 ms simulated latency: movement **and tipping** stay identical to the server's |
-| `npm run test:net-match` | nothing (starts its own server) | integration | A whole match with 6 clients: too few ready can't start, all ready → countdown → head start (hunter held) → active, exactly one hunter and identical roles on every client, role spawns, the hunter can't transform, survivors can't attack, the hunter crosses the farm, a hit's damage/knockback/events reach the right clients, spammed swings vs. cooldown, an ordinary prop hit reveals nothing, out of range, downing for everyone, survivor and hunter disconnects, back to the lobby and a new round |
+| `npm run test:net-props` | server | integration | Prop transformation over the real protocol with 6 clients: simultaneous requests, repeated clicks, invalid/occupied/obstructed targets, state and ownership identical on every client, the copy appears beside the original at the same server-chosen spot on every client and the original never moves, copy movement sync and walls, return to normal, consented leave, drop + automatic reconnection, drop without return. Also starts its own server with 100 ms simulated latency: movement, **tipping** and the double jump stay identical to the server's |
+| `npm run test:net-match` | nothing (starts its own server) | integration | A whole match with 6 clients: too few ready can't start, all ready → countdown → head start (hunter held) → active, exactly one hunter and identical roles on every client, lobby spawns and random role spawns (nobody shares one, hunter far away), the hunter can't transform, survivors can't attack, the hunter crosses the farm, a hit's damage/knockback/events reach the right clients, spammed swings vs. cooldown, an ordinary prop hit reveals nothing, out of range, downing for everyone, survivor and hunter disconnects, back to the lobby and a new round |
 | `npm run test:net-tractor` | a server with `TEST_HOOKS=1` (`SERVER_URL`) | integration | The tractor with real clients: warm-up rides in the lobby (unlimited), then in a round get on with E, drive out of the barn with zero prediction corrections (buttons and analog controls), teammates see the driver, get off, can't get back on, a teammate takes it from where it was left, one hunter hit = 45 damage and off, the event reaches everyone |
 | `npm run test:net-truck` | a server with `TEST_HOOKS=1` (`SERVER_URL`) | integration | The broken pickup with real clients: a full 30 s lobby ride with zero prediction corrections, the engine dying and being cranked again, a fresh truck for the round, one hunter hit knocks the driver off and it is dead for everyone |
 | `npm run test:net-dog` | a server with `TEST_HOOKS=1` (`SERVER_URL`) | integration | The farm dog with real clients: leaves the hunter alone, bites one survivor without downing them, and is withheld from a far hunter |
@@ -1367,7 +1385,7 @@ needs real rendering or input.
 | `npm run test:net-cow` | a server with `TEST_HOOKS=1` (`SERVER_URL`) | integration | Milking with real clients: held on the stool, interrupted by moving and by a hit, the extra health, once each, one milker per cow; hay; the tap; who is and isn't sent the cows and the milker |
 | `npm run test:net-round` | nothing (starts its own servers) | integration | Full rounds with real clients and short test timings: a 6-player round from lobby to results (head start, closed-gate escape refused, interrupted and contested objectives, gate opening, down → capture → reconnect in the cage → rescue → protection, four escapes, a permanent second capture, survivors' win, identical results everywhere, full reset to the lobby); disconnects in countdown, head start (hunter), active (while working, downed, captured; the last survivor) and results; a downed survivor crawling (slowly, no sprint or jump) and the get-up time sent to their team only; reconnection while downed and captured; the core flow with 80 ms latency and 5% lost inputs; hunter wins by capturing everyone and by time running out. Milestone 8: five of seven machines, skill checks over the wire (miss, mashing, co-workers; check messages only to their survivor), prisons, the head-jump with real clients, and seeded layouts identical on every client |
 | `npm run test:net-chaos` | nothing (starts its own servers) | integration | Milestone 6 with six real clients: scan (result only to the hunter with just `{count, quadrants}`, personal warnings, cooldown), slam (the hunter's client predicts the lock, knockback and damage seen by all, range), burst (prediction agreement), decoys (synced as type + pose with no owner field, a hit is the same broadcast as any hit, no `hurt` to anyone, refusals to the requester only), doors (sync, blocked movement predicted without corrections, anti-trap), lights, the bell (rigger told, everyone gets the firing), capture, then a hunter waiting at the prison (Milestone 8: no alerts, no meter) and the rescue, thunder (same events for all), reconnects mid-burst and with a decoy out, the owner leaving removes their decoy, **leak checks** over every message each client received, the round ending with effects in flight; then everything again with 80 ms latency and 5% input loss |
-| `npm run test:net-lag` | nothing (starts its own servers, `LAG_PORT` and the two ports after it) | integration | Swings at a sprinting survivor with 0, 80 and 150 ms of ping, aimed by what the hunter has on screen: in reach there is a hit, out of reach isn't; only the hunter is probed, and a client that doesn't answer gets no allowance |
+| `npm run test:net-lag` | nothing (starts its own servers, `LAG_PORT` and the five ports after it) | integration | Swings at a sprinting survivor with 0, 80 and 150 ms of ping, aimed by what the hunter has on screen: in reach there is a hit, out of reach isn't; everyone in the round is probed at the same pace, and a client that doesn't answer gets no allowance. Then head-jumps on a walking and a sprinting hunter with 0, 100 and 200 ms, steered by what the jumper has on screen, with a small and a large prop: on the drawn hunter they land, beside them they don't |
 | `npm run test:explore` | server | integration | 6 networked bots exploring different areas at the same time (props are solid obstacles); floor checkpoints verified against the server |
 | `npm run test:browser` | server + client | end to end | Lobby, keyboard movement, remote rendering and smoothness, sprint, jump seen by others, capacity message, tab close, Leave button |
 | `npm run test:browser-props` | server (TEST_HOOKS=1) + client | end to end | Crosshair white dot / amber ring / slashed red ring, click to transform, the copy appearing beside its original (also on other screens), the original pixel-identical to before once the copy walks away, third-person camera and smooth transitions, capsule and label hidden, exactly one copy with the original's geometry, remote copy motion, **tipping scenarios for a small, medium and large prop** (bounded, smooth frame to frame, upright after landing, the same angle for the player and an observer, screenshots), R removes the copy, browser/server collision fingerprint |
@@ -1411,6 +1429,7 @@ niddynight/
                                   #   balance.ts (all gameplay tunables in one place)
     types/player.ts               # MoveInput, MoveState, NetPlayer, NetProp, NetObjective, statuses, buttons
     rules.ts                      # allowedButtons(role, status, phase): same input rules on both sides
+    headJump.ts                   # head-jump geometry: crown, reach, how far back the hunter is judged
     social.ts                     # role picks, voice permissions (voiceAllowed), hunter-proximity levels and effect curves
     physics/doors.ts              # DoorColliders: open/closed leaf colliders (server + client prediction)
     protocols/messages.ts         # input wire format (+ transform target), notices, validation
@@ -1443,12 +1462,14 @@ niddynight/
     systems/VisibilitySystem.ts   # who may see whom (distance, line of sight, hysteresis)
     systems/InputQueue.ts         # per-player input buffer, dedupe, anti-speedhack budget
     systems/PropSystem.ts         # prop ownership + transformation lifecycle (the only writer)
+    systems/SpawnSystem.ts        # random match starts, free lobby spawn points
     systems/MatchSystem.ts        # lobby/countdown/preparation/active/ended, role picks (one Hunter slot), end conditions
     systems/VoiceSystem.ts        # who may hear whom (voice peer lists, signalling permission)
     systems/RoundSystem.ts        # objectives, downed, capture, cage, rescue, escape (timed interactions)
     systems/AbilitySystem.ts      # Prop Scan, slam shockwave, decoys (placement, limits, expiry)
     systems/InteractionSystem.ts  # doors, light groups, distraction devices (press E)
     systems/HeadJumpSystem.ts     # Milestone 8 head-jump detection, stun, immunity, cooldown
+    systems/MotionHistory.ts      # where every body was over the last ticks (swings and head-jumps are judged by it)
     systems/CombatSystem.ts       # hunter swings: validation, damage, knockback
     systems/roomCodes.ts          # room-code allocation
     physics/PlayerBodies.ts       # Rapier world (map + prop colliders), player bodies and forms
@@ -1543,13 +1564,16 @@ Lobby, voice chat and hunter proximity:
 Gameplay and content expansion (Milestone 8):
 
 - **Balance is untested with people.** Five of seven machines, the skill-check numbers, the
-  6 s stun, the 3 s grace and the 30 s cooldown are all guesses in `balance.ts`, and so is
+  3 s stun, the 3 s grace and the 30 s cooldown are all guesses in `balance.ts`, and so is
   everything about the tractor (`BALANCE.tractor`), the pickup (`BALANCE.truck`), the dog (`BALANCE.dog`),
   the horses (`BALANCE.horse`), and the cows and their milk (`BALANCE.cow`, `BALANCE.milk`).
-- **The head-jump uses the hunter's current server position**, not lag-compensated; a jumper with
-  high latency must aim a little ahead of a running hunter.
-- **Props jump 2–2.2 m**, so they can now reach some furniture tops and fence rails they couldn't
-  before. Nothing is out of bounds, but some hiding spots are new.
+- **A head-jump allows for at most 150 ms of the jumper's ping** (`BALANCE.headJump.maxPingTicks`). Beyond that
+  a small prop has to aim a little ahead of a running hunter. The other side of it: a hunter can be
+  stunned by a prop landing where they were up to 0.28 s ago, so up to 1.8 m further back than the normal
+  landing zone at a full sprint, and further still on their own screen, which runs ahead of the server.
+- **Props jump 2–2.2 m, and once more in the air**, so they reach furniture tops, fence rails, the tops of
+  the corn and, helped by a burst, every roof, where the hunter can't follow.
+  The invisible boundary walls are 24 m high, so nothing is out of bounds.
 - ~~**Skill checks need a keyboard E press**~~: Interact can be rebound and works from a controller.
 - **Seeded placement** keeps a prop's authored pose when no candidate fits (a few percent of
   props per match); those props sit where they always do.
@@ -1567,7 +1591,7 @@ Visuals, audio and network filtering (Milestone 7):
 - **Copies and decoys are anonymous, not invisible.** The hunter receives every copy and decoy it
   could see as an `entity` with a random key, so a modified client still sees that an object is a
   player-made copy (not an original map prop) when one is in view. It never learns whose it is,
-  whether it is a decoy, its owner's health, or anything out of view. Hiding a copy among the
+  whether it is a decoy (until its pool is empty: a survivor turns human, a decoy freezes), its owner's human health, or anything out of view. Hiding a copy among the
   originals on the wire would mean sending every original as an entity too; see the audit.
 - **Potentially visible means generous.** A survivor within 10 m or in line of sight of the
   hunter's eye or four points around it is sent, so a wall-hack shows survivors that are just

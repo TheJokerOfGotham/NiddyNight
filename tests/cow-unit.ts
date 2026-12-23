@@ -100,7 +100,7 @@ check("no prop's place is inside a cow", FARM_MAP.props.every((p) => p.pos[1] > 
 }
 
 // --- Milk health.
-const survivor = (health: number, milkHealth: number): HealthPlayer => ({ role: "survivor", alive: true, status: "active", sprinting: false, health, propHealth: 0, milkHealth, lastHurtTick: -1e9, regenCarry: 0, disguiseLockedUntil: 0, breakPending: false });
+const survivor = (health: number, milkHealth: number): HealthPlayer => ({ role: "survivor", alive: true, status: "active", sprinting: false, health, propHealth: 0, propMax: 0, propWear: 1, milkHealth, lastHurtTick: -1e9, regenCarry: 0, disguiseLockedUntil: 0, breakPending: false });
 {
   const hits = (milk: number) => { const p = survivor(BALANCE.survivor.maxHealth, milk); let n = 0; while (p.health > 0) { takeDamage(p, BALANCE.melee.damage); n++; } return n; };
   check("with milk it takes the hunter a hit more", hits(M.health) === hits(0) + 1, `${hits(0)} -> ${hits(M.health)}`);
@@ -112,15 +112,22 @@ const survivor = (health: number, milkHealth: number): HealthPlayer => ({ role: 
   const r = survivor(50, 3);
   for (let t = 1; t <= 60 * 60 * 2; t++) HealthRules.regen(r, t, true);
   check("health comes back by itself, milk doesn't", r.health === 100 && r.milkHealth === 3);
-  const decoy = { health: 100 };
-  check("whoever has no milk is hurt as before", takeDamage(decoy, 34) === 34 && decoy.health === 66);
+  const plain = { health: 100 };
+  check("whoever has no milk is hurt as before", takeDamage(plain, 34) === 34 && plain.health === 66);
+  const c = survivor(100, M.health);
+  HealthRules.disguise(c, "small", 0);
+  takeDamage(c, BALANCE.propHealth.small - 1);
+  const kept = c.milkHealth === M.health && c.health === 100;
+  takeDamage(c, BALANCE.melee.damage); HealthRules.hurt(c, 1);
+  const P = BALANCE.propHealth.breakPenalty;
+  check("a disguise spares the milk; the price of its break takes milk first", kept && c.milkHealth === Math.max(0, M.health - P) && c.health === 100 - Math.max(0, P - M.health), `${c.health} + ${c.milkHealth}`);
 }
 
-// --- What the hunter is told: a disguised survivor with milk and a decoy must look the same.
+// --- What the hunter is told of someone in human form: nothing of the milk (copies and decoys: chaos-unit).
 {
   const S = BALANCE.abilities.slam, swing = BALANCE.melee.damage;
   const told = (p: Hurtable, kind: string) => JSON.stringify(seenByHunter(p, kind === "slam" ? takeDamage(p, S.damage, S.minHealthLeft) : takeDamage(p, swing)));
-  // Every order of swings and slams, for as long as the decoy stands.
+  // Every order of swings and slams, for as long as the one without milk stands.
   let same = 0; const differ: string[] = [];
   for (let n = 0; n < 1 << 6; n++) for (const milk of [M.health, 7]) {
     const p = survivor(100, milk), d: Hurtable = { health: 100 };
@@ -130,7 +137,7 @@ const survivor = (health: number, milkHealth: number): HealthPlayer => ({ role: 
       if (a === b) same++; else differ.push(`${n}/${k} ${a} ${b}`);
     }
   }
-  check("hit for hit, the hunter is told the same of a milk drinker and of a decoy", differ.length === 0 && same > 100, differ[0] ?? `${same} hits`);
+  check("hit for hit, the hunter is told the same of a milk drinker and of anyone else", differ.length === 0 && same > 100, differ[0] ?? `${same} hits`);
   const p = survivor(100, M.health);
   told(p, "swing"); told(p, "swing");
   const third = seenByHunter(p, takeDamage(p, swing));

@@ -19,7 +19,7 @@ export function copyBody(b: NetBody): NetBody {
     x: b.x, y: b.y, z: b.z, vx: b.vx, vy: b.vy, vz: b.vz, grounded: b.grounded, heading: b.heading,
     tiltX: b.tiltX, tiltZ: b.tiltZ, tiltVX: b.tiltVX, tiltVZ: b.tiltVZ, skillCd: b.skillCd, skillTicks: b.skillTicks, stun: b.stun, stamina: b.stamina ?? STAMINA.full, winded: b.winded ?? false,
     pose: b.pose, poseTicks: b.poseTicks, yaw: b.yaw, pitch: b.pitch, sprinting: b.sprinting, ack: b.ack, prop: b.prop, scanTick: b.scanTick, flags: b.flags ?? 0, downed: b.downed ?? false,
-    rollHeld: b.rollHeld ?? false, steer: b.steer ?? 0, driving: b.driving ?? false, truck: b.truck ?? false, riding: b.riding ?? 0, milking: b.milking ?? 0, drinking: b.drinking ?? false,
+    rollHeld: b.rollHeld ?? false, jumpHeld: b.jumpHeld ?? false, airJumped: b.airJumped ?? false, steer: b.steer ?? 0, driving: b.driving ?? false, truck: b.truck ?? false, riding: b.riding ?? 0, milking: b.milking ?? 0, drinking: b.drinking ?? false,
   };
 }
 
@@ -50,6 +50,6 @@ export function entityAsPlayer(e: NetEntity, prop: number): SeenPlayer {
   return {
     name: "", colorIndex: 0, connected: true, role: "survivor", alive: true, ready: false, spawnSeq: 0, publicStatus: "in_play", hunts: 0, pick: "", mic: "off", lineup: false,
     x: e.x, y: e.y, z: e.z, vx: 0, vy: 0, vz: 0, grounded: true, heading: e.heading, tiltX: e.tiltX, tiltZ: e.tiltZ, tiltVX: 0, tiltVZ: 0,
-    skillCd: 0, skillTicks: 0, stun: 0, stamina: STAMINA.full, winded: false, pose: 0, poseTicks: 0, yaw: e.heading, pitch: 0, sprinting: false, ack: 0, prop, scanTick: 0, flags: e.flags ?? 0, status: "active", rollHeld: false, steer: 0,
+    skillCd: 0, skillTicks: 0, stun: 0, stamina: STAMINA.full, winded: false, pose: 0, poseTicks: 0, yaw: e.heading, pitch: 0, sprinting: false, ack: 0, prop, scanTick: 0, flags: e.flags ?? 0, status: "active", rollHeld: false, jumpHeld: false, airJumped: false, steer: 0,
   };
 }

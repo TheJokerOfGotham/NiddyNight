@@ -16,7 +16,7 @@ import { skinnedAt } from "./objectives.js";
  * south edge cols 2, 7 (cellar stairwell B) and 16.
  *
  * Collision: each largest rectangle of corn cells becomes one invisible block, 2.4 m tall at its
- * edges (too tall to jump, even for a prop) with a hipped, slippery roof. They overlap, and
+ * edges (too tall to jump, except with a prop's double jump) with a hipped, slippery roof. They overlap, and
  * together the roofs slope down to the nearest path everywhere, so nobody can stay on top of the corn.
  * Visuals: stalks instanced inside the same cells, as tall as that roof.
  */

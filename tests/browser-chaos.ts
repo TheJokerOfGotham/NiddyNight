@@ -191,12 +191,12 @@ await hunter.page.keyboard.press("KeyF");
 const slamAnim = waitFor(async () => (await snap(surv.page)).remotes[hunterId]?.anim === "slam", 1500);
 const wave = await waveSeen;
 await surv.page.screenshot({ path: `${OUT}/05-survivor-sees-slam-shockwave.png` });
-const hurt = await waitFor(async () => (await snap(surv.page)).me.health === 100 - AB.slam.damage, 3000);
+const hurt = await waitFor(async () => (await snap(surv.page)).me.propHealth === BALANCE.propHealth.medium - AB.slam.damage, 3000);
 await sleep(150);
 await hunter.page.screenshot({ path: `${OUT}/06-hunter-slam-impact.png` });
 check("F: everyone sees the slam's shockwave", wave);
 check("animation: the survivor's screen plays the hunter's scan and slam animations", scanAnim && (await slamAnim));
-check("the shockwave hits the survivor in range (a little damage, knocked back)", hurt && (await surv.page.getAttribute("#health", "aria-valuenow")) === "90");
+check("the shockwave hits the survivor in range (a little off the disguise, none off their health)", hurt && (await surv.page.getAttribute("#health", "aria-valuenow")) === String(BALANCE.survivor.maxHealth) && (await surv.page.getAttribute("#prop-health", "aria-valuenow")) === String(BALANCE.propHealth.medium - AB.slam.damage));
 
 // ---------------- doors
 const fi = ix.doors.findIndex((d) => d.id === "house_front");
@@ -258,7 +258,7 @@ const barrel = FARM_MAP.props.filter((p) => p.type === "barrel").sort((a, b) => 
 await botTo(B3, [barrel.pos[0] + 1.8, 0, barrel.pos[2]]);
 const t = await B3.transform(barrel.id, { force: true });
 await botTo(B3, [8, 0, 8]);
-for (let i = 0; i < 6 && B3.server.status === "active"; i++) {
+for (let i = 0; i < 9 && B3.server.status === "active"; i++) {
   await teleport(hunter.page, B3.server.x, 0, B3.server.z + 1.6);
   await sleep(700);
   await lookAt(hunter.page, { x: B3.server.x, y: 0.45, z: B3.server.z });

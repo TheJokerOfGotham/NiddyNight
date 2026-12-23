@@ -149,7 +149,7 @@ export const TUTORIALS: Record<TutorialRole, { title: string; blurb: string; sli
         heading: "When the Hunter is near",
         lines: [
           `Dark edges and a heartbeat mean the Hunter is close. {ability1} drops a decoy (${B.abilities.decoy.maxPerSurvivorPerRound} a round), {ability2} dashes.`,
-          `Three hits down you. Uncaught, you get back up after ${secs(B.downed.recoverTicks)} s.`,
+          `Bigger disguises take more hits. Without one, three down you. Uncaught, you get back up after ${secs(B.downed.recoverTicks)} s.`,
         ],
         marks: [
           { kind: "box", x: 395, y: 212, w: 62, h: 128, label: "The Hunter", side: "left" },
@@ -162,7 +162,7 @@ export const TUTORIALS: Record<TutorialRole, { title: string; blurb: string; sli
         heading: "Rescue",
         lines: [
           `Hold {interact} at a prison lock for ${secs(B.rescue.channelTicks)} s to free who's inside.`,
-          "Landing on the Hunter's head as a prop stuns them and drops anyone they carry.",
+          "Props can jump again in the air. Landing on the Hunter's head stuns them and drops anyone they carry.",
           `Caged ${secs(B.capture.cageTimeoutTicks)} s, or caught twice, and you're out.`,
         ],
         marks: [
@@ -242,7 +242,7 @@ export const TUTORIALS: Record<TutorialRole, { title: string; blurb: string; sli
         heading: "Swing",
         lines: [
           "{primary} swings. A survivor shows a health bar when hit; a real prop doesn't.",
-          "Three hits down a survivor.",
+          "Hits break the disguise first, then three down the survivor.",
         ],
         marks: [
           { kind: "box", x: 428, y: 118, w: 140, h: 200, label: "A survivor!", side: "right" },

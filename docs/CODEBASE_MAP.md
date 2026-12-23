@@ -17,6 +17,7 @@ Where things live. Important files only; paths are from the repository root.
 | An interaction prompt | `GameSession.interactPrompt` | the server rule it advertises |
 | A key or pad binding | `client/src/input/bindings.ts` | `client/src/ui/glyphs.ts`, `client/src/ui/tutorialSlides.ts` |
 | A prop type | `shared/src/props/catalog.ts`, `shared/src/map/furniture.ts` | `client/src/world/PropView.ts`, `tests/prop-variety-unit.ts` |
+| Where players spawn | `server/src/systems/SpawnSystem.ts` (which point), `spawnPoints` / `roleSpawns` in `shared/src/map/farm/farmMap.ts` (the points) | `tests/match-unit.ts`, `tests/map-validation.ts` |
 | Where props spawn | `shared/src/map/farm/props.ts`, `shared/src/props/placement.ts` | `tests/placement-unit.ts` |
 | A building or area | `shared/src/map/farm/` | `tests/map-validation.ts`, `tests/routes.ts` |
 | Machines, prisons, gates positions | `shared/src/map/farm/sitePositions.ts`, `shared/src/map/farm/objectives.ts` | `tests/round-unit.ts` |
@@ -39,6 +40,7 @@ Where things live. Important files only; paths are from the repository root.
 | `shared/src/types/player.ts` | Buttons, `MoveState`, network shapes | `Button`, `MoveState`, `NetRoomState`, `copyMoveState` |
 | `shared/src/protocols/messages.ts` | Wire messages and validation | `ClientMessage`, `ServerMessage`, `parseInputMessage` |
 | `shared/src/rules.ts` | Input permissions, carry pose | `allowedButtons`, `carryPose` |
+| `shared/src/headJump.ts` | Head-jump geometry for the server's rule and the client's cue: crown, reach, how far back the hunter is judged | `headJumpCrown`, `headJumpReach`, `headJumpRewind` |
 | `shared/src/social.ts` | Role picks, voice permission, dread curves | `voiceAllowed`, `dreadLevel` |
 | `shared/src/physics/world.ts` | Rapier world from a map | `initPhysics`, `createPhysicsWorld`, `collisionFingerprint` |
 | `shared/src/physics/movement.ts` | The one movement step, all forms | `stepMovement`, `knockOver`, `applyTipImpulse` |

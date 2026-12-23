@@ -26,12 +26,12 @@ import {
   type MoveState,
   type PhysicsWorld,
   type PushBody,
+  type Vec3,
 } from "@niddynight/shared";
 
 export interface Body {
   collider: RAPIER.Collider;
   state: MoveState;
-  spawnIndex: number;
   /** Human or the controlled prop: decides collider shape, movement tuning and camera height. */
   form: FormSpec;
   /** Server tick of the last form change (transform cooldown). */
@@ -60,16 +60,18 @@ export class PlayerBodies {
     const state = createMoveState(Math.fround(center.x), Math.fround(center.y), Math.fround(center.z));
     state.heading = Math.fround(heading);
     const collider = createFormCollider(this.phys, form, state.x, state.y, state.z);
-    const body: Body = { collider, state, spawnIndex: 0, form, lastFormChange: -Infinity };
+    const body: Body = { collider, state, form, lastFormChange: -Infinity };
     this.bodies.set(id, body);
     return body;
   }
 
-  spawn(id: string, spawnIndex: number): MoveState {
-    const state = createMoveState();
-    this.placeAtSpawn(state, spawnIndex);
+  /** A human body at a feet position, or at the lobby spawn point with that index (SpawnSystem picks a free one for the room). */
+  spawn(id: string, at: Vec3 | number): MoveState {
+    const points = this.map.spawnPoints;
+    const p = typeof at === "number" ? points[at % points.length] ?? [0, 0, 0] : at;
+    const state = createMoveState(Math.fround(p[0]), Math.fround(p[1] + PLAYER_CENTER_HEIGHT), Math.fround(p[2]));
     const collider = createFormCollider(this.phys, HUMAN_FORM, state.x, state.y, state.z);
-    this.bodies.set(id, { collider, state, spawnIndex, form: HUMAN_FORM, lastFormChange: -Infinity });
+    this.bodies.set(id, { collider, state, form: HUMAN_FORM, lastFormChange: -Infinity });
     return state;
   }
 
@@ -95,22 +97,25 @@ export class PlayerBodies {
     body.form = form;
     body.lastFormChange = tick;
     setColliderForm(body.collider, form);
-    const skillCd = body.state.skillCd;
+    const { skillCd, jumpHeld, airJumped } = body.state;
     Object.assign(body.state, state);
     // The skill cooldown survives a form change (transforming must not reset it); a skill in progress ends.
     body.state.skillCd = skillCd;
     body.state.skillTicks = 0;
+    // Nor does it give back a used air jump, or turn a held Jump into a fresh press.
+    body.state.jumpHeld = jumpHeld;
+    body.state.airJumped = airJumped;
     // A new form starts in its own pose (a human is never lying; a new copy stands upright).
     if (body.state.pose !== 0 && !(form.params.pose && state.pose)) body.state.pose = body.state.poseTicks = 0;
     body.collider.setTranslation({ x: state.x, y: state.y, z: state.z });
   }
 
-  /** `downed`: the player is down (crawls; see moveParams). */
-  step(id: string, input: MoveInput, dt: number, downed = false): MoveState | undefined {
+  /** `downed`: the player is down (crawls); `carrying`: a hunter with someone on their shoulder (slower). See moveParams. */
+  step(id: string, input: MoveInput, dt: number, downed = false, carrying = false): MoveState | undefined {
     const body = this.bodies.get(id);
     if (!body) return undefined;
     // A copy appears beside its original (PropSystem), and the original is as solid to it as to anyone.
-    stepMovement(this.phys, body.collider, body.state, input, dt, moveParams(body.form, downed));
+    stepMovement(this.phys, body.collider, body.state, input, dt, moveParams(body.form, downed, carrying));
     return body.state;
   }
 
@@ -179,24 +184,8 @@ export class PlayerBodies {
     body.collider.setTranslation({ x: s.x, y: s.y, z: s.z });
   }
 
-  /** Puts a (human) body back at its spawn point. */
-  respawn(id: string): void {
-    const body = this.bodies.get(id);
-    if (body) this.placeAtSpawn(body.state, body.spawnIndex);
-  }
-
   dispose(): void {
     this.bodies.clear();
     this.phys.dispose();
-  }
-
-  private placeAtSpawn(state: MoveState, spawnIndex: number): void {
-    const points = this.map.spawnPoints;
-    const p = points[spawnIndex % points.length] ?? [0, 0, 0];
-    state.x = Math.fround(p[0]);
-    state.y = Math.fround(p[1] + PLAYER_CENTER_HEIGHT);
-    state.z = Math.fround(p[2]);
-    state.vx = state.vy = state.vz = 0;
-    state.grounded = false;
   }
 }

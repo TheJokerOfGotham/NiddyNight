@@ -30,6 +30,8 @@ export interface MoveParams {
   groundDecel: number;
   airAccel: number;
   jumpSpeed: number;
+  /** Upward speed of the one extra jump in the air (disguised survivors); 0 = none. */
+  airJumpSpeed: number;
   /** Max body turn rate (rad/s) toward the view yaw while moving. Infinity = faces the camera instantly. */
   turnRate: number;
   /**
@@ -184,6 +186,7 @@ export const HUMAN_MOVE: MoveParams = {
   groundDecel: MOVEMENT.groundDecel,
   airAccel: MOVEMENT.airAccel,
   jumpSpeed: MOVEMENT.jumpSpeed,
+  airJumpSpeed: 0,
   turnRate: Infinity,
   minSlopeSlideDeg: 50,
   slopeKeepsSpeed: false,
@@ -217,6 +220,11 @@ export const HUNTER_MOVE: MoveParams = {
 
 /** Testing branch: the hunter with the "Short timers" room switch on. */
 export const HUNTER_MOVE_QUICK: MoveParams = { ...HUNTER_MOVE, skill: SLAM_SKILL_QUICK };
+
+/** The hunter with a survivor on their shoulder: BALANCE.carry.speedFactor of either speed. Chosen by moveParams(). */
+const carryMove = (m: MoveParams): MoveParams => ({ ...m, walkSpeed: m.walkSpeed * BALANCE.carry.speedFactor, sprintSpeed: m.sprintSpeed * BALANCE.carry.speedFactor });
+export const HUNTER_CARRY_MOVE: MoveParams = carryMove(HUNTER_MOVE);
+export const HUNTER_CARRY_MOVE_QUICK: MoveParams = carryMove(HUNTER_MOVE_QUICK);
 
 /** A driven vehicle's movement: no jumping, sprinting, tipping or skills. */
 function vehicleMove(v: VehicleParams): MoveParams {

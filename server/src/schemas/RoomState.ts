@@ -47,6 +47,9 @@ export const BodyState = schema(
     downed: t.boolean().default(false),
     /** C (Roll) held on the last step (a roll starts / ends on a fresh press; predicted). */
     rollHeld: t.boolean().default(false),
+    /** Jump held on the last step, and the prop's one air jump used since it last stood on something (predicted). */
+    jumpHeld: t.boolean().default(false),
+    airJumped: t.boolean().default(false),
     steer: t.float32().default(0),
     /** Driving: the body is the tractor (TRACTOR_FORM), or with `truck` the pickup (TRUCK_FORM). */
     driving: t.boolean().default(false),

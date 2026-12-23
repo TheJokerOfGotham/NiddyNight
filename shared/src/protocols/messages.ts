@@ -59,7 +59,7 @@ export const ServerMessage = {
   VoiceConfig: "voice_config",
   /** Hunter proximity level 0..PROXIMITY.levels (number), sent only to that survivor, only when it changes. */
   Dread: "dread",
-  /** To the hunter only: a number to send straight back (ClientMessage.ProbeReply), so the server knows their ping. */
+  /** To each player in a round: a number to send straight back (ClientMessage.ProbeReply), so the server knows their ping. */
   Probe: "probe",
 } as const;
 
@@ -164,6 +164,7 @@ export interface AttackMessage {
 }
 
 export interface HurtMessage {
+  /** Taken off the disguise if they wore one, else off milk and health. A break's penalty shows in `health`. */
   damage: number;
   health: number;
   /** Where the blow came from (hunter position), for the damage direction indicator. */
@@ -185,8 +186,10 @@ export interface HitMessage {
   /** What the hunter already receives: an entity key (copy or decoy), or a session id (human form). */
   target: string;
   damage: number;
-  /** Health left (of BALANCE.survivor.maxHealth), both as if they had drunk no milk: a decoy never has any. The disguise's own health is not told. */
+  /** What is left of the pool that was hit. A copy or decoy: the disguise's. Human form: health, as if they had drunk no milk. */
   health: number;
+  /** That pool when full: BALANCE.propHealth by the size of the prop, or BALANCE.survivor.maxHealth. */
+  max: number;
 }
 
 /** Why the server refused a prop action. Clients map these to short HUD hints. */

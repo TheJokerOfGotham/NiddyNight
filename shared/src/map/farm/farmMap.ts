@@ -159,9 +159,16 @@ function buildFarmMap(): MapDefinition {
     round: ROUND_SITES,
     interactives: FARM_INTERACTIVES,
     roleSpawns: {
-      // The hunter starts in the silo yard, the far north-east corner of the farm.
-      hunter: [[30.0, 0, -26.5]],
-      // Survivors start spread out: yard, farmhouse living room, barn, corn clearing, root cellar, stable.
+      // Each match draws one of these for the hunter, and survivors only from the points at least
+      // BALANCE.spawn.hunterDistance away from it. Checked by the map validation.
+      hunter: [
+        [30.0, 0, -26.5], // silo yard
+        [3.0, 0, -50.5], // between the orchard and the horses' field
+        [-38.0, 0, 16.0], // behind the farmhouse, west
+        [82.0, 0, 16.0], // south-east pasture
+        [52.0, 0, -30.0], // open pasture, west side
+      ],
+      // Spread over the farm, more than a full room needs: yard, farmhouse living room, barn, corn clearing, root cellar, stable.
       survivor: [
         [-2.0, 0, -3.0],
         [-21.0, HOUSE.floorY, 6.5],
@@ -170,6 +177,11 @@ function buildFarmMap(): MapDefinition {
         [-31.0, CELLAR.floorY, -6.0],
         // Milestone 8: the stable (the backyard spawn moved east).
         [60.0, 0, 3.5],
+        [-16.0, 0, -57.0], // north cornfield, on a lane
+        [5.0, 0, -77.0], // orchard, north end
+        [62.0, 0, -71.0], // dairy barn
+        [75.0, 0, -23.0], // by the chicken coop
+        [32.0, 0, 13.0], // open field south of the barn
       ],
     },
     areas: [

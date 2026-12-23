@@ -28,8 +28,9 @@ export function buildTerrain(): MapShape[] {
   ];
   for (const r of ring) out.push(block(r.minX, -1, r.minZ, r.maxX, 0, r.maxZ, C.earth, { ...groundExtra, collide: false }));
 
-  // Invisible boundary walls (the visible fence is decorative).
-  const H = 8, T = 1;
+  // Invisible boundary walls (the visible fence is decorative). Higher than a prop can get: their
+  // jumps take them onto the roofs, and from the dairy barn's over an 8 m wall.
+  const H = 24, T = 1;
   out.push(
     block(b.minX - T, 0, b.minZ - T, b.maxX + T, H, b.minZ, 0, { visible: false }),
     block(b.minX - T, 0, b.maxZ, b.maxX + T, H, b.maxZ + T, 0, { visible: false }),

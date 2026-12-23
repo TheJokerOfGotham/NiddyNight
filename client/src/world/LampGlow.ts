@@ -231,8 +231,11 @@ const FRAGMENT = /* glsl */ `
       k = e * e / (1.0 + 9.0 * d) * smoothstep(0.0, 1.0, vPlace.w);
     } else if (vKind < 1.5) {
       float e = max(0.0, 1.0 - u * u);
+      float dust = 0.0;
+      #ifndef INLINE
       // Slow swirls of dust in it.
-      float dust = sin(vAt.x * 2.1 + vAt.y * 1.3 + windTime * 0.15) * sin(vAt.z * 2.4 - vAt.y * 1.9 + windTime * 0.2) + 0.5 * sin(vAt.y * 4.3 + (vAt.x + vAt.z) * 1.7 + windTime * 0.25);
+      dust = sin(vAt.x * 2.1 + vAt.y * 1.3 + windTime * 0.15) * sin(vAt.z * 2.4 - vAt.y * 1.9 + windTime * 0.2) + 0.5 * sin(vAt.y * 4.3 + (vAt.x + vAt.z) * 1.7 + windTime * 0.25);
+      #endif
       k = e * e * smoothstep(0.0, 0.05, t) * (1.0 - t) * (1.0 - t * 0.5) / (1.0 + 1.5 * t) * (1.0 + 0.16 * dust) * smoothstep(0.0, 1.0, vPlace.w);
     } else {
       // Sharp at the sill, softer further out.
@@ -243,8 +246,8 @@ const FRAGMENT = /* glsl */ `
     #ifdef INLINE
     // Halos do the work of the bloom as well, which only High has.
     if (vKind < 0.5) c *= 1.6;
-    // What the light adds on screen to something about as dark as the night is.
-    c = 1.055 * (pow(c + 0.012, vec3(1.0 / 2.4)) - pow(0.012, 1.0 / 2.4));
+    // What the light adds on screen to something about as dark as the night is: 1.055 * (pow(c + 0.012, 1 / 2.4) - pow(0.012, 1 / 2.4)), to a fifth of a level.
+    c = 1.17027 * (sqrt(c + 0.009) - 0.0948683) - 0.19004 * c;
     // Eight bits, and nothing after this to hide the steps.
     c += (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.0;
     #endif

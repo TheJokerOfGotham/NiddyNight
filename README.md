@@ -1023,7 +1023,7 @@ when "guarded") is gone. Survivors answer a camping hunter differently now:
   one reusable mesh each; nothing is allocated per frame.
 - **Weather:** showers that come and go. Everything is derived from the server tick (`render/weather.ts`), so
   every player has the same night on every setting: cloud closes over the stars and the moon before the rain, each drop
-  stops at the roof above it, and the ground stays wet for about two minutes afterwards (Medium and High).
+  stops at the roof above it, and the ground stays wet for about two minutes afterwards (High).
 
 ### Voice chat
 
@@ -1239,10 +1239,12 @@ overrides it; the default is Medium):
 | Shadows of props and vehicles | blob | blob | moon, and the nearest 3 lamps |
 | View distance | 0.75× | 1× | 1.15× |
 | Fog | exponential | height fog | height fog |
-| Vegetation and ground clutter | 45% (clutter to 17 m) | 75% (27 m) | 100% (42 m) |
-| Short turf between the tufts | none | half, to 14 m | all, to 22 m |
+| Vegetation | 45% | 75% | 100% |
+| Stones, leaves and twigs on the ground | none | half, to 27 m | all, to 42 m |
+| Short turf between the tufts | none | none | to 17 m |
 | Rain: streaks / splashes | 900 / none | 1,700 / 400 | 2,400 / 700 |
-| Wet ground, ground mist | no | yes | yes |
+| Ground mist | no | yes | yes |
+| Wet ground | no | no | yes |
 | Post-processing | none (graded in the materials) | grade + vignette + FXAA | ambient occlusion + bloom + grade + vignette, 4× MSAA |
 | Map detail (bevels, trim, ground) | coarse | medium | fine |
 | Detail textures | 64 px | 128 px, 4× aniso | 256 px, 8× aniso |

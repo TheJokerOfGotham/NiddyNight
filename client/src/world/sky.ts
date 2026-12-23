@@ -115,7 +115,7 @@ function bakeDome(renderer: THREE.WebGLRenderer, zenith: THREE.Color, horizon: T
         gl_FragColor = vec4(c, 1.0);
       }`,
   });
-  return bakeCube(renderer, material);
+  return bakeCube(renderer, material, 512, THREE.HalfFloatType);
 }
 
 /** How thick the cloud is in every direction (x), and its grain (y). Unlit: the clouds move, the moon doesn't. */
@@ -133,13 +133,13 @@ function bakeClouds(renderer: THREE.WebGLRenderer): THREE.CubeTexture {
         float f = banks * 0.68 + billows * 0.32;
         gl_FragColor = vec4(clamp((f - 0.27) * 2.1, 0.0, 1.0), clamp((fbm(q * 5.0 + bend * 2.0 + 9.0) - 0.5) * 1.6 + 0.5, 0.0, 1.0), 0.0, 1.0);
       }`,
-  }));
+  }), 256, THREE.UnsignedByteType);
 }
 
 /** Draws a dome once into a cube map. */
-function bakeCube(renderer: THREE.WebGLRenderer, material: THREE.ShaderMaterial): THREE.CubeTexture {
+function bakeCube(renderer: THREE.WebGLRenderer, material: THREE.ShaderMaterial, size: number, type: THREE.TextureDataType): THREE.CubeTexture {
   const dome = new THREE.Mesh(new THREE.SphereGeometry(10, 48, 24), material);
-  const target = new THREE.WebGLCubeRenderTarget(512, { type: THREE.HalfFloatType, generateMipmaps: false, minFilter: THREE.LinearFilter });
+  const target = new THREE.WebGLCubeRenderTarget(size, { type, generateMipmaps: false, minFilter: THREE.LinearFilter });
   const scene = new THREE.Scene();
   scene.add(dome);
   const shadows = renderer.shadowMap.needsUpdate;

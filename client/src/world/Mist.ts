@@ -93,14 +93,19 @@ function blurRows(src: Float32Array<ArrayBuffer>): Float32Array<ArrayBuffer> {
   return out;
 }
 
+/** Octaves of the noise: how many lattice points across, and their values (asked for a million times, so written down once). */
+const LATTICE = [5, 10, 20, 40].map((n, o) => ({ n, at: Float32Array.from({ length: n * n }, (_, k) => hash((k % n) + o * 57, Math.floor(k / n), 91)) }));
+
 /** Four octaves of value noise that repeat at 0 and 1, stretched to about 0..1. */
 function tilingNoise(u: number, v: number): number {
   let sum = 0, amp = 0.5;
-  for (let o = 0, n = 5; o < 4; o++, n *= 2, amp *= 0.5) {
-    const x = u * n, y = v * n, i = Math.floor(x), j = Math.floor(y);
-    const s = THREE.MathUtils.smoothstep(x - i, 0, 1), t = THREE.MathUtils.smoothstep(y - j, 0, 1);
-    const at = (a: number, b: number) => hash((a % n) + o * 57, b % n, 91);
-    sum += amp * THREE.MathUtils.lerp(THREE.MathUtils.lerp(at(i, j), at(i + 1, j), s), THREE.MathUtils.lerp(at(i, j + 1), at(i + 1, j + 1), s), t);
+  for (const { n, at } of LATTICE) {
+    const x = u * n, y = v * n, i = Math.floor(x), j = Math.floor(y), i1 = (i + 1) % n, j0 = j * n, j1 = ((j + 1) % n) * n;
+    let s = x - i, t = y - j;
+    s *= s * (3 - 2 * s); t *= t * (3 - 2 * t);
+    const a = at[j0 + i]! + (at[j0 + i1]! - at[j0 + i]!) * s, b = at[j1 + i]! + (at[j1 + i1]! - at[j1 + i]!) * s;
+    sum += amp * (a + (b - a) * t);
+    amp *= 0.5;
   }
   return THREE.MathUtils.clamp((sum / 0.9375 - 0.5) * 1.7 + 0.5, 0, 1);
 }

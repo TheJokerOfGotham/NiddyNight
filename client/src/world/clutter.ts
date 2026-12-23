@@ -48,8 +48,9 @@ export class Clutter {
   }
 
   applyQuality(q: QualitySettings): void {
+    this.mesh.visible = q.clutter > 0;
     this.reach.value = q.grassDistance * 0.6;
-    this.mesh.geometry.setDrawRange(0, this.starts[Math.round((this.starts.length - 1) * q.vegetation)]!);
+    this.mesh.geometry.setDrawRange(0, this.starts[Math.round((this.starts.length - 1) * q.clutter)]!);
   }
 
   private material(): THREE.MeshLambertMaterial {

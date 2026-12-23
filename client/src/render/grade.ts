@@ -2,7 +2,7 @@
  * The night's colour grade: cool shadows, warmer lights, a little contrast, a little less saturation, and
  * highlights that roll off instead of clipping. Written once, in display (sRGB) space, where contrast
  * behaves perceptually. Medium and High run it in the post-processing pass (PostFX.ts); Low has no such
- * pass, so its materials do it as they write the pixel (heightFog.ts). Every setting shows the same
+ * pass, so its materials do it as they write the pixel (GRADE_LOW_GLSL, heightFog.ts). Every setting shows the same
  * night, and as dark as the others.
  *
  * The first part is linear, so it is one matrix. With l = luminance (0.2126, 0.7152, 0.0722):
@@ -23,5 +23,18 @@ vec3 nightGrade(vec3 c) {
   c *= mix(vec3(0.95, 0.995, 1.05), vec3(1.04, 1.0, 0.94), smoothstep(-0.1, 0.12, c.r - c.b));
   vec3 over = max(c - 0.7, 0.0), bent = c - over + over / (1.0 + over / 0.3);
   return mix(bent, c * (max(bent.r, max(bent.g, bent.b)) / max(max(c.r, max(c.g, c.b)), 0.001)), 0.5);
+}
+`;
+
+/**
+ * The same grade for Low, which runs it on every pixel it draws, hidden ones too: there the full one cost an
+ * integrated GPU 15% of its frame. One matrix, fitted to nightGrade() on pictures of the farm (on average 0.25 of 255
+ * levels apart, 1.4 at the 99th percentile), and a straight bend for what is brighter than a lit wall.
+ * Change one and fit the other again.
+ */
+export const GRADE_LOW_GLSL = /* glsl */ `
+vec3 nightGrade(vec3 c) {
+  c = max(mat3(vec3(1.08704, 0.03014, -0.04431), vec3(0.05361, 1.05597, 0.06152), vec3(-0.02722, 0.00406, 1.07535)) * c + vec3(-0.02245, -0.01923, -0.00941), 0.0);
+  return c - 0.5 * max(c - 0.7, 0.0);
 }
 `;

@@ -378,13 +378,13 @@ export const SWAY_IN_LAYER = 0.4;
 const CROWN_REACH = 0.16;
 
 /**
- * Rain on the map (Medium/High: AIR_MAP, heightFog.ts): what faces up under the open sky gets darker, more so in
+ * Rain on the map (High: WET_GROUND, heightFog.ts; it costs an integrated GPU 3% of its frame even when dry): what faces up under the open sky gets darker, more so in
  * patches, and takes on a cold sheen. Only for the map mesh: never props, so originals, copies and decoys can't differ.
  * The dark and the sheen about cancel out: a wet farm is as bright as a dry one.
  */
 const WET_SURFACE = /* glsl */ `
 #include <normal_fragment_maps>
-#ifdef AIR_MAP
+#ifdef WET_GROUND
 float wet = 0.0;
 if (airMist.z > 0.0) {
   // Up in view space is the second column of the view matrix.
@@ -397,7 +397,7 @@ if (airMist.z > 0.0) {
 }
 #endif`;
 const WET_SHEEN = /* glsl */ `
-#ifdef AIR_MAP
+#ifdef WET_GROUND
 if (wet > 0.0) {
   vec3 eye = normalize(cameraPosition - vAir);
   // The surface's own grain ripples the reflection.

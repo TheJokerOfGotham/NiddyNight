@@ -17,10 +17,15 @@ import { bareness, dryness, earthDistance } from "./ground.js";
 export function buildDecor(map: MapDefinition): THREE.InstancedMesh[] {
   const blockers = groundBlockers(map);
   return [
-    ...buildCorn(map, mulberry32(0x5eed)), ...buildGrass(map, mulberry32(0x6a55), blockers), ...buildTurf(map, mulberry32(0x7e4f), blockers), ...buildFlowers(map, mulberry32(0xf10e), blockers),
+    ...buildCorn(map, mulberry32(0x5eed)), ...buildGrass(map, mulberry32(0x6a55), blockers), ...buildFlowers(map, mulberry32(0xf10e), blockers),
     buildWeeds(map, mulberry32(0x3eed), blockers), buildFenceGrass(map, mulberry32(0xfe9ce), blockers),
     ...buildTrees(map, mulberry32(0x73ee)), buildDeadTrees(map, mulberry32(0xdead)),
   ].filter((o): o is THREE.InstancedMesh => o !== null);
+}
+
+/** The short turf (see plantTurf), for the settings that draw any: a third of a second of work the others needn't wait for. */
+export function buildTurf(map: MapDefinition): THREE.InstancedMesh[] {
+  return plantTurf(map, mulberry32(0x7e4f), groundBlockers(map));
 }
 
 /** Thins a decor mesh to what a quality level draws. */
@@ -29,9 +34,9 @@ export function applyVegetation(mesh: THREE.InstancedMesh, q: QualitySettings): 
   mesh.count = vegetationCount(mesh, fullCount, q);
   mesh.visible = mesh.count > 0;
   mesh.userData.drawn = mesh.count;
-  // The fill blades at the foot of a tuft come last in its geometry: Low leaves them out.
+  // The fill blades at the foot of a tuft and the cob of a corn stalk come last in their geometry: they go with the turf.
   if (baseIndices) mesh.geometry.setDrawRange(0, q.turf > 0 ? Infinity : baseIndices);
-  turfReach.value = q.grassDistance * 0.32;
+  turfReach.value = q.grassDistance * 0.24;
 }
 
 /** Instances of a decor mesh to draw at a quality level. Corn is cover: always all of it. */
@@ -198,7 +203,7 @@ function colored(g: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
  * held against the stem and a three-pronged tassel. Dark at the root, where little light gets in; the lowest leaf has withered. Kept light because it is instanced ~3,200 times. Corn is cover: the leaves hide as much
  * as the straight ones they replaced did.
  */
-function cornStalkGeometry(): THREE.BufferGeometry {
+function cornStalkGeometry(): Tuft {
   const l = new Leaves();
   for (let i = 0; i < 3; i++) {
     const a = (i * Math.PI * 2) / 3, at = (r: number, y: number) => [Math.cos(a) * r, y, Math.sin(a) * r] as const;
@@ -209,14 +214,15 @@ function cornStalkGeometry(): THREE.BufferGeometry {
     const c = Math.cos(yaw), s = Math.sin(yaw), at = (d: number, dy: number) => [c * d, y + dy, s * d] as const;
     l.blade([at(0, 0), at(len * 0.45, 0.07), at(len, -0.14)], [w * 0.75, w, 0], CORN_TONES[i]!);
   });
-  // The cob: a pale husk that ends in brown silk. As narrow as the stem and close to it: it hides next to nothing.
-  const c = Math.cos(0.7), s = Math.sin(0.7), at = (d: number, dy: number) => [c * d, 0.46 + dy, s * d] as const;
-  l.blade([at(0.03, 0), at(0.075, 0.06), at(0.085, 0.125)], [0, 0.075, 0], [0x5d6a30, 0xa9a45c, 0x6a4a2a]);
   for (let i = 0; i < 3; i++) {
     const yaw = i * 2.1 + 0.4, c = Math.cos(yaw), s = Math.sin(yaw);
     l.blade([[0, 0.96, 0], [c * 0.07, 1.12 - i * 0.02, s * 0.07]], [0.05, 0], [0x8f8a48, 0xc0a261]);
   }
-  return l.toGeometry();
+  const baseIndices = l.indices;
+  // The cob: a pale husk that ends in brown silk. As narrow as the stem and close to it: it hides next to nothing.
+  const c = Math.cos(0.7), s = Math.sin(0.7), at = (d: number, dy: number) => [c * d, 0.46 + dy, s * d] as const;
+  l.blade([at(0.03, 0), at(0.075, 0.06), at(0.085, 0.125)], [0, 0.075, 0], [0x5d6a30, 0xa9a45c, 0x6a4a2a]);
+  return { geometry: l.toGeometry(), baseIndices };
 }
 /** Height, heading, length and width of each leaf. */
 const CORN_LEAVES = [[0.24, 0, 0.55, 0.19], [0.42, 2.4, 0.54, 0.18], [0.58, 4.5, 0.47, 0.16], [0.74, 1.3, 0.38, 0.13]] as const;
@@ -240,7 +246,7 @@ function buildCorn(map: MapDefinition, rng: () => number): THREE.InstancedMesh[]
   // As tall as what you slide off: the corn rises from the paths to the middle of each stand.
   const stands = map.shapes.filter((s) => s.kind === "hip");
   const cornTop = (x: number, z: number) => stands.reduce((top, s) => Math.max(top, hipHeight(s, x, z)), map.decor.cornHeight);
-  const geometry = cornStalkGeometry();
+  const { geometry, baseIndices } = cornStalkGeometry();
   const material = plantMaterial({ still: 0.4, height: 2.6, reach: 0.17 }, true);
   let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
   for (const c of cells) {
@@ -258,6 +264,7 @@ function buildCorn(map: MapDefinition, rng: () => number): THREE.InstancedMesh[]
     const mesh = new THREE.InstancedMesh(geometry, material, Math.max(1, n));
     mesh.count = 0;
     mesh.name = `corn-${i}`;
+    mesh.userData.baseIndices = baseIndices;
     return mesh;
   });
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3();
@@ -339,7 +346,7 @@ function buildGrass(map: MapDefinition, rng: () => number, ground: GroundInfo): 
   return [...kinds, extra].map(finish);
 }
 
-/** A tuft's geometry and how much of it every quality level draws (applyVegetation). */
+/** A plant's geometry and how much of it every quality level draws (applyVegetation). */
 interface Tuft { geometry: THREE.BufferGeometry; baseIndices: number }
 function tufts(name: string, tuft: Tuft, material: THREE.Material, capacity: number): THREE.InstancedMesh {
   const mesh = instanced(name, tuft.geometry, material, capacity);
@@ -354,7 +361,7 @@ function fill(l: Leaves, count: number, turn: number): Tuft {
   return { geometry: l.toGeometry(), baseIndices };
 }
 
-/** Two curved and three straight blades (9 triangles), and seven low ones. */
+/** Two curved and three straight blades (9 triangles), and five low ones. */
 function uprightTuft(): Tuft {
   const l = new Leaves();
   grassBlade(l, 0.3, 0.42, 0.13, 0.05, GRASS_ROOT, GRASS_TIP);
@@ -362,11 +369,11 @@ function uprightTuft(): Tuft {
   grassBlade(l, 4.5, 0.33, 0.09, 0.046, GRASS_ROOT, 0x66793f, 0.03, true);
   grassBlade(l, 1.5, 0.27, 0.12, 0.046, GRASS_ROOT, 0x5f7340, 0.04, true);
   grassBlade(l, 3.6, 0.22, 0.13, 0.046, GRASS_ROOT, 0x74823f, 0.05, true);
-  return fill(l, 7, 0.9);
+  return fill(l, 5, 0.9);
 }
 
 /** The same number of blades, longer ones bowed out to all sides under their own weight. */
-function archingTuft(low = 7): Tuft {
+function archingTuft(low = 5): Tuft {
   const l = new Leaves();
   grassBlade(l, 1.1, 0.34, 0.27, 0.052, GRASS_ROOT, 0x8b9154, 0.03);
   grassBlade(l, 3.9, 0.3, 0.29, 0.05, GRASS_ROOT, GRASS_TIP, 0.03);
@@ -377,19 +384,19 @@ function archingTuft(low = 7): Tuft {
 }
 
 /** Side of a square of turf (m): drawn or skipped as one. */
-const TURF_SQUARE = 17;
+const TURF_SQUARE = 12;
 /** Most plants of short turf on a square metre. */
-const TURF_DENSITY = 9;
+const TURF_DENSITY = 7;
 
 /**
  * Short turf between the tufts, ankle-high: thick beside paths, fences and walls, where nobody walks, in drifts out in
  * the open, and none on trodden earth. There is a lot of it, so it is cut into squares; those out of view or out of
  * reach cost nothing, and it is only there near the camera.
  */
-function buildTurf(map: MapDefinition, rng: () => number, ground: GroundInfo): THREE.InstancedMesh[] {
+function plantTurf(map: MapDefinition, rng: () => number, ground: GroundInfo): THREE.InstancedMesh[] {
   if (map.decor.grassCount === 0) return [];
   const l = new Leaves();
-  for (let i = 0; i < 7; i++) grassBlade(l, i * 2.4, 0.13 - (i % 3) * 0.025, 0.05 + (i % 4) * 0.025, 0.026, 0x273a26, [0x55683a, 0x65743f, 0x788449][i % 3]!, 0.02 + (i % 3) * 0.045, true);
+  for (let i = 0; i < 5; i++) grassBlade(l, i * 2.4, 0.13 - (i % 3) * 0.025, 0.05 + (i % 4) * 0.025, 0.032, 0x273a26, [0x55683a, 0x65743f, 0x788449][i % 3]!, 0.02 + (i % 3) * 0.045, true);
   const geometry = l.toGeometry(), material = plantMaterial({ still: 0, height: 0.3, reach: 0.02 }, true, true);
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), tint = new THREE.Color();
   const out: THREE.InstancedMesh[] = [];

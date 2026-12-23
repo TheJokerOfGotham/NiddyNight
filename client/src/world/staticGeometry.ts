@@ -183,7 +183,7 @@ export function buildMapView(map: MapDefinition, models: (name: string) => THREE
       place(model, pos, yaw, scale);
       return;
     }
-    range(index, isSlender(shape) ? "light" : "full", () => addShape(b, shape, index, map.decor, solids, cover.hidden(drawn[index]!), detail !== "coarse"));
+    range(index, isSlender(shape) ? "light" : "full", () => addShape(b, shape, index, map.decor, solids, cover.hidden(drawn[index]!), detail));
   });
   trim.forEach((shape, i) => range(-1, isSlender(shape) ? "light" : "full", () => addShape(b, shape, 5000 + i, map.decor, solids, cover.hidden(drawn[plain.length + i]!))));
   for (const [i, s] of patches) range(i, "light", () => addPatch(b, s, i, floorColor(map, plain, s)));
@@ -240,8 +240,8 @@ function transformFor(shape: MapShape): THREE.Matrix4 {
   );
 }
 
-/** `solids` is only given for the client's map view: it turns the grain of posts and bevels free edges (`bevel`; without it, the ground is coarser too). */
-function addShape(b: Builder, shape: MapShape, index: number, decor: DecorDefinition, solids?: Occluders, hidden: readonly boolean[] = [], bevel = true): void {
+/** `solids` is only given for the client's map view: it turns the grain of posts and bevels free edges (not at the coarsest `detail`). */
+function addShape(b: Builder, shape: MapShape, index: number, decor: DecorDefinition, solids?: Occluders, hidden: readonly boolean[] = [], detail: MapDetail = "medium"): void {
   b.surface = surfaceOf(shape);
   b.turned = false;
   const m = transformFor(shape);
@@ -250,8 +250,8 @@ function addShape(b: Builder, shape: MapShape, index: number, decor: DecorDefini
   const P = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z).applyMatrix4(m);
 
   if (shape.kind === "box") {
-    if (solids && shape.surface !== "ground") chamferedBox(b, shape, index, m, solids, hidden, isRoof(shape), bevel);
-    else addBox(b, shape, index, m, center, base, decor, bevel ? undefined : 1.3);
+    if (solids && shape.surface !== "ground") chamferedBox(b, shape, index, m, solids, hidden, isRoof(shape), detail !== "coarse");
+    else addBox(b, shape, index, m, center, base, decor, detail);
     return;
   }
   // Tree trunks and round posts: the grain runs up them.
@@ -340,7 +340,7 @@ function addShape(b: Builder, shape: MapShape, index: number, decor: DecorDefini
 
 function addBox(
   b: Builder, shape: BoxShape, index: number, m: THREE.Matrix4, center: THREE.Vector3, base: THREE.Color,
-  decor: DecorDefinition, finest?: number,
+  decor: DecorDefinition, detail: MapDetail,
 ): void {
   const [sx, sy, sz] = shape.size.map((s) => s / 2) as [number, number, number];
   const P = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z).applyMatrix4(m);
@@ -369,5 +369,5 @@ function addBox(
     return;
   }
 
-  addGroundTop(b, shape, P, center, top, decor, finest);
+  addGroundTop(b, shape, P, center, top, decor, detail);
 }

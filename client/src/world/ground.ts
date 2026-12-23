@@ -1,11 +1,12 @@
 import * as THREE from "three";
 import type { BoxShape, DecorDefinition, Rect } from "@niddynight/shared";
 import { SURFACE_TILE, surfaceIndex } from "../render/detailTextures.js";
+import type { MapDetail } from "./bake.js";
 import type { Builder } from "./staticGeometry.js";
 import { hash, shade } from "./shading.js";
 
-/** Ground cells (m): open grass (Low, then the others), the scenery outside the fence, the finest ones along the edge of a path, and in wheel ruts. */
-const CELL = 2.6, OPEN_CELL = 1.3, FAR_CELL = 8, FINE_CELL = 0.65, RUT_CELL = 0.325;
+/** Ground cells (m): open grass (High has the smaller ones), the scenery outside the fence, the finest ones along the edge of a path (Low, then the others), and in wheel ruts (High). */
+const CELL = 2.6, OPEN_CELL = 1.3, FAR_CELL = 8, COARSE_CELL = 1.3, FINE_CELL = 0.65, RUT_CELL = 0.325;
 const DIRT = new THREE.Color(0x5f4b36), RUT = new THREE.Color(0x35281d), DUST = new THREE.Color(0x7b6546), MUD = new THREE.Color(0x3a2e24);
 const DRY_GRASS = new THREE.Color(0x605e36), DEEP_GRASS = new THREE.Color(0x1f3d2a), EARTH = new THREE.Color(0x352b20);
 /** Ploughed earth under the corn: as light as the meadow round it, so nobody stands out more in front of it than before. */
@@ -14,16 +15,16 @@ const TILLED = new THREE.Color(0x4f4029), STRAW = new THREE.Color(0x9a8246);
 /**
  * Ground top: the same plane as the flat face it replaces (it is the collision), coloured per vertex.
  * Cells are split only where bare earth meets grass, and the vertices there slide along the plane onto
- * the wobbling edge, so paths read as worn, not as triangles. `finest`: size of the smallest cells (m).
+ * the wobbling edge, so paths read as worn, not as triangles. `detail`: how small the cells get.
  */
 export function addGroundTop(
   b: Builder, shape: BoxShape, P: (x: number, y: number, z: number) => THREE.Vector3, _center: THREE.Vector3, top: THREE.Color,
-  decor: DecorDefinition, finest = FINE_CELL,
+  decor: DecorDefinition, detail: MapDetail,
 ): void {
   const [sx, sy, sz] = shape.size.map((s) => s / 2) as [number, number, number];
-  const fine = finest <= FINE_CELL;
+  const fine = detail === "fine";
   const cell = shape.collide === false ? FAR_CELL : fine ? OPEN_CELL : CELL;
-  if (fine && cell !== FAR_CELL) finest = RUT_CELL;
+  const finest = detail === "coarse" ? COARSE_CELL : fine && cell !== FAR_CELL ? RUT_CELL : FINE_CELL;
   const levels = Math.ceil(Math.log2(cell / finest)), L = 1 << levels; // finest steps along one cell
   const nx = Math.max(1, Math.ceil((sx * 2) / cell)), nz = Math.max(1, Math.ceil((sz * 2) / cell));
   const maxI = nx * L, maxJ = nz * L;

@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { COWS, HORSES, type MapDefinition } from "@niddynight/shared";
-import { applyVegetation, buildDecor } from "./decor.js";
+import { applyVegetation, buildDecor, buildTurf } from "./decor.js";
 import { Clutter } from "./clutter.js";
 import { updateWind } from "../render/wind.js";
 import { PropView } from "./PropView.js";
@@ -109,17 +109,22 @@ export function buildEnvironment(scene: THREE.Scene, renderer: THREE.WebGLRender
   glow.name = "map-emissive";
   scene.add(glow);
 
-  for (const obj of buildDecor(map)) {
+  const decorMeshes: THREE.InstancedMesh[] = [];
+  const addDecor = (obj: THREE.InstancedMesh) => {
     obj.matrixAutoUpdate = false;
     obj.userData.decor = true;
-    obj.userData.fullCount = (obj as THREE.InstancedMesh).count;
+    obj.userData.fullCount = obj.count;
     scene.add(obj);
+    decorMeshes.push(obj);
+  };
+  for (const obj of buildDecor(map)) {
+    addDecor(obj);
     shadows.addFarm(obj);
   }
+  let turfPlanted = false;
 
-  // Stones, leaves, twigs and straw on the ground.
-  const clutter = new Clutter(map);
-  scene.add(clutter.mesh);
+  // Stones, leaves, twigs and straw on the ground, once a setting asks for them.
+  let clutter: Clutter | null = null;
 
   // Props: one batched draw call with an identical copy of the map material. (A separate material
   // object only because BatchedMesh compiles its own shader variant: sharing one material made
@@ -147,7 +152,6 @@ export function buildEnvironment(scene: THREE.Scene, renderer: THREE.WebGLRender
   scene.add(rain.mesh, rain.splashes);
   let weatherTime = 0;
 
-  const decorMeshes = scene.children.filter((o): o is THREE.InstancedMesh => (o as THREE.InstancedMesh).isInstancedMesh && o.userData.decor === true);
   const baseFog = (scene.fog as THREE.FogExp2).density;
   let textureSize = 0;
   // Decorative GLB assets, loaded after the scene is up (progressive), each with an in-code fallback.
@@ -252,14 +256,19 @@ export function buildEnvironment(scene: THREE.Scene, renderer: THREE.WebGLRender
       world.build(map, q.mapDetail);
       shadows.addFarm(world);
     }
-    setAir(q.heightFog, q.post === "none", scene);
+    setAir(q.heightFog, q.post === "none", q.wetGround, scene);
     setShadowFilter(q.shadowFilter);
     (scene.fog as THREE.FogExp2).density = baseFog / q.viewDistance;
+    if (q.turf > 0 && !turfPlanted) {
+      turfPlanted = true;
+      buildTurf(map).forEach(addDecor);
+    }
     for (const m of decorMeshes) {
       // Corn is gameplay cover: always full. Grass, weeds and trees thin out on lower settings.
       applyVegetation(m, q);
     }
-    clutter.applyQuality(q);
+    if (q.clutter > 0 && !clutter) scene.add((clutter = new Clutter(map)).mesh);
+    clutter?.applyQuality(q);
     // Props and vehicles cast real shadows only when everything does (originals and copies alike); otherwise blob shadows.
     blobs.enabled = q.dynamicShadows !== "all";
     lights.glow.setInline(q.post === "none");

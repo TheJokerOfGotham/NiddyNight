@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { GRADE_GLSL } from "./grade.js";
+import { GRADE_LOW_GLSL } from "./grade.js";
 import { MIST_TILE, weather } from "./weather.js";
 import { airGlsl } from "../world/Mist.js";
 
@@ -48,12 +48,14 @@ if (airMist.w > 0.0 && vAir.y < ${MIST_TOP.toFixed(2)}) {
   }
 }`;
 
-let height = false, inline = false;
+let height = false, inline = false, wettable = false;
 
-export function setAir(heightFog: boolean, inlineGrade: boolean, scene: THREE.Scene): void {
-  if (heightFog === height && inlineGrade === inline) return;
+/** `wetGround` needs the height fog: it reads the same texture. */
+export function setAir(heightFog: boolean, inlineGrade: boolean, wetGround: boolean, scene: THREE.Scene): void {
+  if (heightFog === height && inlineGrade === inline && wetGround === wettable) return;
   height = heightFog;
   inline = inlineGrade;
+  wettable = wetGround;
   const chunk = { ...ORIGINAL };
   let mix: string = MIX;
   if (heightFog) {
@@ -61,13 +63,13 @@ export function setAir(heightFog: boolean, inlineGrade: boolean, scene: THREE.Sc
     chunk.fog_pars_vertex += "\n#ifdef USE_FOG\nvarying vec3 vAir;\n#endif\n";
     // Back from the camera to the world: a rotation, so its transpose undoes it.
     chunk.fog_vertex += "\n#ifdef USE_FOG\nvAir = cameraPosition + mvPosition.xyz * mat3(viewMatrix);\n#endif\n";
-    // AIR_MAP also tells applyDetail() that it can wet the ground.
-    chunk.fog_pars_fragment += `\n#ifdef USE_FOG\n#define AIR_MAP\nvarying vec3 vAir;\nuniform vec4 airMist;\nuniform sampler2D airMap;${airGlsl()}\n#endif\n`;
+    // WET_GROUND is for applyDetail().
+    chunk.fog_pars_fragment += `\n#ifdef USE_FOG${wetGround ? "\n#define WET_GROUND" : ""}\nvarying vec3 vAir;\nuniform vec4 airMist;\nuniform sampler2D airMap;${airGlsl()}\n#endif\n`;
     mix = `fogFactor = clamp(fogFactor * mix(${HIGH.toFixed(3)}, ${(1 + GROUND).toFixed(3)}, exp(-max(vAir.y, 0.0) / ${FALLOFF.toFixed(3)})), 0.0, 1.0);${MIST_GLSL}\n${mix}`;
     mix += `\ngl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor * ${MIST_LIGHT.toFixed(2)}, mist );`;
   }
   if (inlineGrade) {
-    chunk.colorspace_pars_fragment += GRADE_GLSL;
+    chunk.colorspace_pars_fragment += GRADE_LOW_GLSL;
     const out = "gl_FragColor = linearToOutputTexel( gl_FragColor );\ngl_FragColor.rgb = nightGrade( gl_FragColor.rgb );";
     // A fogged material reaches its fog after this chunk: it leaves the conversion to that.
     chunk.colorspace_fragment = `#ifndef USE_FOG\n${out}\n#endif\n`;

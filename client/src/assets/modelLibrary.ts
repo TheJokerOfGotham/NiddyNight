@@ -12,7 +12,7 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 const BUNDLES = [
   "props/props-house.glb", "props/props-yard.glb",
   "environment/interior.glb", "environment/machinery.glb", "environment/nature.glb", "environment/buildings.glb",
-  "characters/animals.glb", "characters/people.glb", "characters/cow.glb", "characters/horse.glb",
+  "characters/animals.glb", "characters/people.glb", "characters/cow.glb", "characters/horse.glb", "characters/dog.glb",
 ];
 /** Give up on a bundle after this long without a single byte: a slow line gets its time, a dead one doesn't hold the game up. */
 const STALLED_MS = 8000;

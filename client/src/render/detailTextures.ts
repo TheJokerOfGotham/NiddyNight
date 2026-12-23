@@ -78,6 +78,44 @@ function field(freqX: number, freqY: number, octaves: number, seed: number): Flo
   return out;
 }
 
+/**
+ * Uneven cells, `n` to a side, tileable: for each pixel the distance to the middle of its cell and to the border
+ * with the next one (both in cells), a number that names the cell, and how far up (v) in the cell it lies.
+ */
+function cells(n: number, seed: number): { middle: Float32Array; border: Float32Array; id: Float32Array; up: Float32Array } {
+  const middle = new Float32Array(SIZE * SIZE), border = new Float32Array(SIZE * SIZE), id = new Float32Array(SIZE * SIZE), up = new Float32Array(SIZE * SIZE);
+  for (let y = 0, k = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++, k++) {
+    const u = ((x + 0.5) / SIZE) * n, v = ((y + 0.5) / SIZE) * n, a = Math.floor(u), b = Math.floor(v);
+    let best = 9, second = 9;
+    for (let j = b - 1; j <= b + 1; j++) for (let i = a - 1; i <= a + 1; i++) {
+      const mi = mod(i, n), mj = mod(j, n), dx = u - i - 0.15 - 0.7 * hash(mi, mj, seed), dy = v - j - 0.15 - 0.7 * hash(mi, mj, seed + 1), d = Math.hypot(dx, dy);
+      if (d < best) { second = best; best = d; id[k] = hash(mi, mj, seed + 2); up[k] = dy; } else if (d < second) second = d;
+    }
+    middle[k] = best; border[k] = (second - best) / 2;
+  }
+  return { middle, border, id, up };
+}
+
+/**
+ * Blades or straws lying over each other: `count` thin strokes, each its own tone, light along one side, with a
+ * shadow under it. 0 = nothing there, otherwise about -1..1. `along`: the way they lie (radians) and how far they stray from it.
+ */
+function strokes(count: number, length: number, along: readonly [number, number], seed: number): Float32Array {
+  const out = new Float32Array(SIZE * SIZE);
+  for (let s = 0; s < count; s++) {
+    const h = (k: number) => hash(s, k, seed), a = along[0] + (h(1) - 0.5) * 2 * along[1], c = Math.cos(a), n = Math.sin(a), l = length * (0.5 + h(2)), tone = h(3) * 1.3 - 0.45;
+    const x0 = h(4) * SIZE, y0 = h(5) * SIZE, bend = (h(6) - 0.5) * 0.5;
+    for (let d = 0; d < l; d += 0.7) {
+      const t = d / l, off = bend * d * t, x = x0 + c * d - n * off, y = y0 + n * d + c * off;
+      // Darker towards the root, a pixel of shadow beside it.
+      const at = (dx: number, dy: number) => mod(Math.floor(y + dy), SIZE) * SIZE + mod(Math.floor(x + dx), SIZE);
+      out[at(1, 1)] = -0.75;
+      out[at(0, 0)] = tone * (0.45 + 0.55 * t) - 0.25 * (1 - t);
+    }
+  }
+  return out;
+}
+
 // ------------------------------------------------------------------ patterns
 
 /** Value of the pattern at (u, v), pixel i: 0..1, 0.5 = the vertex colour as it is. v points up a wall. */
@@ -192,22 +230,30 @@ const PATTERNS: Record<Surface, Recipe> = {
         - (hash(Math.floor(u * 96), Math.floor(v * 96), 73) > 0.985 ? 0.12 : 0);
     },
   },
+  // Trodden clods with cracks between them where it has dried, grit, and pebbles lit from one side.
   soil: {
     mean: 0.495,
     make: () => {
-      const clod = field(6, 6, 5, 81), fine = field(40, 40, 2, 83);
-      return (u, v, i) => {
-        const cu = u * 26, cv = v * 26, a = Math.floor(cu), b = Math.floor(cv), h = hash(a, b, 82);
-        const d = Math.hypot(cu - a - 0.3 - 0.4 * hash(a, b, 84), cv - b - 0.3 - 0.4 * hash(a, b, 85));
-        const pebble = h > 0.9 ? 0.2 * (1 - ramp(0.12, 0.26, d)) : 0;
-        return 0.5 + clod[i]! * 0.5 + fine[i]! * 0.18 + pebble;
+      const rough = field(6, 6, 5, 81), fine = field(64, 64, 2, 83), dry = field(3, 3, 2, 86), clod = cells(13, 84), stone = cells(26, 87);
+      return (_u, _v, i) => {
+        const patch = ramp(-0.12, 0.1, dry[i]!), edge = clod.border[i]! + rough[i]! * 0.5;
+        const crack = -0.17 * patch * (1 - ramp(0, 0.09, edge)), body = patch * ((clod.id[i]! - 0.5) * 0.1 + 0.14 * clod.up[i]! * (1 - ramp(0.05, 0.35, edge)));
+        let v = 0.5 + rough[i]! * 0.5 + fine[i]! * 0.3 + crack + body;
+        if (stone.id[i]! > 0.84) {
+          const r = 0.16 + (stone.id[i]! - 0.84) * 1.1, d = stone.middle[i]!;
+          v = d < r ? 0.66 + stone.up[i]! * 0.9 + fine[i]! * 0.2 : v - 0.24 * (1 - ramp(r, r + 0.14, d));
+        }
+        return v;
       };
     },
   },
-  // Short strokes, denser in patches.
+  // Short blades lying every way over darker ground, thicker in tufts.
   grass: {
     mean: 0.498,
-    make: () => { const blade = field(56, 14, 2, 91), patch = field(3, 3, 4, 92), tuft = field(12, 9, 3, 93); return (_u, _v, i) => 0.5 + blade[i]! * 0.26 + patch[i]! * 0.26 + tuft[i]! * 0.2; },
+    make: () => {
+      const blade = strokes(4200, 15, [0, Math.PI], 91), patch = field(4, 4, 3, 92), tuft = field(14, 14, 3, 93), fine = field(64, 64, 1, 94);
+      return (_u, _v, i) => 0.5 + blade[i]! * 0.24 * (0.7 + tuft[i]! * 1.4) + patch[i]! * 0.2 + tuft[i]! * 0.42 + fine[i]! * 0.12;
+    },
   },
   fabric: {
     mean: 0.507,
@@ -225,11 +271,12 @@ const PATTERNS: Record<Surface, Recipe> = {
       return (_u, _v, i) => 0.55 + brush[i]! * 0.12 + dull[i]! * 0.18 + rust[i]! * 0.12 + (scratch[i]! > 0.42 ? 0.07 : 0);
     },
   },
+  // Straws pressed together, most of them lying one way, with dark gaps between the wads.
   hay: {
     mean: 0.518,
     make: () => {
-      const bend = field(4, 4, 2, 131), tuft = field(12, 12, 3, 132);
-      return (u, v, i) => 0.52 + Math.sin((u * 30 + v * 6 + bend[i]! * 3) * Math.PI * 2) * 0.12 + tuft[i]! * 0.35;
+      const lain = strokes(1700, 34, [0.25, 0.4], 131), across = strokes(500, 24, [1.7, 0.7], 133), tuft = field(12, 12, 3, 132), wad = field(4, 7, 2, 134);
+      return (_u, _v, i) => 0.52 + (across[i]! || lain[i]!) * 0.22 + tuft[i]! * 0.26 + wad[i]! * 0.2;
     },
   },
   // Glazed tiles: each a shade off the next, a lit upper edge, dirty grout.

@@ -43,6 +43,10 @@ The same scripts run in an open Blender through the Blender MCP server: put `ble
   proud (a tap, a handle) in while it rolls, and leaves the keg's cradle behind.
 - The pickup is one body (`truck_body`) and the parts that shake loose, each about its own pivot in `TruckView`:
   `truck_bumper`, `truck_lamp`, `truck_door`, `truck_exhaust`, `truck_wheel_0` to `_3` (four odd wheels, on purpose).
+- Fittings of buildings (`buildings.py`: lamps, gutters, shutters, ivy, repairs) have no collision. They are placed by
+  `MODELS` in `architecture.ts`, lie within 0.25 m of a wall or over 2.3 m, and never look like a prop or something to
+  use. Wall pieces have their origin on the wall and face -Z; lamp fittings have it in the middle of the glowing cube
+  and leave its sides open. What is close to a lamp must be dark, or it glares on High only (bloom).
 - `npm run test:fit` lists where a model and its collision part ways (3 to 6 minutes; `--no-map`, `--all`). It is a
   survey to read, not a pass or fail.
 - three.js strips dots from node names; `modelLibrary.ts` reads the original from `userData.name`.
@@ -58,8 +62,10 @@ is waited for. New files in `client/public/assets` loaded by anything else must 
 
 `staticGeometry.ts` merges shapes and models into 12 chunks at one of three detail levels (`mapDetail`), so whatever
 is out of view is skipped. `architecture.ts` adds trim, `chamfer.ts` bevels, `bake.ts` and `occlusion.ts` the baked
-contact shading, `flush.ts` drops hidden faces and separates coincident ones, `ground.ts` draws the terrain. `patches.ts` draws
-puddles and straw, recognised by shape, colour, height and `collide: false`: a new one in the map must match.
+contact shading and the weathering, `flush.ts` drops hidden faces and separates coincident ones, `ground.ts` draws the terrain. `patches.ts` draws
+puddles and straw, `clutter.ts` strews stones, leaves and twigs (one mesh, under 0.12 m, off doors and objectives). Puddles and straw are recognised by shape, colour, height and `collide: false`: a new one in the map must match.
+`architecture.ts` tells `bake.ts` where the weather gets at the outside walls (`noteWear`): eaves, sills, foundations and
+rusty or smoking fittings. A new building or fitting needs its line in `WORN` or `STAINS`.
 Wind speeds in `wind.ts` must be multiples of 0.05 rad/s, or plants jump when its clock wraps.
 
 ## Budgets

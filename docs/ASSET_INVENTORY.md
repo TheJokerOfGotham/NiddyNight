@@ -17,7 +17,7 @@ What is drawn, where it comes from and what state it was in before the visual ov
 | Survivor and hunter | `client/src/player/CharacterRig.ts` | One skinned mesh each | Good design and animation, all boxes |
 | Dog, horses, cows | `DogView`, `HorseView`, `CowView` | One skinned mesh each | Boxy, readable |
 | Wind pump, weather vane | `client/src/assets/kits.ts` | GLB with fallback | Fine in silhouette |
-| Sky, moon, stars, fog, rain | `Environment.ts`, `heightFog.ts`, `Rain.ts` | Shader dome and points | Strong mood; empty sky |
+| Sky, moon, stars, moving clouds, fog, ground mist, rain | `sky.ts`, `heightFog.ts`, `Mist.ts`, `Rain.ts`, `weather.ts` | Shader dome (two baked cube maps) and points | Strong mood; clouds close up when it rains |
 | Surface patterns (16) | `client/src/render/detailTextures.ts` | One texture array | Good; the wallpaper stain visibly repeats |
 | Lamps and lighting | `LightView`, `farmMap.ts` | Up to 6 / 8 / 10 point lights | Best part of the old look |
 

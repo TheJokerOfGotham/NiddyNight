@@ -42,7 +42,9 @@ No gloss, normal maps, transparency or per-object materials.
 - Each building has a few warm lamps; the light falls off before the corners, so there is somewhere to hide.
 - Every graphics setting is equally dark (mean brightness within about 10%), because hiding depends on it.
 - Fog closes the distance in the horizon colour. Tree line, silos and roofs read as silhouettes.
-- Bloom only on lamps, lit windows and the moon.
+- Bloom only on lamps and the moon. The haze round a lamp or window is `LampGlow`, faint and the same on every setting.
+- Weather changes the mood, never the light: overcast and rain are as bright as a clear night.
+- Mist stays below the knee. Only the map gets wet, never a prop: nothing may tell a copy from an original.
 
 ## Characters
 

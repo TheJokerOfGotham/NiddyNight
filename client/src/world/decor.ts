@@ -4,10 +4,10 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { hipHeight, insideRect, propType, type MapDefinition, type Rect } from "@niddynight/shared";
 import { modelGeometry } from "../assets/modelLibrary.js";
 import type { QualitySettings } from "../core/quality.js";
-import { bareness, dryness } from "./ground.js";
+import { bareness, dryness, earthDistance } from "./ground.js";
 
 /**
- * Visual-only vegetation, instanced (one draw call per kind). Positions come
+ * Visual-only vegetation, instanced (one draw call per kind, and one per piece of the corn and turf in view). Positions come
  * from a seeded RNG over the map's decor description, so every client
  * generates the identical field. Corn collision is NOT here: it is the
  * invisible blocks in the map (`hip` shapes), covering the same cells the stalks fill and as tall.
@@ -23,10 +23,26 @@ export function buildDecor(map: MapDefinition): THREE.InstancedMesh[] {
   ].filter((o): o is THREE.InstancedMesh => o !== null);
 }
 
+/** The short turf (see plantTurf), for the settings that draw any: a third of a second of work the others needn't wait for. */
+export function buildTurf(map: MapDefinition): THREE.InstancedMesh[] {
+  return plantTurf(map, mulberry32(0x7e4f), groundBlockers(map));
+}
+
+/** Thins a decor mesh to what a quality level draws. */
+export function applyVegetation(mesh: THREE.InstancedMesh, q: QualitySettings): void {
+  const { fullCount, baseIndices } = mesh.userData as { fullCount: number; baseIndices?: number };
+  mesh.count = vegetationCount(mesh, fullCount, q);
+  mesh.visible = mesh.count > 0;
+  mesh.userData.drawn = mesh.count;
+  // The fill blades at the foot of a tuft and the cob of a corn stalk come last in their geometry: they go with the turf.
+  if (baseIndices) mesh.geometry.setDrawRange(0, q.turf > 0 ? Infinity : baseIndices);
+  turfReach.value = q.grassDistance * 0.24;
+}
+
 /** Instances of a decor mesh to draw at a quality level. Corn is cover: always all of it. */
-export function vegetationCount(mesh: THREE.InstancedMesh, q: QualitySettings): number {
-  const { fullCount } = mesh.userData as { fullCount: number };
+function vegetationCount(mesh: THREE.InstancedMesh, fullCount: number, q: QualitySettings): number {
   if (mesh.name.startsWith("corn")) return fullCount;
+  if (mesh.name.startsWith("turf")) return Math.round(fullCount * q.turf);
   if (mesh.name.endsWith("-extra")) return q.vegetation >= 1 ? fullCount : 0;
   return Math.max(1, Math.round(fullCount * q.vegetation));
 }
@@ -37,15 +53,18 @@ export function vegetationCount(mesh: THREE.InstancedMesh, q: QualitySettings): 
  * The one material kind of all vegetation: vertex colours, and a slow sway in the vertex shader that grows with
  * the height above `still` (m) up to `reach` metres at `height`. Shadows are baked once, so stems stay put at the foot.
  * `soft`: blades and leaves are lit by their own normals from both sides (they point up), like the ground they grow from.
+ * `near`: plants shrink into the ground towards `turfReach`, so where they end can't be seen.
  */
-function plantMaterial(sway: { still: number; height: number; reach: number }, soft = false): THREE.MeshLambertMaterial {
+function plantMaterial(sway: { still: number; height: number; reach: number }, soft = false, near = false): THREE.MeshLambertMaterial {
   const material = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: !soft, side: soft ? THREE.DoubleSide : THREE.FrontSide });
   const f = (v: number) => v.toFixed(4);
   material.onBeforeCompile = (shader) => {
     shader.uniforms.windTime = wind;
+    if (near) shader.uniforms.turfReach = turfReach;
     shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "#include <common>\n" + WIND_GLSL)
+      .replace("#include <common>", "#include <common>\n" + (near ? "uniform float turfReach;\n" : "") + WIND_GLSL)
       .replace("#include <project_vertex>", `
+        ${near ? "transformed *= 1.0 - smoothstep(turfReach * 0.6, turfReach, distance(instanceMatrix[3].xz, cameraPosition.xz));" : ""}
         vec4 mvPosition = instanceMatrix * vec4(transformed, 1.0);
         float swayAt = max(mvPosition.y - ${f(sway.still)}, 0.0) * ${f(1 / (sway.height - sway.still))};
         mvPosition.xz += windAt(instanceMatrix[3].xz, dot(instanceMatrix[3].xz, vec2(2.7, 3.9))) * swayAt * swayAt * ${f(sway.reach)};
@@ -53,15 +72,18 @@ function plantMaterial(sway: { still: number; height: number; reach: number }, s
         gl_Position = projectionMatrix * mvPosition;`);
     if (soft) shader.fragmentShader = shader.fragmentShader.replace("#include <normal_fragment_begin>", "vec3 normal = normalize(vNormal);\nvec3 nonPerturbedNormal = normal;");
   };
-  material.customProgramCacheKey = () => `niddy-plant-${sway.still}-${sway.height}-${sway.reach}-${soft}`;
+  material.customProgramCacheKey = () => `niddy-plant-${sway.still}-${sway.height}-${sway.reach}-${soft}-${near}`;
   return material;
 }
+
+/** How far short turf is drawn (m). */
+const turfReach = { value: 0 };
 
 /**
  * Thin leaves as flat strips: indexed, so a blade of three triangles costs five vertices. Every strip has a
  * colour from root to tip and a normal that points up and a little outwards.
  */
-class Leaves {
+export class Leaves {
   private readonly pos: number[] = [];
   private readonly nrm: number[] = [];
   private readonly col: number[] = [];
@@ -93,6 +115,9 @@ class Leaves {
     return this;
   }
 
+  /** Indices so far: what is added after this is extra. */
+  get indices(): number { return this.idx.length; }
+
   toGeometry(): THREE.BufferGeometry {
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.Float32BufferAttribute(this.pos, 3));
@@ -111,10 +136,11 @@ function grassBlade(l: Leaves, yaw: number, h: number, lean: number, width: numb
   else l.blade([at(0, 0), at(lean * 0.3, h * 0.58), at(lean, h)], [width, width * 0.72, 0], [root, new THREE.Color(root).lerp(new THREE.Color(tip), 0.55).getHex(), tip]);
 }
 
-const GRASS_ROOT = 0x22341f, GRASS_TIP = 0x6f7d40;
+/** Nearly the colour of the ground's own shade at the root, so a tuft sits in the ground; pale where the moon catches the tips. */
+const GRASS_ROOT = 0x1d2e1f, GRASS_TIP = 0x7f8c50;
 
 /** Where one plant may grow: open ground, clear of everything standing on it, of corn, and of trodden earth. */
-function plantable(map: MapDefinition, ground: GroundInfo, x: number, z: number, room: number, inset = 0.3): boolean {
+export function plantable(map: MapDefinition, ground: GroundInfo, x: number, z: number, room: number, inset = 0.3): boolean {
   if (!ground.groundTops.some((r) => insideRect(r, x, z, -inset))) return false;
   if (map.decor.corn.some((r) => insideRect(r, x, z, 0.2)) || ground.blocked(x, z, room)) return false;
   return !map.decor.grassExclusions.some((r) => insideRect(r, x, z, Math.min(room, 0.3)));
@@ -127,8 +153,8 @@ function plantTint(tint: THREE.Color, x: number, z: number, rng: () => number): 
 }
 
 /** Open ground tops, and footprints of everything standing on the ground (vegetation keeps clear of them). */
-interface GroundInfo { blockers: Rect[]; groundTops: Rect[]; blocked(x: number, z: number, room: number): boolean }
-function groundBlockers(map: MapDefinition): GroundInfo {
+export interface GroundInfo { blockers: Rect[]; groundTops: Rect[]; blocked(x: number, z: number, room: number): boolean }
+export function groundBlockers(map: MapDefinition): GroundInfo {
   const blockers: Rect[] = [];
   const groundTops: Rect[] = [];
   for (const sh of map.shapes) {
@@ -173,29 +199,35 @@ function colored(g: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
 }
 
 /**
- * 21-triangle corn stalk (1 m, scaled to the stand's height): a three-sided stem, four arching leaves and a
- * three-pronged tassel. Kept light because it is instanced ~3,200 times. Corn is cover: the leaves hide as much
+ * 23-triangle corn stalk (1 m, scaled to the stand's height): a three-sided stem, four arching leaves, a cob
+ * held against the stem and a three-pronged tassel. Dark at the root, where little light gets in; the lowest leaf has withered. Kept light because it is instanced ~3,200 times. Corn is cover: the leaves hide as much
  * as the straight ones they replaced did.
  */
-function cornStalkGeometry(): THREE.BufferGeometry {
+function cornStalkGeometry(): Tuft {
   const l = new Leaves();
   for (let i = 0; i < 3; i++) {
     const a = (i * Math.PI * 2) / 3, at = (r: number, y: number) => [Math.cos(a) * r, y, Math.sin(a) * r] as const;
     // Each side of the stem is a strip facing out.
-    l.blade([at(0.02, 0), at(0.012, 1)], [0.1, 0.045], [0x3f4a22, 0x7b7f38], [-Math.sin(a), Math.cos(a)]);
+    l.blade([at(0.02, 0), at(0.012, 1)], [0.1, 0.045], [0x2a321b, 0x8a8c42], [-Math.sin(a), Math.cos(a)]);
   }
-  for (const [y, yaw, len, w] of CORN_LEAVES) {
+  CORN_LEAVES.forEach(([y, yaw, len, w], i) => {
     const c = Math.cos(yaw), s = Math.sin(yaw), at = (d: number, dy: number) => [c * d, y + dy, s * d] as const;
-    l.blade([at(0, 0), at(len * 0.45, 0.07), at(len, -0.14)], [w * 0.75, w, 0], [0x4d5a26, 0x858b38, 0xa39a4e]);
-  }
+    l.blade([at(0, 0), at(len * 0.45, 0.07), at(len, -0.14)], [w * 0.75, w, 0], CORN_TONES[i]!);
+  });
   for (let i = 0; i < 3; i++) {
     const yaw = i * 2.1 + 0.4, c = Math.cos(yaw), s = Math.sin(yaw);
     l.blade([[0, 0.96, 0], [c * 0.07, 1.12 - i * 0.02, s * 0.07]], [0.05, 0], [0x8f8a48, 0xc0a261]);
   }
-  return l.toGeometry();
+  const baseIndices = l.indices;
+  // The cob: a pale husk that ends in brown silk. As narrow as the stem and close to it: it hides next to nothing.
+  const c = Math.cos(0.7), s = Math.sin(0.7), at = (d: number, dy: number) => [c * d, 0.46 + dy, s * d] as const;
+  l.blade([at(0.03, 0), at(0.075, 0.06), at(0.085, 0.125)], [0, 0.075, 0], [0x5d6a30, 0xa9a45c, 0x6a4a2a]);
+  return { geometry: l.toGeometry(), baseIndices };
 }
 /** Height, heading, length and width of each leaf. */
 const CORN_LEAVES = [[0.24, 0, 0.55, 0.19], [0.42, 2.4, 0.54, 0.18], [0.58, 4.5, 0.47, 0.16], [0.74, 1.3, 0.38, 0.13]] as const;
+/** Root, bend and tip of each leaf: withered at the bottom, greenest in the middle, paler where the moon reaches. */
+const CORN_TONES = [[0x453a20, 0x7d6b3a, 0x8f7842], [0x37451f, 0x707d33, 0x9a8f48], [0x46572a, 0x86923e, 0xa9a352], [0x586a30, 0x98a24a, 0xbdb566]] as const;
 
 /**
  * Corn in chunks (Milestone 8): the field doubled, and one instanced mesh is
@@ -214,7 +246,7 @@ function buildCorn(map: MapDefinition, rng: () => number): THREE.InstancedMesh[]
   // As tall as what you slide off: the corn rises from the paths to the middle of each stand.
   const stands = map.shapes.filter((s) => s.kind === "hip");
   const cornTop = (x: number, z: number) => stands.reduce((top, s) => Math.max(top, hipHeight(s, x, z)), map.decor.cornHeight);
-  const geometry = cornStalkGeometry();
+  const { geometry, baseIndices } = cornStalkGeometry();
   const material = plantMaterial({ still: 0.4, height: 2.6, reach: 0.17 }, true);
   let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
   for (const c of cells) {
@@ -232,6 +264,7 @@ function buildCorn(map: MapDefinition, rng: () => number): THREE.InstancedMesh[]
     const mesh = new THREE.InstancedMesh(geometry, material, Math.max(1, n));
     mesh.count = 0;
     mesh.name = `corn-${i}`;
+    mesh.userData.baseIndices = baseIndices;
     return mesh;
   });
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3();
@@ -249,7 +282,7 @@ function buildCorn(map: MapDefinition, rng: () => number): THREE.InstancedMesh[]
       s.set(1, h, 1);
       const i = mesh.count++;
       mesh.setMatrixAt(i, m.compose(p, q, s));
-      mesh.setColorAt(i, tint.setRGB(0.85 + rng() * 0.3, 0.85 + rng() * 0.25, 0.8 + rng() * 0.2));
+      mesh.setColorAt(i, cornTint(tint, rng(), rng(), rng()));
     }
   }
   const out = meshes.filter((mesh) => mesh.count > 0);
@@ -260,6 +293,13 @@ function buildCorn(map: MapDefinition, rng: () => number): THREE.InstancedMesh[]
     mesh.computeBoundingBox();
   }
   return out;
+}
+
+/** One stalk in six has dried to straw; the others differ in how light and how green they are. */
+function cornTint(tint: THREE.Color, a: number, b: number, c: number): THREE.Color {
+  const light = 0.84 + b * 0.3;
+  if (a < 0.17) return tint.setRGB(light * 1.14, light * 0.95, light * (0.72 + c * 0.1));
+  return tint.setRGB(light * (0.86 + a * 0.2), light, light * (0.78 + c * 0.24));
 }
 
 function instanced(name: string, geometry: THREE.BufferGeometry, material: THREE.Material, capacity: number): THREE.InstancedMesh {
@@ -282,16 +322,12 @@ const FLOWERS = 0.07;
 function buildGrass(map: MapDefinition, rng: () => number, ground: GroundInfo): THREE.InstancedMesh[] {
   const { grassAreas, grassCount } = map.decor;
   if (grassCount === 0) return [];
-  // A tuft of two curved and three straight blades (9 triangles).
-  const l = new Leaves();
-  grassBlade(l, 0.3, 0.42, 0.16, 0.06, GRASS_ROOT, GRASS_TIP);
-  grassBlade(l, 2.6, 0.36, 0.2, 0.058, GRASS_ROOT, 0x7d8547);
-  grassBlade(l, 4.5, 0.31, 0.11, 0.055, GRASS_ROOT, 0x5f7340, 0.05, true);
-  grassBlade(l, 1.5, 0.24, 0.12, 0.052, GRASS_ROOT, 0x5f7340, 0.07, true);
-  grassBlade(l, 3.6, 0.19, 0.12, 0.052, GRASS_ROOT, 0x6f7d40, 0.08, true);
   const full = Math.round(grassCount * (1 - FLOWERS));
-  // The fullest meadow has as many again, but only short ones: they fill the ground and hide nobody.
-  const [regular, extra] = withExtra("grass", l.toGeometry(), full);
+  // Two kinds of tuft, taking turns. The fullest meadow has as many again, but only short ones: they fill the ground and hide nobody.
+  const material = plantMaterial({ still: 0, height: 0.5, reach: 0.08 }, true);
+  const kinds = [uprightTuft(), archingTuft()].map((g, i) => tufts(`grass-${i}`, g, material, Math.ceil(full / 2)));
+  const extra = tufts("grass-extra", archingTuft(0), material, full);
+  let placed = 0;
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3();
   const tint = new THREE.Color();
   for (let attempt = 0; attempt < full * 24 && extra.count < full; attempt++) {
@@ -300,13 +336,98 @@ function buildGrass(map: MapDefinition, rng: () => number, ground: GroundInfo): 
     const thick = clumping(x, z);
     if (rng() > 0.3 + 0.7 * thick) continue;
     if (!plantable(map, ground, x, z, 0.3) || rng() < bareness(x, z, map.decor) * 1.15) continue;
-    const short = regular.count >= full, mesh = short ? extra : regular;
+    const short = placed >= full, mesh = short ? extra : kinds[placed % 2]!;
+    placed++;
     const k = short ? 0.55 + rng() * 0.45 : 0.75 + thick * 0.35 + rng() * 0.5;
     q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, rng() * Math.PI * 2);
     mesh.setMatrixAt(mesh.count, m.compose(p.set(x, 0, z), q, s.set(k, k * (short ? 0.7 + rng() * 0.4 : 0.8 + rng() * 0.6), k)));
     mesh.setColorAt(mesh.count++, plantTint(tint, x, z, rng));
   }
-  return [finish(regular), finish(extra)];
+  return [...kinds, extra].map(finish);
+}
+
+/** A plant's geometry and how much of it every quality level draws (applyVegetation). */
+interface Tuft { geometry: THREE.BufferGeometry; baseIndices: number }
+function tufts(name: string, tuft: Tuft, material: THREE.Material, capacity: number): THREE.InstancedMesh {
+  const mesh = instanced(name, tuft.geometry, material, capacity);
+  mesh.userData.baseIndices = tuft.baseIndices;
+  return mesh;
+}
+
+/** Low blades round the foot of a tuft, one triangle each: they root it in the ground and hide nothing. */
+function fill(l: Leaves, count: number, turn: number): Tuft {
+  const baseIndices = l.indices;
+  for (let i = 0; i < count; i++) grassBlade(l, turn + i * 2.4, 0.13 + (i % 3) * 0.04, 0.1 + (i % 2) * 0.05, 0.036, GRASS_ROOT, i % 3 ? 0x5c6d3d : 0x77824a, 0.02 + (i % 3) * 0.03, true);
+  return { geometry: l.toGeometry(), baseIndices };
+}
+
+/** Two curved and three straight blades (9 triangles), and five low ones. */
+function uprightTuft(): Tuft {
+  const l = new Leaves();
+  grassBlade(l, 0.3, 0.42, 0.13, 0.05, GRASS_ROOT, GRASS_TIP);
+  grassBlade(l, 2.6, 0.38, 0.17, 0.048, GRASS_ROOT, 0x8b9154);
+  grassBlade(l, 4.5, 0.33, 0.09, 0.046, GRASS_ROOT, 0x66793f, 0.03, true);
+  grassBlade(l, 1.5, 0.27, 0.12, 0.046, GRASS_ROOT, 0x5f7340, 0.04, true);
+  grassBlade(l, 3.6, 0.22, 0.13, 0.046, GRASS_ROOT, 0x74823f, 0.05, true);
+  return fill(l, 5, 0.9);
+}
+
+/** The same number of blades, longer ones bowed out to all sides under their own weight. */
+function archingTuft(low = 5): Tuft {
+  const l = new Leaves();
+  grassBlade(l, 1.1, 0.34, 0.27, 0.052, GRASS_ROOT, 0x8b9154, 0.03);
+  grassBlade(l, 3.9, 0.3, 0.29, 0.05, GRASS_ROOT, GRASS_TIP, 0.03);
+  grassBlade(l, 5.4, 0.27, 0.17, 0.046, GRASS_ROOT, 0x5f7340, 0.04, true);
+  grassBlade(l, 2.5, 0.25, 0.14, 0.046, GRASS_ROOT, 0x74823f, 0.03, true);
+  grassBlade(l, 0.1, 0.19, 0.15, 0.046, GRASS_ROOT, 0x66793f, 0.05, true);
+  return fill(l, low, 2.1);
+}
+
+/** Side of a square of turf (m): drawn or skipped as one. */
+const TURF_SQUARE = 12;
+/** Most plants of short turf on a square metre. */
+const TURF_DENSITY = 7;
+
+/**
+ * Short turf between the tufts, ankle-high: thick beside paths, fences and walls, where nobody walks, in drifts out in
+ * the open, and none on trodden earth. There is a lot of it, so it is cut into squares; those out of view or out of
+ * reach cost nothing, and it is only there near the camera.
+ */
+function plantTurf(map: MapDefinition, rng: () => number, ground: GroundInfo): THREE.InstancedMesh[] {
+  if (map.decor.grassCount === 0) return [];
+  const l = new Leaves();
+  for (let i = 0; i < 5; i++) grassBlade(l, i * 2.4, 0.13 - (i % 3) * 0.025, 0.05 + (i % 4) * 0.025, 0.032, 0x273a26, [0x55683a, 0x65743f, 0x788449][i % 3]!, 0.02 + (i % 3) * 0.045, true);
+  const geometry = l.toGeometry(), material = plantMaterial({ still: 0, height: 0.3, reach: 0.02 }, true, true);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), tint = new THREE.Color();
+  const out: THREE.InstancedMesh[] = [];
+  const b = map.bounds, nx = Math.ceil((b.maxX - b.minX) / TURF_SQUARE), nz = Math.ceil((b.maxZ - b.minZ) / TURF_SQUARE), full = Math.round(TURF_SQUARE * TURF_SQUARE * TURF_DENSITY);
+  for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
+    const mesh = instanced(`turf-${i}-${j}`, geometry, material, full);
+    for (let k = 0; k < full; k++) {
+      const x = b.minX + (i + rng()) * TURF_SQUARE, z = b.minZ + (j + rng()) * TURF_SQUARE, keep = rng();
+      if (!plantable(map, ground, x, z, 0.06, 0.1)) continue;
+      const edge = earthDistance(x, z, map.decor);
+      if (edge < 0.12) continue;
+      const beside = 1 - THREE.MathUtils.smoothstep(edge, 0.3, 1.3), sheltered = ground.blocked(x, z, 0.45) ? 1 : 0;
+      if (keep > Math.max(0.22 + 0.55 * clumping(x, z), beside * 0.85, sheltered)) continue;
+      const size = 0.75 + rng() * 0.5;
+      q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, rng() * Math.PI * 2);
+      mesh.setMatrixAt(mesh.count, m.compose(p.set(x, 0, z), q, s.set(size * 1.3, size * 0.95, size * 1.3)));
+      mesh.setColorAt(mesh.count++, plantTint(tint, x, z, rng));
+    }
+    if (mesh.count === 0) continue;
+    // Only as much memory as there are plants.
+    mesh.instanceMatrix = new THREE.InstancedBufferAttribute(mesh.instanceMatrix.array.slice(0, mesh.count * 16), 16);
+    mesh.instanceColor = new THREE.InstancedBufferAttribute(mesh.instanceColor!.array.slice(0, mesh.count * 3), 3);
+    finish(mesh);
+    // Asked right before it is drawn, whichever camera draws it: out of reach, nothing is.
+    mesh.onBeforeRender = (_r, _s, camera) => {
+      const c = mesh.boundingSphere!.center, far = Math.hypot(c.x - camera.position.x, c.z - camera.position.z) - mesh.boundingSphere!.radius;
+      mesh.count = far > turfReach.value ? 0 : mesh.userData.drawn as number;
+    };
+    out.push(mesh);
+  }
+  return out;
 }
 
 /** `full` plants of a kind, and as many again (`-extra`) that only the fullest meadow (High) draws. */
@@ -328,7 +449,7 @@ function buildFlowers(map: MapDefinition, rng: () => number, ground: GroundInfo)
   const l = new Leaves();
   for (let i = 0; i < 3; i++) {
     const yaw = i * 2.3, h = 0.42 - i * 0.07, c = Math.cos(yaw), s = Math.sin(yaw), d = 0.09 + i * 0.02;
-    l.blade([[c * 0.03, 0, s * 0.03], [c * d, h, s * d]], [0.03, 0], [GRASS_ROOT, 0x55663a]);
+    l.blade([[c * 0.03, 0, s * 0.03], [c * d, h, s * d]], [0.03, 0], [GRASS_ROOT, 0x5a6b3d]);
     // The head: two crossed kites.
     for (const a of [yaw, yaw + Math.PI / 2]) {
       l.blade([[c * d, h - 0.03, s * d], [c * d, h + 0.015, s * d], [c * d, h + 0.035, s * d]], [0, 0.062, 0], [0x57552f, 0x8f8a70, 0x9a957c], [Math.cos(a), Math.sin(a)]);
@@ -452,11 +573,11 @@ function footprint(sh: MapDefinition["shapes"][number]): Rect {
   return { minX: sh.pos[0] - hx, maxX: sh.pos[0] + hx, minZ: sh.pos[2] - hz, maxZ: sh.pos[2] + hz };
 }
 
-function lerp(a: number, b: number, t: number): number {
+export function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
 }
 
-function mulberry32(seed: number): () => number {
+export function mulberry32(seed: number): () => number {
   let a = seed;
   return () => {
     a |= 0;
@@ -476,9 +597,9 @@ function buildWeeds(map: MapDefinition, rng: () => number, ground: GroundInfo): 
   for (let i = 0; i < 4; i++) {
     const yaw = i * 1.7 + 0.4, h = 0.55 + i * 0.105, lean = 0.1 + (3 - i) * 0.05;
     const c = Math.cos(yaw), s = Math.sin(yaw), at = (d: number, y: number) => [c * d, y, s * d] as const;
-    l.blade([at(0.02, 0), at(lean * 0.8, h)], [0.035, 0.02], [0x2f3a22, 0x6b6a3a]);
-    l.blade([at(lean * 0.8, h - 0.02), at(lean, h + 0.05), at(lean * 1.35, h + 0.13)], [0, 0.034, 0], [0x6b5c3a, 0x7d6b45, 0x64563a]);
-    grassBlade(l, yaw + 0.9, 0.3 - i * 0.03, 0.17, 0.045, GRASS_ROOT, 0x63703a, 0.02, true);
+    l.blade([at(0.02, 0), at(lean * 0.8, h)], [0.035, 0.02], [0x1e2818, 0x76743f]);
+    l.blade([at(lean * 0.8, h - 0.02), at(lean, h + 0.05), at(lean * 1.35, h + 0.13)], [0, 0.034, 0], [0x6b5c3a, 0x8c794f, 0x6f6040]);
+    grassBlade(l, yaw + 0.9, 0.3 - i * 0.03, 0.17, 0.045, GRASS_ROOT, 0x6c7a40, 0.02, true);
   }
   const mesh = instanced("weeds", l.toGeometry(), plantMaterial({ still: 0, height: 1, reach: 0.12 }, true), count);
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), p = new THREE.Vector3();
@@ -509,7 +630,7 @@ function buildFenceGrass(map: MapDefinition, rng: () => number, ground: GroundIn
   if (count === 0) return null;
   // Five arching blades fanning out from the root, 1 m tall before scaling (15 triangles).
   const l = new Leaves();
-  for (let i = 0; i < 5; i++) grassBlade(l, i * 2.4, 1 - i * 0.12, 0.2 + i * 0.06, 0.042, GRASS_ROOT, i % 2 ? 0x7f8445 : 0x6f7d40, 0.05);
+  for (let i = 0; i < 5; i++) grassBlade(l, i * 2.4, 1 - i * 0.12, 0.2 + i * 0.06, 0.042, GRASS_ROOT, i % 2 ? 0x8c914f : 0x78873f, 0.05);
   const mesh = instanced("fenceGrass", l.toGeometry(), plantMaterial({ still: 0, height: 0.8, reach: 0.11 }, true), count);
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), p = new THREE.Vector3();
   const tint = new THREE.Color();

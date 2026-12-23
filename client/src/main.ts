@@ -162,6 +162,8 @@ async function main(): Promise<void> {
         weather: () => env.rain.state,
         /** Tests: pause rain (pixel comparisons must not see streaks move between captures). */
         setRain: (on: boolean) => { env.rain.enabled = on; env.windy = on; },
+        /** Tests: hold the weather at a server tick (null: let it follow the clock again). */
+        setWeatherTick: (tick: number | null) => { env.weatherTick = tick; },
         /** Instanced vegetation drawn right now, by mesh name (quality thins it out). */
         decor: () => {
           const out: Record<string, number> = {};

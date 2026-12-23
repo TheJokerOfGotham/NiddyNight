@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { COWS, HORSES, type MapDefinition } from "@niddynight/shared";
-import { buildDecor, vegetationCount } from "./decor.js";
+import { applyVegetation, buildDecor, buildTurf } from "./decor.js";
+import { Clutter } from "./clutter.js";
 import { updateWind } from "../render/wind.js";
 import { PropView } from "./PropView.js";
 import { RoundView } from "./RoundView.js";
@@ -15,16 +16,18 @@ import { MilkingSet } from "./MilkingSet.js";
 import { Droppings, HorseView } from "./HorseView.js";
 import { DeviceView } from "./DeviceView.js";
 import { DoorView } from "./DoorView.js";
-import { LightView } from "./LightView.js";
+import { LAMP_GAIN, LightView } from "./LightView.js";
 import { BlobShadows } from "./BlobShadows.js";
 import { ShadowRig } from "./ShadowRig.js";
 import { applyDetail, buildDetailTexture, detailUniforms } from "../render/detailTextures.js";
 import { recompile, setAir } from "../render/heightFog.js";
+import { showMist, updateWeather, weather } from "../render/weather.js";
 import { setShadowFilter } from "../render/shadowFilter.js";
 import { loadQuality, type QualitySettings } from "../core/quality.js";
 import { modelGeometry } from "../assets/modelLibrary.js";
 import { AssetLoader } from "../assets/AssetLoader.js";
 import { KITS } from "../assets/kits.js";
+import { buildAirMap } from "./Mist.js";
 import { Rain } from "./Rain.js";
 
 export interface EnvironmentViews {
@@ -54,7 +57,9 @@ export interface EnvironmentViews {
   windy: boolean;
   /** Per-frame animation of environment details (the wind pump's rotor, plants in the wind). */
   update(dt: number): void;
-  /** Weather: rain (Medium/High) follows the server tick; `underRoof` fades it out indoors. */
+  /** Tests: the weather of this server tick instead of the current one. */
+  weatherTick: number | null;
+  /** Weather: clouds, rain, wet ground and mist follow the server tick. */
   updateWeather(serverTick: number, dt: number, camera: THREE.Vector3, underRoof: boolean): void;
   readonly rain: Rain;
 }
@@ -77,33 +82,49 @@ export function buildEnvironment(scene: THREE.Scene, renderer: THREE.WebGLRender
   const ZENITH = new THREE.Color(0x0b1430), HORIZON = new THREE.Color(0x222c48);
   scene.background = ZENITH;
   scene.fog = new THREE.FogExp2(HORIZON, 0.021);
-  // Cold moonlight and a dim blue fill: dark, but every space stays readable.
-  const hemi = new THREE.HemisphereLight(0x6a80bf, 0x1e2a1c, 1.3);
+  // A deep blue fill under a cold, clear moon (ShadowRig): dark, but every space stays readable.
+  const hemi = new THREE.HemisphereLight(0x5c78c8, 0x1e2a1e, 1.18);
   scene.add(hemi);
-  scene.add(new THREE.AmbientLight(0x384468, 0.95));
+  scene.add(new THREE.AmbientLight(0x35456f, 0.9));
 
   const shadows = new ShadowRig(scene, renderer, map);
+  weather.moon.value.copy(shadows.direction);
   scene.add(buildSky(renderer, ZENITH, HORIZON, shadows.direction));
 
   // One material description for the whole static map AND every prop (originals, copies, decoys): identical look by construction.
   const material = new THREE.MeshLambertMaterial({ vertexColors: true });
   applyDetail(material);
-  const world = new MapMesh(material);
+  // The map alone gets wet in the rain (props, copies and decoys never do: they must stay alike).
+  const mapMaterial = material.clone();
+  applyDetail(mapMaterial, true);
+  const world = new MapMesh(mapMaterial);
   scene.add(world);
   const geo = world.build(map, loadQuality().mapDetail);
   shadows.addFarm(world);
+  // Before the first shader: they take the texture and its extent as they are built.
+  weather.airMap.value = buildAirMap(map.bounds, world.children.map((c) => (c as THREE.Mesh).geometry));
   const glow = new THREE.Mesh(geo.emissive, new THREE.MeshBasicMaterial({ vertexColors: true }));
+  glow.material.color.setScalar(LAMP_GAIN);
   glow.matrixAutoUpdate = false;
   glow.name = "map-emissive";
   scene.add(glow);
 
-  for (const obj of buildDecor(map)) {
+  const decorMeshes: THREE.InstancedMesh[] = [];
+  const addDecor = (obj: THREE.InstancedMesh) => {
     obj.matrixAutoUpdate = false;
     obj.userData.decor = true;
-    obj.userData.fullCount = (obj as THREE.InstancedMesh).count;
+    obj.userData.fullCount = obj.count;
     scene.add(obj);
+    decorMeshes.push(obj);
+  };
+  for (const obj of buildDecor(map)) {
+    addDecor(obj);
     shadows.addFarm(obj);
   }
+  let turfPlanted = false;
+
+  // Stones, leaves, twigs and straw on the ground, once a setting asks for them.
+  let clutter: Clutter | null = null;
 
   // Props: one batched draw call with an identical copy of the map material. (A separate material
   // object only because BatchedMesh compiles its own shader variant: sharing one material made
@@ -128,10 +149,9 @@ export function buildEnvironment(scene: THREE.Scene, renderer: THREE.WebGLRender
   const blobs = new BlobShadows();
   scene.add(blobs.mesh);
   const rain = new Rain();
-  scene.add(rain.mesh);
+  scene.add(rain.mesh, rain.splashes);
   let weatherTime = 0;
 
-  const decorMeshes = scene.children.filter((o): o is THREE.InstancedMesh => (o as THREE.InstancedMesh).isInstancedMesh && o.userData.decor === true);
   const baseFog = (scene.fog as THREE.FogExp2).density;
   let textureSize = 0;
   // Decorative GLB assets, loaded after the scene is up (progressive), each with an in-code fallback.
@@ -200,17 +220,24 @@ export function buildEnvironment(scene: THREE.Scene, renderer: THREE.WebGLRender
   scene.onBeforeRender = (_r, _s, camera) => {
     const now = performance.now() / 1000;
     shadows.update(camera, now, lights.assign(camera, now));
+    showMist(true);
   };
+  scene.onAfterRender = () => showMist(false);
+  const calm = hemi.intensity;
 
   const views = {
     props, round, lights, doors, devices, blobs, assets, assetsReady, rain, tractor, truck, dog, horses, cows, milking, droppings,
     updateWeather: (serverTick: number, dt: number, camera: THREE.Vector3, underRoof: boolean) => {
       weatherTime += dt;
-      rain.update(serverTick, weatherTime, dt, camera, underRoof);
+      const tick = views.weatherTick ?? serverTick;
+      rain.update(tick, weatherTime, camera, underRoof);
+      // Lightning lights the rain as it does the farm (LightView raises the sky light). Rain off: a still, clear night.
+      updateWeather(tick, hemi.intensity / calm - 1, !rain.enabled);
     },
     quality: null as unknown as QualitySettings,
     applyQuality: (q: QualitySettings) => applyQuality(q),
     windy: true,
+    weatherTick: null as number | null,
     update: (dt: number) => {
       if (rotor) rotor.rotation.z += dt * 0.7;
       if (!views.windy) return;
@@ -229,16 +256,23 @@ export function buildEnvironment(scene: THREE.Scene, renderer: THREE.WebGLRender
       world.build(map, q.mapDetail);
       shadows.addFarm(world);
     }
-    setAir(q.heightFog, q.post === "none", scene);
+    setAir(q.heightFog, q.post === "none", q.wetGround, scene);
     setShadowFilter(q.shadowFilter);
     (scene.fog as THREE.FogExp2).density = baseFog / q.viewDistance;
+    if (q.turf > 0 && !turfPlanted) {
+      turfPlanted = true;
+      buildTurf(map).forEach(addDecor);
+    }
     for (const m of decorMeshes) {
       // Corn is gameplay cover: always full. Grass, weeds and trees thin out on lower settings.
-      m.count = vegetationCount(m, q);
+      applyVegetation(m, q);
     }
+    if (q.clutter > 0 && !clutter) scene.add((clutter = new Clutter(map)).mesh);
+    clutter?.applyQuality(q);
     // Props and vehicles cast real shadows only when everything does (originals and copies alike); otherwise blob shadows.
     blobs.enabled = q.dynamicShadows !== "all";
-    rain.enabled = q.level !== "low";
+    lights.glow.setInline(q.post === "none");
+    rain.setAmount(q.rainDrops, q.rainSplashes);
     lights.setPoolSize(q.pointLights, q.lampShadows);
     shadows.applyQuality(q);
     recompile(scene);

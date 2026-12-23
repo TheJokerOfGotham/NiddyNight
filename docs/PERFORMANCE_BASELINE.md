@@ -38,3 +38,24 @@ Targets: [ASSET_PIPELINE.md](ASSET_PIPELINE.md#performance-targets).
 
 Mean of all scenes: Low 5.6 to 6.1 ms, Medium 10.0 to 10.4 ms, High 1.5 to 3.1 ms.
 Worst p95: 9.0, 13.6 and 5.2 ms, all under 16.7. Not measured on an i3.
+
+## After the graphics overhaul (branch `graphics-polish`, December 2026)
+
+What changed: [GRAPHICS_OVERHAUL_REPORT.md](GRAPHICS_OVERHAUL_REPORT.md).
+
+| Scene | Low, Intel UHD: avg / p95 ms | Medium, Intel UHD: avg / p95 ms | High, RTX 3050: avg / p95 ms | Draw calls L / M / H | Triangles L / M / H (k) |
+|---|---|---|---|---|---|
+| whole farm (overview) | 8.14 / 9.48 | 12.09 / 13.52 | 4.36 / 5.66 | 74 / 76 / 106 | 448 / 602 / 846 |
+| cornfield path | 6.52 / 8.04 | 10.64 / 11.62 | 3.19 / 4.16 | 43 / 45 / 69 | 315 / 449 / 668 |
+| farmhouse interior (living room) | 6.34 / 7.16 | 10.86 / 11.70 | 3.86 / 4.86 | 26 / 28 / 62 | 191 / 305 / 514 |
+| barn interior | 5.71 / 6.84 | 9.78 / 10.84 | 3.37 / 4.80 | 49 / 51 / 86 | 335 / 477 / 735 |
+| M8 orchard lane | 4.59 / 5.52 | 8.88 / 9.96 | 2.72 / 3.72 | 38 / 40 / 68 | 216 / 326 / 548 |
+| M8 north cornfield clearing | 5.86 / 6.62 | 10.03 / 11.02 | 3.06 / 3.88 | 29 / 31 / 56 | 212 / 308 / 487 |
+| M8 stable interior | 4.89 / 5.72 | 8.95 / 9.70 | 3.19 / 4.16 | 27 / 29 / 57 | 163 / 263 / 468 |
+| M8 pasture overview | 5.90 / 7.00 | 10.02 / 11.30 | 3.37 / 4.52 | 54 / 56 / 90 | 318 / 455 / 680 |
+| M8 whole map (overview) | 7.26 / 8.84 | 11.46 / 12.86 | 4.04 / 5.32 | 74 / 76 / 94 | 449 / 604 / 824 |
+| 6-player round (hunter view, 5 moving, 3 disguised) | 6.75 / 7.96 | 11.13 / 12.50 | 3.58 / 5.18 | 68 / 69 / 110 | 376 / 540 / 834 |
+| 6-player round + every effect at once | 7.32 / 8.52 | 11.83 / 13.02 | 3.72 / 5.14 | 71 / 72 / 116 | 370 / 536 / 829 |
+
+Mean of all scenes, against `master` `bc7b5a4` measured the same way: Low 6.33 to 6.30 ms, Medium 10.20 to 10.52 ms (+3%),
+High 3.15 to 3.50 ms (+11%). Worst p95: 9.5, 13.5 and 5.7 ms, all under 16.7. Not measured on an i3.

@@ -1,13 +1,16 @@
 import * as THREE from "three";
 import { eulerToQuat, type BoxShape, type MapShape, type Vec3 } from "@niddynight/shared";
 import type { Surface } from "../render/detailTextures.js";
+import { noteWear, type Run, type WornWall } from "./bake.js";
 import type { Occluders } from "./occlusion.js";
+import { hash } from "./shading.js";
 
 /**
  * What a carpenter would add to the plain shapes of the map: casings round doors and windows, skirting
  * and wall panelling, studs, rafters, eaves boards, rail caps, stair treads. Only for the eye, only in
  * the client. Rules so it never matters to the game:
- *  - within reach it stands at most 4 cm out of the surface it is on; anything deeper is overhead;
+ *  - within reach the trim stands at most 4 cm out of the surface it is on, and the fittings (MODELS) lie
+ *    flat against their wall; anything deeper is overhead;
  *  - it adds nothing to stand on, climb or hide behind, and is the same at every quality level.
  *
  * Most of it is found in the map data (an opening is a lintel between two wall pieces, a roof is a
@@ -46,8 +49,14 @@ export function redrawn(shapes: readonly MapShape[]): MapShape[] {
     // Painted damp streaks: weathering does that now, without an edge. (The dark patch is a missing board: it stays.)
     if (s.collide === false && s.detail === "concrete" && Math.min(...s.size) < 0.013 && s.color !== 0x3a3026) return { ...s, visible: false };
     if (parapet(s)) return { ...s, detail: "boards" };
+    if (shedWall(s)) return { ...s, detail: "corrugated" };
     return cornerBoard(s) ?? step(s, shapes[i + 1]) ?? s;
   });
+}
+
+/** The machine shed's walls: the map gives them their colour, the sheets are drawn here. */
+function shedWall(s: BoxShape): boolean {
+  return s.color === 0x6c7378 && s.collide !== false && Math.abs(Math.min(s.size[0], s.size[2]) - 0.2) < 1e-6 && Math.max(s.size[0], s.size[2]) > 1 && s.pos[0] > 59 && s.pos[0] < 77 && s.pos[2] < -44 && s.pos[2] > -55;
 }
 
 /** The bulk milk tank: a big steel drum on its side. */
@@ -122,6 +131,9 @@ export function architecture(shapes: readonly MapShape[], solids: Occluders): Ar
   farmhouse(add);
   sheds(add);
   silos(add);
+  hangers(add);
+  // How the walls have weathered depends on what is on them: bake.ts paints it.
+  noteWear(solids, { walls: WORN, runs: runs(holes) });
   return { trim, models: MODELS };
 }
 
@@ -244,8 +256,29 @@ function roof(s: BoxShape, solids: Occluders, add: (...s: MapShape[]) => void): 
     const w = -W / 2 + 0.12 + ((W - 0.24) * i) / n;
     piece(-0.02 * (ridge || 1), (-th / 2 - deep / 2) * out, w, L - 0.1, deep, 0.1, wood);
   }
+  mend(s, L, W, th * out, ridge, piece);
   // Purlins across them, high up only.
   if (!attic && L > 4) for (const l of [-0.18, 0.22]) piece(l * L * (ridge || 1), (-th / 2 - deep - 0.03) * out, 0, 0.09, 0.06, W - 1, wood);
+}
+
+/** Repairs and gaps on a roof: sheets that were replaced, courses of shingles that blew off, a few that slipped. */
+function mend(s: BoxShape, L: number, W: number, up: number, ridge: number, piece: (l: number, y: number, w: number, sl: number, sy: number, sw: number, color: number, detail?: Surface) => void): void {
+  if (!ridge || L * W < 40) return;
+  const shingled = s.color === 0x3d3434, seed = Math.round(s.pos[0] * 7 + s.pos[2] * 13), n = Math.round((L * W) / (shingled ? 13 : 20));
+  const tones = shingled ? [0x51463f, 0x463c39] : s.color === 0x6e4634 ? [0x82573c, 0x5b4c45, 0x633b2c] : [0x5e5753, 0x65483a, 0x3d3431];
+  const side = Math.sign(up), top = Math.abs(up) / 2;
+  for (let i = 0; i < n; i++) {
+    const r = (k: number) => hash(seed + i, 40 + k), w = (r(0) - 0.5) * (W - 3), l = (r(1) - 0.5) * (L - 3.4), color = tones[Math.floor(r(2) * tones.length)]!;
+    if (!shingled) { piece(l, (top + 0.004 + i * 0.0009) * side, w, 1.5 + r(3) * 1.1, 0.016, 0.75 + r(4) * 0.5, color, "corrugated"); continue; }
+    // Courses of shingles are 16 cm: three or four rows, each its own width, so the edge is ragged.
+    const gone = i % 3 === 0, rows = 3 + Math.floor(r(3) * 2);
+    for (let k = 0; k < rows; k++) {
+      const a = hash(seed + i, 50 + k), b = hash(seed + i, 60 + k);
+      piece(l + (k - rows / 2) * 0.157, (top + 0.003 + i * 0.0009) * side, w + (a - 0.5) * 0.35, 0.155, 0.012, 0.45 + b * 0.75, gone ? 0x1f1916 : color, gone ? "planks" : "shingles");
+    }
+    // One of them lies further down, across the others.
+    if (gone) piece(l - ridge * (0.7 + r(5) * 0.6), (top + 0.016) * side, w + r(6) - 0.5, 0.17, 0.014, 0.3, 0x574a42, "planks");
+  }
 }
 
 // ------------------------------------------------------------------ rails and stairs
@@ -464,10 +497,142 @@ function silos(add: (...s: MapShape[]) => void): void {
   }
 }
 
+/** Rods for the bulbs the map leaves floating: milking room, feed room, attic. */
+function hangers(add: (...s: MapShape[]) => void): void {
+  const rod = (x: number, z: number, y0: number, y1: number) => add({ kind: "cylinder", pos: [x, (y0 + y1) / 2, z], radius: 0.013, height: y1 - y0, segments: 6, color: 0x2a2624, detail: "metal" });
+  rod(51, -73, 3.2, 4.7);
+  rod(80, -72.5, 3.38, 4.68);
+  rod(-20, 10, 6.29, 6.68);
+  // Plates over the bulbs that sit right under a ceiling: machine shed, cellar.
+  add(box(67, 3.49, -49, 0.42, 0.06, 0.24, 0x3b3936, "metal"));
+  for (const [x, z] of [[-30.5, -6], [-18.5, -6.5], [-16.7, 3]] as const) add(box(x, -0.42, z, 0.26, 0.04, 0.26, 0x3b3936, "metal"));
+}
+
+/** Which way a model on a wall looks (its front is -Z). */
+const N = 0, W = Math.PI / 2, S = Math.PI, E = -Math.PI / 2;
+/** Lengths of gutter along an eaves board, from the middle outwards. */
+const gutters = (n: number, length: number, y: number, at: (u: number) => readonly [number, number], yaw: number): Architecture["models"] =>
+  Array.from({ length: n }, (_, i) => { const [x, z] = at((i - (n - 1) / 2) * length); return { model: "gutter", pos: [x, y, z] as Vec3, yaw, scale: length / 4 }; });
+
 const MODELS: Architecture["models"] = [
   { model: "cupola", pos: [16, 9.27, -6], yaw: 0, scale: 1 },
   { model: "cupola", pos: [61, 7.97, 0], yaw: Math.PI / 2, scale: 0.85 },
   { model: "hoist", pos: [16, 7.75, -16.15], yaw: 0, scale: 1 },
   { model: "hoist", pos: [51.85, 6.95, 0], yaw: Math.PI / 2, scale: 0.9 },
   { model: "chimney-pots", pos: [-25.5, 7.72, 8.7], yaw: 0, scale: 1 },
+  // Lamp fittings, round the glowing cubes of the map.
+  { model: "lamp-shade", pos: [17, 4.8, -7], yaw: 0, scale: 1 },
+  { model: "lamp-shade", pos: [61, 4.1, 0], yaw: 0, scale: 1 },
+  { model: "lamp-shade", pos: [66, 4.35, -71.5], yaw: 0, scale: 1 },
+  { model: "lamp-shade", pos: [51, 2.95, -73], yaw: 0, scale: 0.7 },
+  { model: "lamp-shade", pos: [21, 2.75, -44.3], yaw: 0, scale: 0.45 },
+  { model: "lamp-lantern", pos: [5.43, 2.85, -11], yaw: 0, scale: 1 },
+  { model: "lamp-lantern", pos: [51.43, 3.65, -3], yaw: 0, scale: 1 },
+  { model: "lamp-lantern", pos: [66, 4.05, -66.73], yaw: 0, scale: 1.12 },
+  { model: "lamp-lantern", pos: [10.25, 3.55, -65], yaw: 0, scale: 1.12 },
+  { model: "lamp-lantern", pos: [80, 3.15, -72.5], yaw: 0, scale: 1.12 },
+  { model: "lamp-bracket", pos: [5.43, 2.85, -11], yaw: W, scale: 1 },
+  { model: "lamp-bracket", pos: [51.43, 3.65, -3], yaw: W, scale: 1 },
+  { model: "lamp-porch", pos: [-18.6, 2.75, 3.795], yaw: N, scale: 1 },
+  { model: "lamp-cage", pos: [-17, 3.3, 11.6], yaw: 0, scale: 1 },
+  { model: "lamp-cage", pos: [-20, 6.1, 10], yaw: 0, scale: 1 },
+  { model: "lamp-flood", pos: [26.3, 7, -28.3], yaw: 0, scale: 1 },
+  // Farmhouse.
+  { model: "shutter", pos: [-24.45, 2.1, 3.875], yaw: N, scale: 1 },
+  { model: "shutter", pos: [-22.55, 2.1, 3.875], yaw: N, scale: 1 },
+  { model: "shutter", pos: [-12.45, 2.1, 3.875], yaw: N, scale: 1 },
+  { model: "shutter-askew", pos: [-10.55, 2.1, 3.875], yaw: N, scale: 1 },
+  { model: "shutter", pos: [-23.45, 2.1, 16.125], yaw: S, scale: 1 },
+  { model: "shutter", pos: [-21.55, 2.1, 16.125], yaw: S, scale: 1 },
+  { model: "shutter", pos: [-16.95, 2.1, 16.125], yaw: S, scale: 1 },
+  { model: "shutter-askew", pos: [-15.0, 2.06, 16.125], yaw: S, scale: 1 },
+  { model: "shutter", pos: [-26.125, 2.1, 5.55], yaw: W, scale: 1 },
+  { model: "louvre", pos: [-26.125, 5.15, 10], yaw: W, scale: 1 },
+  { model: "louvre", pos: [-7.875, 5.15, 10], yaw: E, scale: 1 },
+  { model: "ivy-tall", pos: [-26.13, 0.6, 8.8], yaw: W, scale: 0.92 },
+  { model: "ivy-low", pos: [-13.4, 0.6, 16.13], yaw: S, scale: 1 },
+  { model: "loose-siding", pos: [-7.875, 2.75, 11.6], yaw: E, scale: 1 },
+  { model: "loose-siding", pos: [-19.3, 2.9, 16.125], yaw: S, scale: 1 },
+  // Barn.
+  { model: "star-sign", pos: [26.15, 3.45, -5.6], yaw: E, scale: 1 },
+  { model: "date-board", pos: [26.15, 3.35, -1], yaw: E, scale: 1 },
+  { model: "horseshoe", pos: [9.5, 3.4, -16.15], yaw: N, scale: 1.2 },
+  { model: "wagon-wheel", pos: [16.2, 3.3, 4.15], yaw: S, scale: 1 },
+  { model: "repair-boards", pos: [13.6, 1.75, -16.15], yaw: N, scale: 1 },
+  { model: "tin-patch", pos: [18.4, 1.2, 4.15], yaw: S, scale: 1 },
+  { model: "ivy-low", pos: [19.3, 0.3, -16.16], yaw: N, scale: 1.25 },
+  { model: "downpipe-barn", pos: [5.85, 0, 3.2], yaw: W, scale: 1 },
+  { model: "downpipe-barn", pos: [26.15, 0, -15.2], yaw: E, scale: 1 },
+  { model: "downpipe-barn", pos: [26.15, 0, 3.2], yaw: E, scale: 1 },
+  // Stable.
+  { model: "star-sign", pos: [70.15, 3.35, -2.6], yaw: E, scale: 0.85 },
+  { model: "horseshoe", pos: [60.2, 2.85, 8.15], yaw: S, scale: 1.2 },
+  { model: "wagon-wheel", pos: [60, 3.2, -8.15], yaw: N, scale: 0.95 },
+  { model: "repair-boards", pos: [66.2, 1.6, 8.15], yaw: S, scale: 1 },
+  { model: "tin-patch", pos: [67.2, 1.35, -8.15], yaw: N, scale: 1 },
+  { model: "downpipe-stable", pos: [52.8, 0, -8.15], yaw: N, scale: 1 },
+  { model: "downpipe-stable", pos: [69.2, 0, 8.15], yaw: S, scale: 1 },
+  // Dairy, its milking room and its feed room.
+  { model: "louvre", pos: [55.85, 6.6, -73.5], yaw: W, scale: 1 },
+  { model: "louvre", pos: [76.15, 6.6, -73.5], yaw: E, scale: 1 },
+  { model: "crosscut-saw", pos: [45.85, 2.75, -70.8], yaw: W, scale: 1 },
+  { model: "scythe", pos: [74.2, 3.2, -66.85], yaw: S, scale: 1 },
+  { model: "tin-patch", pos: [57.6, 1.7, -66.85], yaw: S, scale: 1 },
+  { model: "repair-boards", pos: [84.15, 1.6, -76.6], yaw: E, scale: 1 },
+  { model: "ivy-low", pos: [84.16, 0.3, -73.9], yaw: E, scale: 1 },
+  { model: "downpipe-dairy", pos: [56.7, 0, -80.15], yaw: N, scale: 1 },
+  { model: "downpipe-dairy", pos: [75.2, 0, -80.15], yaw: N, scale: 1 },
+  { model: "stovepipe", pos: [48.6, 4.27, -70.6], yaw: 0, scale: 1 },
+  // Pickers' hut, machine shed.
+  { model: "crosscut-saw", pos: [33, 2.85, -76.9], yaw: S, scale: 1 },
+  { model: "stovepipe", pos: [34.6, 3.46, -80.6], yaw: 0, scale: 1 },
+  { model: "tin-patch", pos: [63.6, 1.5, -54.1], yaw: N, scale: 1.1 },
+  { model: "tin-patch", pos: [59.9, 2.1, -51.2], yaw: W, scale: 1 },
 ];
+
+/** Gutters on the eaves boards. The house has its own in the map. */
+MODELS.push(
+  ...gutters(5, 4, 4.885, (u) => [5.355, -6 + u], W), ...gutters(5, 4, 4.885, (u) => [26.645, -6 + u], E),
+  ...gutters(4, 4.8, 4.385, (u) => [61 + u, -8.645], N), ...gutters(4, 4.8, 4.385, (u) => [61 + u, 8.645], S),
+  ...gutters(5, 4, 4.775, (u) => [66 + u, -80.61], N),
+);
+
+// ------------------------------------------------------------------ wear
+
+/** Outside walls for the weathering: rain runs down from the eaves (less under a gable), the ground splashes up over the foundation (`foot`: its top). */
+const WORN: WornWall[] = (([
+  [-26, -8, 4, 16, 0.125, 0.58, 3.4, "x"], [6, 26, -16, 4, 0.15, 0.35, 5, "z"], [52, 70, -8, 8, 0.15, 0.35, 4.5, "x"], [56, 76, -80, -67, 0.15, 0.35, 5, "x"],
+  [46, 56, -78, -68, 0.15, 0.35, 3.2, "x"], [76, 84, -79, -68, 0.15, 0.35, 3.4, "x"], [30, 36, -82, -77, 0.1, 0.34, 2.6, "z"], [60, 76, -54, -44, 0.1, 0, 3.6, "x"],
+]) as Array<[number, number, number, number, number, number, number, Axis]>).flatMap(([x0, x1, z0, z1, t, foot, eave, eaves]) => ([
+  { axis: "x", at: z0 - t, out: -1, a: x0, b: x1 }, { axis: "x", at: z1 + t, out: 1, a: x0, b: x1 },
+  { axis: "z", at: x0 - t, out: -1, a: z0, b: z1 }, { axis: "z", at: x1 + t, out: 1, a: z0, b: z1 },
+] as const).map((w) => ({ ...w, foot, eave, rain: w.axis === eaves ? 1 : 0.6 })));
+
+/** What runs down the wall below a fitting: half its width, how far, how strong. */
+const STAINS: Record<string, readonly [Run["kind"], number, number, number]> = {
+  "lamp-bracket": ["rust", 0.3, 1.3, 0.8], "tin-patch": ["rust", 0.6, 1.4, 0.9], "wagon-wheel": ["rust", 0.45, 2, 0.7], "star-sign": ["rain", 0.7, 1.6, 0.8],
+  "date-board": ["rain", 0.8, 0.5, 0.6], louvre: ["rain", 0.55, 1.6, 0.8], "crosscut-saw": ["rust", 0.7, 1.4, 0.7], scythe: ["rust", 0.5, 1.6, 0.6], "repair-boards": ["rain", 0.7, 0.9, 0.7],
+};
+
+function runs(holes: readonly Hole[]): Run[] {
+  const out: Run[] = [];
+  // Under the sills outside.
+  for (const h of holes) for (const side of [-1, 1] as const) {
+    const at = h.at + (side * h.thick) / 2, u = (h.from + h.to) / 2;
+    if (h.bottom < h.base + 0.1 || (h.axis === "x" ? isInside(u, at + side * 0.1) : isInside(at + side * 0.1, u))) continue;
+    out.push({ kind: "rain", axis: h.axis, at, out: side, u, y: h.bottom - 0.08, w: (h.to - h.from) / 2 + 0.15, len: 1.5, much: 1 });
+  }
+  for (const m of MODELS) {
+    const stain = STAINS[m.model], along = m.yaw === N || m.yaw === S;
+    // (A bracket's origin is its lantern, 0.42 off the wall.)
+    const side = m.yaw === N || m.yaw === W ? -1 : 1, at = (along ? m.pos[2] : m.pos[0]) - (m.model === "lamp-bracket" ? side * 0.42 : 0);
+    if (stain) out.push({ kind: stain[0], axis: along ? "x" : "z", at, out: side, u: along ? m.pos[0] : m.pos[2], y: m.pos[1], w: stain[1] * m.scale, len: stain[2], much: stain[3] });
+  }
+  // Smoke above the flames: the lanterns and the living-room fire.
+  out.push(
+    { kind: "soot", axis: "z", at: 5.85, out: -1, u: -11, y: 3, w: 0.45, len: 1.5, much: 0.9 }, { kind: "soot", axis: "z", at: 51.85, out: -1, u: -3, y: 3.8, w: 0.45, len: 1.5, much: 0.9 },
+    { kind: "soot", axis: "x", at: -66.85, out: 1, u: 66, y: 4.1, w: 0.5, len: 1.2, much: 0.9 }, { kind: "soot", axis: "x", at: 3.875, out: -1, u: -18.6, y: 2.85, w: 0.4, len: 1, much: 0.8 },
+    { kind: "soot", axis: "z", at: -25.875, out: 1, u: 8.7, y: 1.7, w: 1.2, len: 2.2, much: 0.9 },
+  );
+  return out;
+}

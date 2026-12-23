@@ -69,7 +69,7 @@ export class Rain {
           // 7 mm wide, but never thinner than a pixel: fainter instead, so distant rain doesn't flicker.
           float wide = 0.007 * projectionMatrix[1][1] * size.y * 0.5 / gl_Position.w;
           float drawn = clamp(wide, 1.3, 4.0);
-          vAlpha *= min(1.0, 0.55 + 0.45 * wide / drawn) * smoothstep(0.3, 2.0, gl_Position.w) * 0.62;
+          vAlpha *= min(1.0, 0.55 + 0.45 * wide / drawn) * smoothstep(1.2, 3.5, gl_Position.w) * 0.62;
           gl_Position.xy += side * position.x * drawn / size * gl_Position.w;
         }`,
       fragmentShader: /* glsl */ `

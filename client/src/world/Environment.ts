@@ -83,9 +83,9 @@ export function buildEnvironment(scene: THREE.Scene, renderer: THREE.WebGLRender
   scene.background = ZENITH;
   scene.fog = new THREE.FogExp2(HORIZON, 0.021);
   // A deep blue fill under a cold, clear moon (ShadowRig): dark, but every space stays readable.
-  const hemi = new THREE.HemisphereLight(0x5c78c8, 0x1e2a1e, 1.25);
+  const hemi = new THREE.HemisphereLight(0x5c78c8, 0x1e2a1e, 1.18);
   scene.add(hemi);
-  scene.add(new THREE.AmbientLight(0x35456f, 0.97));
+  scene.add(new THREE.AmbientLight(0x35456f, 0.9));
 
   const shadows = new ShadowRig(scene, renderer, map);
   weather.moon.value.copy(shadows.direction);

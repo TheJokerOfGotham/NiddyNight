@@ -183,13 +183,20 @@ const PATTERNS: Record<Surface, Recipe> = {
       };
     },
   },
-  // Concrete: cloudy, pitted, one hairline crack.
+  // Concrete: cloudy, the sweeps of a trowel, grit and round pits, cracks that come and go, a stain with a darker rim.
   concrete: {
     mean: 0.523,
     make: () => {
-      const cloud = field(3, 3, 5, 71), bend = field(4, 4, 4, 72);
-      return (u, v, i) => 0.52 + cloud[i]! * 0.34 - 0.09 * (1 - ramp(0.001, 0.004, Math.abs(mod(v + bend[i]! * 0.35, 1) - 0.42)))
-        - (hash(Math.floor(u * 96), Math.floor(v * 96), 73) > 0.985 ? 0.12 : 0);
+      const cloud = field(3, 3, 5, 71), bend = field(4, 4, 4, 72), grit = field(64, 64, 1, 74), sweep = field(3, 3, 2, 75), spill = field(2, 2, 4, 76);
+      return (u, v, i) => {
+        const a = Math.floor(u * 34), b = Math.floor(v * 34), h = hash(a, b, 73);
+        const d = Math.hypot(u * 34 - a - 0.3 - 0.4 * hash(a, b, 77), v * 34 - b - 0.3 - 0.4 * hash(a, b, 78));
+        const pit = h > 0.93 ? -0.17 * (1 - ramp(0.08, 0.1 + (h - 0.93) * 2.6, d)) : h < 0.05 ? 0.08 * (1 - ramp(0.1, 0.24, d)) : 0;
+        const crack = (at: number, open: number) => -0.2 * (1 - ramp(0.0008, 0.0045, Math.abs(at))) * ramp(-0.06, 0.05, open);
+        const cracks = crack(mod(v + bend[i]! * 0.35, 1) - 0.42, cloud[i]!) + crack(mod(u + bend[i]! * 0.5 + sweep[i]! * 0.2, 1) - 0.63, -cloud[i]!);
+        const trowel = Math.sin((sweep[i]! * 9 + v * 3) * Math.PI * 2) * 0.022, s = spill[i]!, stain = -0.06 * ramp(0.09, 0.12, s) - 0.05 * ramp(0.075, 0.1, s) * (1 - ramp(0.1, 0.13, s));
+        return 0.52 + cloud[i]! * 0.36 + grit[i]! * 0.09 + trowel + stain + pit + cracks;
+      };
     },
   },
   soil: {
@@ -213,16 +220,30 @@ const PATTERNS: Record<Surface, Recipe> = {
     mean: 0.507,
     make: () => { const worn = field(4, 4, 3, 101); return (u, v, i) => 0.5 + Math.sin(u * Math.PI * 48) * Math.sin(v * Math.PI * 48) * 0.08 + worn[i]! * 0.25; },
   },
+  // Bark, and the upright grain of old joinery (doors, cupboards, chair legs): long fibres in darker and lighter bands,
+  // with drying cracks that open and close along them.
   bark: {
     mean: 0.473,
-    make: () => { const ridge = field(12, 2, 4, 111), old = field(3, 3, 2, 112); return (_u, _v, i) => 0.5 + ridge[i]! * 0.5 - 0.16 * (1 - ramp(0, 0.05, Math.abs(ridge[i]! + 0.02))) + old[i]! * 0.2; },
+    make: () => {
+      const cols = 9, wind = field(3, 2, 2, 111), band = field(14, 1, 3, 112), fibre = field(56, 3, 2, 113), open = field(9, 4, 2, 114), old = field(3, 3, 2, 116);
+      return (u, v, i) => {
+        const p = u * cols + wind[i]! * 1.1, c = mod(Math.floor(p), cols), f = p - Math.floor(p), at = f - 0.3 - 0.4 * hash(c, 1, 115), gap = 0.1 * ramp(0.0, 0.22, open[i]!);
+        const crack = gap > 0 ? -0.26 * (1 - ramp(gap * 0.25, gap, Math.abs(at))) * ramp(0, 0.05, gap) + 0.06 * ramp(gap, gap * 1.4, at) * (1 - ramp(gap * 1.4, gap * 2.6, at)) : 0;
+        return 0.52 + band[i]! * 0.4 + fibre[i]! * 0.26 + old[i]! * 0.14 + crack;
+      };
+    },
   },
-  // Sheet metal: brushed and scuffed. (Its rust blooms in the vertex colours.)
+  // Sheet metal: faintly brushed, scuffed, with blisters and flakes at the edge of old patches. (Its rust blooms in the vertex colours.)
   metal: {
     mean: 0.53,
     make: () => {
       const brush = field(2, 64, 2, 121), rust = field(4, 4, 5, 122), dull = field(2, 2, 3, 123), scratch = field(5, 90, 1, 124);
-      return (_u, _v, i) => 0.55 + brush[i]! * 0.12 + dull[i]! * 0.18 + rust[i]! * 0.12 + (scratch[i]! > 0.42 ? 0.07 : 0);
+      return (u, v, i) => {
+        const a = Math.floor(u * 22), b = Math.floor(v * 22), h = hash(a, b, 125), d = Math.hypot(u * 22 - a - 0.3 - 0.4 * hash(a, b, 126), v * 22 - b - 0.3 - 0.4 * hash(a, b, 127));
+        const blister = h > 0.88 ? -0.16 * (1 - ramp(0.06, 0.08 + (h - 0.88) * 1.6, d)) : 0, w = rust[i]!;
+        const flake = -0.05 * ramp(0.12, 0.15, w) + 0.04 * ramp(0.1, 0.12, w) * (1 - ramp(0.12, 0.14, w));
+        return 0.55 + brush[i]! * 0.09 + dull[i]! * 0.2 + w * 0.16 + flake + blister + (scratch[i]! > 0.42 ? 0.06 : 0);
+      };
     },
   },
   hay: {

@@ -1021,8 +1021,9 @@ when "guarded") is gone. Survivors answer a camping hunter differently now:
   and grazing, the cows' moos, milk squirting into the bucket, gulps, hay and the running tap.
 - **Pooling:** particles are pooled (10 bursts); the scan sphere and shockwave are
   one reusable mesh each; nothing is allocated per frame.
-- **Rain (M7):** light rain everywhere, heavier in bursts. It is derived from the server tick,
-  so every player sees the same shower at the same moment, and it fades out under roofs.
+- **Weather:** showers that come and go. Everything is derived from the server tick (`render/weather.ts`), so
+  every player has the same night on every setting: cloud closes over the stars and the moon before the rain, each drop
+  stops at the roof above it, and the ground stays wet for about two minutes afterwards (Medium and High).
 
 ### Voice chat
 
@@ -1204,8 +1205,11 @@ describe the Milestone 3 design, which still holds inside what each client recei
   come from the map builder, and one shader patch on the shared Lambert material modulates the
   vertex colour. Map details (window frames, weathering streaks, foundations, braced panels) and
   dressing (farmhouse, silos, cellar, yard) are extra map geometry in the same merged mesh.
-- **Atmosphere:** a sky-dome shader (gradient, moon glow, stars), height fog that hugs the
-  ground (Medium and High), rain, lightning lighting the scene.
+- **Atmosphere:** a sky baked into two small cube maps at start-up (the clouds are lit as they turn), height fog and
+  low ground mist that hug the ground (Medium and High), rain, lightning lighting the scene. One texture of the farm
+  seen from above (`Mist.ts`) says where there is a roof: it keeps rain, wet ground and mist out of the buildings.
+- **Light in the air** (`LampGlow`): a halo round every lamp, faint cones under hanging ones, and what falls out of lit
+  windows and open doors. One draw call, the same on every setting, dimmed with the lamp's light group.
 - **Models:** props, furniture, vehicles, round sites, characters and animals are modelled by Blender
   scripts ([docs/ASSET_PIPELINE.md](docs/ASSET_PIPELINE.md)) and drawn in place of the shapes in
   `shared/`, which stay the collision and the fallback.
@@ -1237,6 +1241,8 @@ overrides it; the default is Medium):
 | Fog | exponential | height fog | height fog |
 | Vegetation and ground clutter | 45% (clutter to 17 m) | 75% (27 m) | 100% (42 m) |
 | Short turf between the tufts | none | half, to 14 m | all, to 22 m |
+| Rain: streaks / splashes | 900 / none | 1,700 / 400 | 2,400 / 700 |
+| Wet ground, ground mist | no | yes | yes |
 | Post-processing | none (graded in the materials) | grade + vignette + FXAA | ambient occlusion + bloom + grade + vignette, 4× MSAA |
 | Map detail (bevels, trim, ground) | coarse | medium | fine |
 | Detail textures | 64 px | 128 px, 4× aniso | 256 px, 8× aniso |
@@ -1471,8 +1477,8 @@ niddynight/
     src/world/                    # Environment (lights/sky), staticGeometry (merged mesh), decor
                                   #   (instancing), PropView (all props in one BatchedMesh),
                                   #   RoundView (machine/prison/door lamps, door leaves, escape rings),
-                                  #   LightView (switchable groups, flicker, lightning), DoorView,
-                                  #   DeviceView (bell, crate stack), TractorView, Rain, BlobShadows
+                                  #   LightView (switchable groups, flicker, lightning), LampGlow (halos), DoorView,
+                                  #   DeviceView (bell, crate stack), TractorView, sky, Rain, Mist, clutter, BlobShadows
     src/ui/                       # Lobby, Hud, styles
   tests/                          # see the table above; routes.ts is shared by map + explore tests
     fixtures/testLevel.ts         # the Milestone-1 test field, kept for the physics unit test

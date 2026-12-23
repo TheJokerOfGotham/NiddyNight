@@ -56,7 +56,7 @@ export const weather = {
 };
 
 /** Mist with dry ground, and how much more there is over wet ground. */
-const MIST = 0.28, MIST_WET = 0.06;
+const MIST = 0.22, MIST_WET = 0.04;
 
 /**
  * Moves the weather to a server tick. `still`: a clear, dry night with everything standing still

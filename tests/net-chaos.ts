@@ -276,6 +276,36 @@ try {
   await S3.room.leave(true);
   check("the owner leaving for good takes their decoy with them", await waitFor(() => !H.room.state.entities?.get(decoyId) && survivors.filter((b) => b !== S3).every((b) => (b.room.state.entities?.size ?? 0) === 0), 2000));
 
+  // ---- Destroying a decoy: the hit that empties it takes it away at once
+  await tp(S2, YARD, 0, 2);
+  await press(S2, Button.Ability1, 0);
+  let doomed = "";
+  await waitFor(() => { S4.room.state.entities?.forEach((_e, id) => { doomed = id; }); return doomed !== ""; }, 2000);
+  const pool = BALANCE.propHealth[propType("drum").size], hitsFrom = H.hits.length;
+  const decoyAt = () => S4.room.state.entities?.get(doomed);
+  let blows = 0;
+  let last = { x: 0, z: 0 };
+  for (; decoyAt() && blows < 6; blows++) {
+    // From beside it as S2 sees it: neither in the way of the swing nor where the decoy is knocked to.
+    let p = decoyAt()!;
+    const away = Math.atan2(p.x - S2.server.x, p.z - S2.server.z) + Math.PI / 2;
+    await tp(H, [p.x + Math.sin(away) * 1.6, 0, p.z + Math.cos(away) * 1.6]);
+    p = decoyAt()!; // it may still have been sliding from the last hit
+    last = { x: p.x, z: p.z };
+    const eye = H.eye();
+    await H.swing(Math.atan2(eye.x - p.x, eye.z - p.z), Math.atan2(p.y - 0.1 - eye.y, Math.hypot(p.x - eye.x, p.z - eye.z)));
+    await sleep((BALANCE.melee.cooldownTicks / 60) * 1000 + 120);
+  }
+  const rest = all.filter((b) => b !== S3);
+  const goneForAll = doomed !== "" && await waitFor(() => rest.every((b) => !b.room.state.entities?.get(doomed)), 1000);
+  check("decoy destroyed: the hit that empties it removes it for everyone, with no capture", goneForAll && blows === Math.ceil(pool / BALANCE.melee.damage), `${blows} hits`);
+  const lastHit = H.hits.at(-1);
+  check("decoy destroyed: the hunter is still told of the last hit (the bar empties)", H.hits.length - hitsFrom === blows && lastHit?.target === doomed && lastHit.health === 0, JSON.stringify(lastHit));
+  const found = (b: NetBot) => b.events.filter((e) => e.kind === "decoy_found");
+  await waitFor(() => found(H).length > 0 && found(S2).length > 0, 1000);
+  const where = found(H)[0]?.at;
+  check("decoy destroyed: only the hunter and its owner are told, with where it stood", found(H).length === 1 && found(S2).length === 1 && [S1, S4, S5].every((b) => found(b).length === 0) && !!where && Math.hypot(where[0] - last.x, where[2] - last.z) < 0.5, `told ${all.filter((b) => found(b).length).map((b) => b.name).join()}, at ${JSON.stringify(where)}, seen at ${last.x.toFixed(2)}, ${last.z.toFixed(2)}`);
+
   // ---- Thunder: server-timed, the same event to everyone
   const thunders = all.filter((b) => b !== S3).map((b) => b.events.filter((x) => x.kind === "thunder").map((x) => x.seed));
   check("thunder: every client got the same thunder events (same seeds, server-timed)", thunders[0]!.length >= 1 && thunders.every((t) => JSON.stringify(t.slice(-2)) === JSON.stringify(thunders[0]!.slice(-2))), `${thunders[0]!.length} rolls`);

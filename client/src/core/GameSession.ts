@@ -1069,10 +1069,7 @@ export class GameSession {
     }
     if (e.kind === "jump_rescue" || e.kind === "wriggled_free") this.effects.chime(!hunter);
     if (e.kind === "scanned" && e.detected) this.effects.chime(false);
-    if (e.kind === "decoy_found" && hunter) {
-      const c = this.renderer.camera.position;
-      this.effects.decoyCrumble(c.x, c.y - 1, c.z);
-    }
+    if (e.kind === "decoy_found" && e.at) this.effects.decoyCrumble(...e.at);
     if (e.kind === "objective_done" || e.kind === "escape_open" || e.kind === "gates_powered" || e.kind === "rescued" || e.kind === "escaped") this.effects.chime(true);
     else if (e.kind === "downed" || e.kind === "picked_up" || e.kind === "captured" || e.kind === "hunter_released") this.effects.chime(false);
   }
@@ -2218,7 +2215,7 @@ export class GameSession {
       // Testing branch: untimed round (phaseEndsTick is the release tick, already past): show time elapsed.
       const untimed = room.phase === "active" && room.phaseEndsTick <= tickNow;
       const clock = untimed ? fmtTime(Math.floor((tickNow - room.phaseEndsTick) / 60)) : fmtTime(left);
-      // The hunter sees who is still in play (up or down alike: a decoy going down must not show up as a change).
+      // The hunter sees who is still in play (up or down alike: that is not theirs to know from afar).
       let survivors: { left: number; total: number } | undefined;
       if (role === "hunter") {
         const count = { left: 0, total: 0 };

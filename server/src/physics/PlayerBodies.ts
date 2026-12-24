@@ -110,7 +110,7 @@ export class PlayerBodies {
     body.collider.setTranslation({ x: state.x, y: state.y, z: state.z });
   }
 
-  /** `downed`: the player is down (crawls); `carrying`: a hunter with someone on their shoulder (slower). See moveParams. */
+  /** `downed`: the player is down (crawls); `carrying`: a hunter with someone on their shoulder (slower, no jump). See moveParams. */
   step(id: string, input: MoveInput, dt: number, downed = false, carrying = false): MoveState | undefined {
     const body = this.bodies.get(id);
     if (!body) return undefined;

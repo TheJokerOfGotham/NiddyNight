@@ -262,7 +262,7 @@ section("Decoys");
   const ed = er.ok ? k3.bodies.get(er.decoy.id)!.state : null;
   check("never placed in (or right by) the escape zone", !ed || !insideRect({ minX: zone.minX - 1, maxX: zone.maxX + 1, minZ: zone.minZ - 1, maxZ: zone.maxZ + 1 }, ed.x, ed.z));
 
-  // Hits: the same result as a player, its pool empty it is "down", capture reveals it.
+  // Hits: the same result as a player, the one that empties its pool destroys it.
   const c = world();
   const hunter = c.add("H", "hunter", YARD);
   void hunter;
@@ -279,7 +279,7 @@ section("Decoys");
       res.ok ? `victim ${res.victim}, damage ${res.damage}` : res.reason);
     const pool = decoy.propHealth;
     let swings = 1;
-    for (let k = 1; k <= 3 && decoy.status === "active"; k++) {
+    for (let k = 1; k <= 3 && c.abilities.decoys.has(decoy.id); k++) {
       for (let i = 0; i < 60; i++) c.step(decoy.id, 0);
       const st = c.bodies.get(decoy.id)!.state;
       c.place("H", [st.x, 0, st.z + 1.6]);
@@ -287,13 +287,8 @@ section("Decoys");
       if (r2.ok && r2.victim) swings++;
       if (r2.ok && r2.downed) c.round.down(decoy.id, decoy, c.tick, c.fx);
     }
-    check("the hits that would break the prop's disguise down a decoy, without telling anyone", pool === BALANCE.propHealth.medium - BALANCE.melee.damage && swings === Math.ceil(BALANCE.propHealth.medium / BALANCE.melee.damage) && decoy.status === "downed" && !c.events.some((e) => e.kind === "downed"));
-    // The hunter holds E next to it: the capture completes, then reveals the decoy.
-    const st = c.bodies.get(decoy.id)!.state;
-    c.place("H", [st.x, 0, st.z + 1.4]);
-    const holding = new Set(["H"]);
-    for (let i = 0; i < DEFAULT_TIMING.captureTicks + 2; i++) c.round.update(c.tick++, c.actors() as Map<string, RoundPlayer>, held(holding), true, c.fx);
-    check("capturing a downed decoy takes the full channel, then reveals it (it crumbles; nobody is caged)", c.found.includes(decoy.id) && !c.abilities.decoys.has(decoy.id) && !c.events.some((e) => e.kind === "captured"));
+    check("the hits that would break the prop's disguise destroy a decoy at once: no body, nobody downed or caged", pool === BALANCE.propHealth.medium - BALANCE.melee.damage && swings === Math.ceil(BALANCE.propHealth.medium / BALANCE.melee.damage)
+      && c.found.join() === decoy.id && !c.abilities.decoys.has(decoy.id) && !c.bodies.get(decoy.id) && !c.events.some((e) => e.kind === "downed" || e.kind === "captured"), `${swings} swings`);
   } else check("decoy placed for the hit tests", false);
   // What the hunter is told, hit for hit: a copy and a decoy of the same prop, every order of swings and slams.
   for (const prop of [BUCKET, BARREL, HAY]) {
@@ -318,7 +313,7 @@ section("Decoys");
     check(`${size}: the hunter is told exactly the same of a disguised survivor and a decoy until the pool is empty`, off2 === "" && finished && same > 20, off2 || `${same} hits`);
   }
   {
-    // A slam can empty a decoy; it gets back up with a full pool.
+    // A slam can empty a decoy: it is gone the same way.
     const x = world();
     x.add("H", "hunter", YARD);
     const so = x.add("O", "survivor", off(YARD, 2.5, 0), BUCKET);
@@ -327,9 +322,7 @@ section("Decoys");
       pd.decoy.propHealth = AB.slam.damage;
       const got = x.abilities.slam("H", x.tick, x.actors()).find((h) => h.id === pd.decoy.id);
       x.round.down(pd.decoy.id, pd.decoy, x.tick, x.fx);
-      x.tick += DEFAULT_TIMING.downedRecoverTicks;
-      x.round.update(x.tick, x.actors() as Map<string, RoundPlayer>, none, true, x.fx);
-      check("a slam can empty a decoy; left alone it is a fresh one again", !!got?.downed && pd.decoy.status === "active" && pd.decoy.propHealth === BALANCE.propHealth.small);
+      check("a slam that empties a decoy destroys it too", !!got?.downed && x.found.includes(pd.decoy.id) && !x.abilities.decoys.has(pd.decoy.id) && !x.bodies.get(pd.decoy.id));
     } else check("decoy placed for the slam test", false, pd.code);
   }
   // Decoys never escape.

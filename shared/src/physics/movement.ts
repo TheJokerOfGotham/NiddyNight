@@ -127,8 +127,8 @@ export function stepMovement(
     state.vz += (dvz / dvLen) * maxDv;
   }
 
-  // --- Vertical: jump and gravity. Holding jump re-jumps on landing. ---
-  const jumped = state.grounded && (b & Button.Jump) !== 0;
+  // --- Vertical: jump and gravity. Holding jump re-jumps on landing. A jumpSpeed of 0 is a body that can't jump. ---
+  const jumped = state.grounded && (b & Button.Jump) !== 0 && params.jumpSpeed > 0;
   // Disguised: one more in the air, on a fresh press (also after walking off a ledge).
   const airJumped = !jumped && !state.grounded && jumpPressed && (b & Button.Jump) !== 0 && !state.airJumped && params.airJumpSpeed > 0;
   if (jumped) {

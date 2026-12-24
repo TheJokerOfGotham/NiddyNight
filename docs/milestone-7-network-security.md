@@ -67,7 +67,7 @@ Copies and decoys follow exactly the same rule, so their arrival and departure l
 | `notice` | server → client | the requester | why their request was refused (code, input seq) |
 | `attack` | server → client | the hunter; clients that receive the hunter's body; anyone within 25 m (audible). Everyone outside a round. | `{by, impact}`: identical for a wall, an ordinary prop, a decoy or a survivor |
 | `hurt` | server → client | the struck survivor | damage, new human and disguise health, whether the disguise broke, the position of the hunter, or of the farm dog (`by: "dog"`), for the blow's direction |
-| `hit` | server → client | the hunter, for each survivor or decoy their own swing or slam hit | `{target, damage, health, max}`. `target` is a key the hunter is already being sent: the anonymous entity key (copy or decoy alike), or the session id in human form. For a copy or decoy the numbers are the disguise's pool (`max` follows from the visible prop), identical hit for hit; a decoy starts as worn as its owner's disguise, so a worn pool proves nothing. The hit that empties it does show which it was: a survivor turns human (named by session id, `health: 0`), a decoy freezes. A broken disguise with no room to turn back reports no further hits, like a frozen decoy. In human form both numbers are human health as if the survivor had drunk no milk (`seenByHunter`). Nothing for a wall or an ordinary prop |
+| `hit` | server → client | the hunter, for each survivor or decoy their own swing or slam hit | `{target, damage, health, max}`. `target` is a key the hunter is already being sent: the anonymous entity key (copy or decoy alike), or the session id in human form. For a copy or decoy the numbers are the disguise's pool (`max` follows from the visible prop), identical hit for hit; a decoy starts as worn as its owner's disguise, so a worn pool proves nothing. The hit that empties it does show which it was: a survivor turns human (named by session id, `health: 0`), a decoy is destroyed (named by the entity key it had). A broken disguise with no room to turn back reports no further hits. In human form both numbers are human health as if the survivor had drunk no milk (`seenByHunter`). Nothing for a wall or an ordinary prop |
 | `scan` | server → client | the hunter | `{count, quadrants}`: no ids, positions or distances |
 | `skill_check` | server → client | the survivor doing the check | machine index and the needle's timing window |
 | `voice_peers` | server → client | each client, its own list | session ids it may have a voice connection with |
@@ -95,7 +95,7 @@ Copies and decoys follow exactly the same rule, so their arrival and departure l
 | `hay` (`at`) | everyone within `BALANCE.cow.feedHearRadius`; never who |
 | `voice_mode` | everyone, with `who` |
 | `scanned` | each survivor individually, with `detected` about themselves only |
-| `decoy_found` | the hunter and the decoy's owner |
+| `decoy_found` (with where it stood) | the hunter who destroyed it and the decoy's owner |
 | `decoy_gone`, `rigged` | the owner / the rigger |
 
 ## Fields deliberately excluded or moved

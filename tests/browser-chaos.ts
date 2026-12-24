@@ -155,6 +155,25 @@ check("in sight, the hunter's screen draws two identical drums: both anonymous e
 check("the decoy uses the same prop geometry as the survivor's copy (indistinguishable on screen)", dpos.prop !== -1 && (await hunter.page.evaluate(() => (window as any).__niddy.props().copies)).filter((c: any) => c.type === "drum").length === 2);
 await hunter.page.screenshot({ path: `${OUT}/01-hunter-view-survivor-and-decoy.png` });
 check("the hunter's crosshair and HUD reveal nothing about which drum is which", (await snap(hunter.page)).crosshair.state === "none");
+// The hunter destroys the decoy with real clicks: the drum must leave both screens with the last hit.
+const drums = async (p: Page) => (await snap(p)).copies.filter((k: string) => k.startsWith("entity:")).length;
+let blows = 0;
+for (; blows < 6 && (await snap(hunter.page)).entities[decoyId]; blows++) {
+  const d = (await snap(hunter.page)).entities[decoyId], s = (await snap(surv.page)).local;
+  // From beside it as the survivor sees it: they are neither in the way of the swing nor where the decoy is knocked to.
+  const away = Math.atan2(d.x - s.x, d.z - s.z) + Math.PI / 2;
+  await teleport(hunter.page, d.x + Math.sin(away) * 1.6, 0, d.z + Math.cos(away) * 1.6);
+  await sleep(500);
+  await lookAt(hunter.page, { x: d.x, y: 0.4, z: d.z });
+  await click(hunter.page);
+  await sleep((BALANCE.melee.cooldownTicks / 60) * 1000 + 100);
+}
+const cleared = await waitFor(async () => (await drums(hunter.page)) === 1 && (await drums(surv.page)) === 0, 1500);
+check("a decoy the hunter destroys disappears from both screens; the survivor's own drum stays", cleared && blows === Math.ceil(BALANCE.propHealth.medium / BALANCE.melee.damage), `${blows} hits`);
+await hunter.page.screenshot({ path: `${OUT}/01b-hunter-destroyed-decoy.png` });
+check("the hunter is told it was a decoy", /It was a decoy/.test(await text(hunter.page, "#feed")));
+await teleport(hunter.page, -2.5, 0, -1.2); // out of the way of the burst
+await sleep(300);
 // Burst: hold W, tap F.
 const x0 = (await snap(surv.page)).local;
 await setLook(surv.page, -Math.PI / 2, -0.3);

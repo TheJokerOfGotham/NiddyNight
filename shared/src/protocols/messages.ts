@@ -276,6 +276,8 @@ export interface JoinOptions {
   thunderSeconds?: number;
   /** Test hook (TEST_HOOKS=1, room creator only): use this prop-layout seed for every round (Milestone 8). */
   layoutSeed?: number;
+  /** Test hook (TEST_HOOKS=1, room creator only): the farm dog sleeps by its kennel, so it can't walk into a test of something else. */
+  calmDog?: boolean;
 }
 
 /**

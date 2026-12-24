@@ -19,7 +19,7 @@ const check = (name: string, ok: boolean, detail = "") => {
 };
 type R = Room<any, NetRoomState>;
 
-const host = (await new Client(URL).create(ROOM_NAME, { name: "Hunter", preferHunter: true, fastRound: true, layoutSeed: 7 })) as R;
+const host = (await new Client(URL).create(ROOM_NAME, { name: "Hunter", preferHunter: true, fastRound: true, calmDog: true, layoutSeed: 7 })) as R;
 const bots = [new NetBot("Hunter", host)];
 for (const name of ["Ann", "Ben"]) bots.push(new NetBot(name, (await new Client(URL).joinById(host.roomId, { name })) as R));
 await Promise.all(bots.map((b) => b.init()));

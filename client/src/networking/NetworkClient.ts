@@ -75,9 +75,11 @@ export class NetworkClient {
   fastRound = false;
   /** Test hook (?thunder=N with ?fast=1): thunder every N seconds. */
   thunderSeconds = 0;
+  /** Test hook (?dog=0): the farm dog sleeps by its kennel. */
+  calmDog = false;
 
   async createRoom(name: string): Promise<GameRoom> {
-    const options: JoinOptions = { name, preferHunter: this.preferHunter, fastRound: this.fastRound, ...(this.thunderSeconds > 0 ? { thunderSeconds: this.thunderSeconds } : {}) };
+    const options: JoinOptions = { name, preferHunter: this.preferHunter, fastRound: this.fastRound, ...(this.thunderSeconds > 0 ? { thunderSeconds: this.thunderSeconds } : {}), ...(this.calmDog ? { calmDog: true } : {}) };
     return this.adopt(await this.client.create<NetRoomState>(ROOM_NAME, options));
   }
 

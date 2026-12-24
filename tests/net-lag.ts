@@ -9,9 +9,10 @@
  * down on the hunter as drawn (or beside them, which must do nothing).
  */
 import { Client, type Room } from "@colyseus/sdk";
-import { spawn, type ChildProcess } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { BALANCE, Button, ClientMessage, FARM_MAP, FIXED_DT, FIXED_DT_MS, HUNTER_FORM, INTERPOLATION_DELAY_MS, MOVEMENT, ROOM_NAME, ServerMessage, createMoveState, headJumpCrown, headJumpReach, initPhysics, stepMovement, type NetRoomState, type Vec3 } from "@niddynight/shared";
 import { NetBot } from "./support/netBot.js";
+import { startServer } from "./support/harness.js";
 
 const PORT = Number(process.env.LAG_PORT ?? 2581);
 const M = BALANCE.melee;
@@ -22,17 +23,6 @@ const check = (name: string, ok: boolean, detail = "") => {
   if (!ok) failures++;
 };
 
-async function startServer(port: number, latency: number): Promise<ChildProcess> {
-  const server = spawn(process.execPath, ["--import", "tsx", "--conditions=source", "server/src/index.ts"], {
-    env: { ...process.env, PORT: String(port), HOST: "127.0.0.1", TEST_HOOKS: "1", SIMULATED_LATENCY_MS: String(latency) },
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  await new Promise<void>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("server did not start")), 20000);
-    server.stdout!.on("data", (d: Buffer) => { if (d.toString().includes("listening")) { clearTimeout(timer); resolve(); } });
-  });
-  return server;
-}
 
 /** Open ground in the yard: the hunter's spot, and the way (+x) the survivors run. */
 const SPOT: Vec3 = [Number(process.env.SX ?? 0), 0, Number(process.env.SZ ?? 0)];
@@ -42,7 +32,7 @@ const SURVIVORS = 2, RUNS = 2 * SURVIVORS;
 /** Share of swings that hit, taken when the survivor is `at` metres away on the hunter's screen. */
 async function measure(port: number, at: number, answersProbes = true): Promise<{ hits: number; swings: number; probes: number[] }> {
   const url = `ws://127.0.0.1:${port}`;
-  const host = (await new Client(url).create(ROOM_NAME, { name: "Hunter", preferHunter: true, fastRound: true, layoutSeed: 7 })) as Room<any, NetRoomState>;
+  const host = (await new Client(url).create(ROOM_NAME, { name: "Hunter", preferHunter: true, fastRound: true, calmDog: true, layoutSeed: 7 })) as Room<any, NetRoomState>;
   const h = new NetBot("Hunter", host);
   const sv: NetBot[] = [];
   for (let i = 0; i < SURVIVORS; i++) sv.push(new NetBot(`S${i}`, (await new Client(url).joinById(host.roomId, { name: `S${i}` })) as Room<any, NetRoomState>));
@@ -111,7 +101,7 @@ async function measure(port: number, at: number, answersProbes = true): Promise<
  */
 async function jumps(port: number, type: string, runs: ReadonlyArray<{ sprint: boolean; beside?: boolean }>): Promise<boolean[]> {
   const url = `ws://127.0.0.1:${port}`;
-  const host = (await new Client(url).create(ROOM_NAME, { name: "Hunter", preferHunter: true, fastRound: true, layoutSeed: 7 })) as Room<any, NetRoomState>;
+  const host = (await new Client(url).create(ROOM_NAME, { name: "Hunter", preferHunter: true, fastRound: true, calmDog: true, layoutSeed: 7 })) as Room<any, NetRoomState>;
   const h = new NetBot("Hunter", host), j = new NetBot("Jumper", (await new Client(url).joinById(host.roomId, { name: "Jumper" })) as Room<any, NetRoomState>);
   const all = [h, j];
   await Promise.all(all.map((b) => b.init()));
@@ -206,7 +196,7 @@ try {
   // Centre to centre. A body's near side is ~0.35 m closer than its middle, plus the padding.
   const inReach = 2.2, outOfReach = M.range + 1.6;
   const pings = [0, 80, 150];
-  servers.push(...(await Promise.all(pings.map((ms, i) => startServer(PORT + i, ms)))));
+  servers.push(...(await Promise.all(pings.map((ms, i) => startServer(PORT + i, { latency: ms })))));
   const near = Promise.all(pings.map((_, i) => measure(PORT + i, inReach)));
   const far = Promise.all(pings.map((_, i) => measure(PORT + i, outOfReach)));
   const mute = measure(PORT + 2, inReach, false);
@@ -220,7 +210,7 @@ try {
   servers.splice(0).forEach((s) => s.kill());
 
   const jumpPings = [0, 100, 200], runs = [{ sprint: false }, { sprint: true }, { sprint: true }, { sprint: true, beside: true }];
-  servers.push(...(await Promise.all(jumpPings.map((ms, i) => startServer(PORT + pings.length + i, ms)))));
+  servers.push(...(await Promise.all(jumpPings.map((ms, i) => startServer(PORT + pings.length + i, { latency: ms })))));
   for (const type of ["bucket", "hay_bale"]) {
     const got = await Promise.all(jumpPings.map((_, i) => jumps(PORT + pings.length + i, type, runs)));
     jumpPings.forEach((ms, i) => {

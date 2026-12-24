@@ -1,5 +1,5 @@
 /**
- * Milestone 7 UI and multiplayer polish in real (headless) Chromium:
+ * The interface in real (headless) Chromium:
  *   npm run test:browser-ui     (CLIENT_URL / SERVER_URL; the server must run with TEST_HOOKS=1)
  *
  *  - Title screen at 1280x720, 1920x1080 and 2560x1440: the wordmark
@@ -25,6 +25,7 @@ import { mkdirSync } from "node:fs";
 import { initPhysics, type NetRoomState } from "@niddynight/shared";
 import { BROWSER_ARGS } from "./browserArgs.js";
 import { NetBot, sleep } from "./support/netBot.js";
+import { waitFor } from "./support/harness.js";
 
 const CLIENT_URL = process.env.CLIENT_URL ?? "http://localhost:5173";
 const SERVER_URL = process.env.SERVER_URL ?? "ws://localhost:2567";
@@ -37,14 +38,6 @@ const check = (name: string, ok: boolean, detail = "") => {
   console.log(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? `  (${detail})` : ""}`);
   if (!ok) failures++;
 };
-async function waitFor(fn: () => Promise<boolean>, ms: number): Promise<boolean> {
-  const end = Date.now() + ms;
-  while (Date.now() < end) {
-    if (await fn().catch(() => false)) return true;
-    await sleep(80);
-  }
-  return fn().catch(() => false);
-}
 const snap = (p: Page) => p.evaluate(() => (window as any).__niddy.snapshot()) as Promise<any>;
 type Box = { x: number; y: number; width: number; height: number };
 const box = (p: Page, sel: string) => p.locator(sel).first().boundingBox() as Promise<Box | null>;
@@ -60,7 +53,7 @@ page.on("pageerror", (e) => { errors.push(e.message); console.log("[pageerror]",
 page.setDefaultTimeout(60000);
 
 // ---------------------------------------------------------------- title screen
-await page.goto(`${CLIENT_URL}/?debug=1&fast=1&quality=low`);
+await page.goto(`${CLIENT_URL}/?debug=1&fast=1&dog=0&quality=low`);
 for (const [w, h] of [[1280, 720], [1920, 1080], [2560, 1440]] as const) {
   await page.setViewportSize({ width: w, height: h });
   await sleep(400);

@@ -1,17 +1,16 @@
 /**
- * Milestone 6 mechanics, unit-tested in the real farm physics (no server):  npm run test:chaos
+ * Abilities, doors, lights and distractions, unit-tested in the real farm physics (no server):  npm run test:chaos
  *
  *  Hunter:    Prop Scan (who counts, quarters, cooldown, roles, phase, mid-slam),
  *             Ground Slam (held during the recovery, radius, walls, damage floor, evadable,
  *             protection, human form, decoys, cooldown, air).
  *  Survivor:  Decoy (disguise needed, placement beside you, keep-out areas, limits,
- *             expiry, hits like a player, capture reveals it, never escapes),
+ *             expiry, hits like a player; it never escapes),
  *             Burst (speed bound per size, walls, cooldown, ground only, human form, rules).
  *  World:     doors (toggle, both colliders, anti-trap, range, line of sight, cooldown),
  *             light groups (toggle without a cooldown, auto-restore, event flicker),
  *             distractions (survivors only, delay, cooldowns, use limit).
- *  Camping:   watch meters (fill, drain, hysteresis), consequences (faster rescue,
- *             paused cage timeout, faster escape) and the hunter's counterplay.
+ *  Prisons:   a hunter waiting at one changes nothing by itself; a hit interrupts a rescue.
  */
 import {
   BALANCE, Button, DEFAULT_TIMING, FARM_MAP, FIXED_DT, HUMAN_FORM, HUNTER_FORM, NO_PROP, POSE, SLAM_SKILL, allowedButtons, createMoveState,
@@ -498,10 +497,8 @@ section("Distractions");
   check(`each device works at most ${ENV.distraction.usesPerRound} times a round`, uses === ENV.distraction.usesPerRound);
 }
 
-// ------------------------------------------------------------------ no anti-camping (Milestone 8)
-// The gameplay expansion removed prison and door anti-camping: a hunter waiting at a prison or an
-// open door changes nothing about rescue speed, prison timeouts or escape speed.
-section("Prisons and doors: no anti-camping");
+// ------------------------------------------------------------------ a hunter who waits
+section("A hunter waiting at a prison or an open door");
 {
   const T = DEFAULT_TIMING;
   const sites = FARM_MAP.round;

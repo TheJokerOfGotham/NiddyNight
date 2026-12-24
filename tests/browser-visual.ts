@@ -1,5 +1,5 @@
 /**
- * Milestone 7 rendering foundation in real (headless) Chromium:
+ * Rendering in real (headless) Chromium:
  *   npm run test:browser-visual     (CLIENT_URL / SERVER_URL)
  *
  *  - Graphics quality: Low / Medium / High each apply what they promise (pixel
@@ -17,6 +17,7 @@ import { chromium, type Browser, type Page } from "playwright";
 import { mkdirSync } from "node:fs";
 import { FARM_MAP, PROP_RULES, propType } from "@niddynight/shared";
 import { BROWSER_ARGS } from "./browserArgs.js";
+import { waitFor } from "./support/harness.js";
 
 const CLIENT_URL = process.env.CLIENT_URL ?? "http://localhost:5173";
 const OUT = process.env.OUT ?? "test-artifacts/m7/visual";
@@ -28,14 +29,6 @@ const check = (name: string, ok: boolean, detail = "") => {
   if (!ok) failures++;
 };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-async function waitFor(fn: () => Promise<boolean>, ms: number): Promise<boolean> {
-  const end = Date.now() + ms;
-  while (Date.now() < end) {
-    if (await fn().catch(() => false)) return true;
-    await sleep(80);
-  }
-  return fn().catch(() => false);
-}
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const n = (p: Page, fn: string, ...args: unknown[]) => p.evaluate(([f, a]) => (window as any).__niddy[f as string](...(a as unknown[])), [fn, args] as const) as Promise<any>;
 const errors: string[] = [];
@@ -47,7 +40,7 @@ async function open(browser: Browser, query: string, abortGlb = false): Promise<
   const page = await ctx.newPage();
   page.on("pageerror", (e) => { errors.push(e.message); console.log("[pageerror]", e.message); });
   page.setDefaultTimeout(60000);
-  await page.goto(`${CLIENT_URL}/?debug=1&lineup=skip${query}`);
+  await page.goto(`${CLIENT_URL}/?debug=1&lineup=skip&dog=0${query}`);
   await page.waitForFunction(() => !!(window as any).__niddy);
   return page;
 }

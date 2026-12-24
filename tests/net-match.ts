@@ -9,11 +9,11 @@
  * prediction, and disconnects (survivor, then hunter ending the match).
  */
 import { Client, type Room } from "@colyseus/sdk";
-import { spawn } from "node:child_process";
 import {
   BALANCE, Button, ClientMessage, FARM_MAP, FAST_TEST_TIMING, MAX_PLAYERS, NO_PROP, ROOM_NAME, initPhysics, type NetRoomState, type Vec3,
 } from "@niddynight/shared";
 import { NetBot, seenIn, sleep } from "./support/netBot.js";
+import { startServer, waitFor } from "./support/harness.js";
 
 const PORT = Number(process.env.MATCH_PORT ?? 2572);
 const URL = `ws://127.0.0.1:${PORT}`;
@@ -25,32 +25,16 @@ const check = (name: string, ok: boolean, detail = "") => {
   if (!ok) failures++;
 };
 const section = (s: string) => console.log(`\n--- ${s}`);
-async function waitFor(pred: () => boolean, ms: number): Promise<boolean> {
-  const end = Date.now() + ms;
-  while (Date.now() < end) {
-    if (pred()) return true;
-    await sleep(25);
-  }
-  return pred();
-}
 type R = Room<any, NetRoomState>;
 
-const server = spawn(process.execPath, ["--import", "tsx", "--conditions=source", "server/src/index.ts"], {
-  env: { ...process.env, PORT: String(PORT), HOST: "127.0.0.1", TEST_HOOKS: "1", SIMULATED_LATENCY_MS: "0" },
-  stdio: ["ignore", "pipe", "pipe"],
-});
 const serverLog: string[] = [];
-server.stdout.on("data", (d: Buffer) => serverLog.push(d.toString()));
-await new Promise<void>((resolve, reject) => {
-  const timer = setTimeout(() => reject(new Error("server did not start")), 15000);
-  server.stdout.on("data", (d: Buffer) => { if (d.toString().includes("listening")) { clearTimeout(timer); resolve(); } });
-});
+const server = await startServer(PORT, { log: serverLog });
 
 try {
   // ------------------------------------------------------------ lobby
   section("Lobby and match start");
   const join = async (name: string, preferHunter = false, code?: string) =>
-    (code ? await new Client(URL).joinById(code, { name, preferHunter }) : await new Client(URL).create(ROOM_NAME, { name, preferHunter, fastRound: true })) as R;
+    (code ? await new Client(URL).joinById(code, { name, preferHunter }) : await new Client(URL).create(ROOM_NAME, { name, preferHunter, fastRound: true, calmDog: true, layoutSeed: 7 })) as R;
   const host = await join("Hunter", true);
   const rooms: R[] = [host];
   const bots = [new NetBot("Hunter", host)];
@@ -186,7 +170,8 @@ try {
   await sleep(400);
   const ev = S1.attacks.at(-1);
   check("hitting an ordinary prop: same swing event, no damage, nobody hurt", S1.attacks.length === plain + 1 && !!ev && Object.keys(ev).sort().join() === "by,impact" && ev.impact !== null &&
-    bots.slice(1).map((b) => b.server.health).join() === healthBefore && S1.hurts.length === 1 && H.hits.length === 1);
+    bots.slice(1).map((b) => b.server.health).join() === healthBefore && S1.hurts.length === 1 && H.hits.length === 1,
+    `${S1.attacks.length - plain} swing(s) seen, ${JSON.stringify(ev)}, the drum ${Math.hypot(dx, dz).toFixed(1)} m away, ${S1.hurts.length} hurt, ${H.hits.length} hits`);
   // Out of range: S3 is somewhere else on the farm.
   await sleep((BALANCE.melee.cooldownTicks / 60) * 1000 + 100);
   const s3hp = S3.server.health;

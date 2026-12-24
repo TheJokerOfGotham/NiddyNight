@@ -16,6 +16,7 @@
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
 import { BROWSER_ARGS } from "./browserArgs.js";
 import { mkdirSync } from "node:fs";
+import { waitFor } from "./support/harness.js";
 
 const CLIENT_URL = process.env.CLIENT_URL ?? "http://localhost:5173";
 const OUT = "test-artifacts";
@@ -41,14 +42,6 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const dist = (a: Vec, b: Vec) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 const snap = (p: Page) => p.evaluate(() => (window as any).__niddy.snapshot()) as Promise<Snap>;
 const setLook = (p: Page, yaw: number) => p.evaluate((y) => (window as any).__niddy.setLook(y, 0), yaw);
-async function waitFor(fn: () => Promise<boolean>, ms: number): Promise<boolean> {
-  const end = Date.now() + ms;
-  while (Date.now() < end) {
-    if (await fn().catch(() => false)) return true;
-    await sleep(100);
-  }
-  return fn().catch(() => false);
-}
 
 interface Player {
   name: string;
@@ -67,7 +60,7 @@ async function openPlayer(browser: Browser, name: string): Promise<Player> {
     if (m.type() === "error") console.log(`[${name} console.error]`, m.text());
   });
   page.setDefaultTimeout(60000); // one GPU renders every player's view in this test
-  await page.goto(`${CLIENT_URL}/?debug=1&lineup=skip`);
+  await page.goto(`${CLIENT_URL}/?debug=1&lineup=skip&dog=0`);
   await page.fill("#name-input", name);
   return { name, ctx, page, id: "" };
 }
@@ -218,7 +211,7 @@ async function main() {
   await sleep(300);
   check("T3 jump seen by other players", seenApex > 0.8, `apex seen by Alice: +${seenApex.toFixed(2)} m`);
 
-  // (Walls stopping players: map-validation on the real farm geometry, explore-bots on the server.)
+  // (Walls stopping players: map-validation on the real farm geometry.)
 
   // ---------- Test 6: capacity ----------
   for (const name of ["Eve", "Finn"]) {

@@ -18,6 +18,7 @@ import { mkdirSync } from "node:fs";
 import { BALANCE, Button, ClientMessage, FAST_TEST_TIMING, FARM_MAP, initPhysics, type NetRoomState, type Vec3 } from "@niddynight/shared";
 import { BROWSER_ARGS } from "./browserArgs.js";
 import { NetBot, prisonAt } from "./support/netBot.js";
+import { waitFor } from "./support/harness.js";
 
 const CLIENT_URL = process.env.CLIENT_URL ?? "http://localhost:5173";
 const SERVER_URL = process.env.SERVER_URL ?? "ws://localhost:2567";
@@ -32,14 +33,6 @@ const check = (name: string, ok: boolean, detail = "") => {
   if (!ok) failures++;
 };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-async function waitFor(fn: () => boolean | Promise<boolean>, ms: number): Promise<boolean> {
-  const end = Date.now() + ms;
-  while (Date.now() < end) {
-    if (await Promise.resolve(fn()).catch(() => false)) return true;
-    await sleep(100);
-  }
-  return Promise.resolve(fn()).catch(() => false);
-}
 
 type Snap = { sessionId: string; phase: string; spectating: string; me: { role: string; status: string } | null; camera: { x: number; y: number; z: number } };
 const snap = (p: Page) => p.evaluate(() => (window as any).__niddy.snapshot()) as Promise<Snap>;
@@ -69,7 +62,7 @@ try {
   const page = await ctx.newPage();
   page.on("pageerror", (e) => console.log("[Alice pageerror]", e.message));
   page.setDefaultTimeout(60000);
-  await page.goto(`${CLIENT_URL}/?debug=1&lineup=skip&quality=low&fast=1`);
+  await page.goto(`${CLIENT_URL}/?debug=1&lineup=skip&quality=low&fast=1&dog=0`);
   await page.fill("#name-input", "Alice");
   await page.click("#create-btn");
   await page.waitForSelector("#hud:not([hidden])");

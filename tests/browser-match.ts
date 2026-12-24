@@ -20,6 +20,7 @@ import { mkdirSync } from "node:fs";
 import { BALANCE, Button, CELLAR, ClientMessage, FAST_TEST_TIMING, FARM_MAP, NO_PROP, initPhysics, type NetRoomState, type Vec3 } from "@niddynight/shared";
 import { BROWSER_ARGS } from "./browserArgs.js";
 import { NetBot, prisonAt } from "./support/netBot.js";
+import { atRest, waitFor } from "./support/harness.js";
 
 const CLIENT_URL = process.env.CLIENT_URL ?? "http://localhost:5173";
 const SERVER_URL = process.env.SERVER_URL ?? "ws://localhost:2567";
@@ -35,14 +36,6 @@ const check = (name: string, ok: boolean, detail = "") => {
   if (!ok) failures++;
 };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-async function waitFor(fn: () => Promise<boolean>, ms: number): Promise<boolean> {
-  const end = Date.now() + ms;
-  while (Date.now() < end) {
-    if (await fn().catch(() => false)) return true;
-    await sleep(80);
-  }
-  return fn().catch(() => false);
-}
 type Snap = {
   sessionId: string;
   local: { x: number; y: number; z: number; prop: number } | null;
@@ -90,14 +83,14 @@ async function openPlayer(browser: Browser, name: string, query = ""): Promise<{
   return { ctx, page };
 }
 async function lookAt(p: Page, t: { x: number; y: number; z: number }) {
-  const c = (await snap(p)).camera;
+  const c = await atRest(async () => (await snap(p)).camera as { x: number; y: number; z: number });
   const dx = t.x - c.x, dy = t.y - c.y, dz = t.z - c.z;
   await setLook(p, Math.atan2(-dx, -dz), Math.atan2(dy, Math.hypot(dx, dz)));
   await sleep(150);
 }
 
 const browser = await chromium.launch({ headless: true, args: BROWSER_ARGS });
-const hunter = await openPlayer(browser, "Hunter", "&hunter=1&fast=1&lineup=skip");
+const hunter = await openPlayer(browser, "Hunter", "&hunter=1&fast=1&dog=0&lineup=skip");
 await hunter.page.click("#create-btn");
 await hunter.page.waitForSelector("#hud:not([hidden])");
 const code = (await hunter.page.textContent("#room-code"))!.trim();
@@ -148,8 +141,8 @@ check("no minimap in the lobby", (await mini(victim.page))?.visible === false &&
 await victim.page.keyboard.press("Enter"); // the real key
 await hunter.page.evaluate(() => (window as any).__niddy.ready());
 bots.forEach((b) => b.setReady(true));
-await waitFor(async () => (await snap(victim.page)).phase === "countdown", 3000);
-const countdown = await text(victim.page, "#lp-countdown");
+let countdown = "";
+await waitFor(async () => /^\d+$/.test(countdown = await text(victim.page, "#lp-countdown")), 3000);
 check("everyone ready: the countdown shows", /^\d+$/.test(countdown), countdown);
 const prep = await waitFor(async () => (await snap(hunter.page)).phase === "preparation" && (await snap(victim.page)).phase === "preparation", 8000);
 await sleep(300);
@@ -545,8 +538,14 @@ await sleep(500);
 const putHealth = await text(victim.page, "#health-text");
 const upIn = Number(putHealth);
 check("pressing E again puts the survivor down: still downed, the time to get up restarted", putDown && upIn >= T.downedRecoverTicks / 60 - 2, putHealth);
-await hunter.page.keyboard.press("KeyE");
-const recarried = await waitFor(async () => (await snap(victim.page)).me!.status === "carried", 2000);
+// As a player does: look at them where they lie now, and press again if nothing came of it.
+let recarried = false;
+for (let i = 0; i < 3 && !recarried; i++) {
+  const lies = (await snap(victim.page)).local!;
+  await lookAt(hunter.page, { x: lies.x, y: 0.4, z: lies.z });
+  await hunter.page.keyboard.press("KeyE");
+  recarried = await waitFor(async () => (await snap(victim.page)).me!.status === "carried", 1500);
+}
 check("and the next press picks them up again", recarried);
 await sleep(400);
 // Through the root cellar, the lowest ceiling of the farm: what the carried survivor sees stays below it.

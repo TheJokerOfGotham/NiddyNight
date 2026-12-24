@@ -13,6 +13,7 @@ import { chromium, type BrowserContext, type Page } from "playwright";
 import { mkdirSync } from "node:fs";
 import { FARM_MAP, PROP_FLAG, initPhysics, propType } from "@niddynight/shared";
 import { BROWSER_ARGS } from "./browserArgs.js";
+import { waitFor } from "./support/harness.js";
 
 const CLIENT_URL = process.env.CLIENT_URL ?? "http://localhost:5173";
 const OUT = process.env.OUT ?? "test-artifacts/prop-variety";
@@ -25,14 +26,6 @@ const check = (name: string, ok: boolean, detail = "") => {
   if (!ok) failures++;
 };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-async function waitFor(fn: () => Promise<boolean>, ms: number): Promise<boolean> {
-  const end = Date.now() + ms;
-  while (Date.now() < end) {
-    if (await fn().catch(() => false)) return true;
-    await sleep(150);
-  }
-  return fn().catch(() => false);
-}
 
 type Part = { id: string; motion: string; angle: number; open: number };
 type PartState = { key: string; type: string; flags: number; visible: boolean; parts: Part[] };
@@ -58,7 +51,7 @@ async function openPlayer(name: string): Promise<Player> {
   page.on("pageerror", (e) => console.log(`[${name} pageerror]`, e.message));
   page.on("console", (m) => { if (m.type() === "error") console.log(`[${name} console.error]`, m.text()); });
   page.setDefaultTimeout(60000);
-  await page.goto(`${CLIENT_URL}/?debug=1&lineup=skip&quality=low`);
+  await page.goto(`${CLIENT_URL}/?debug=1&lineup=skip&dog=0&quality=low`);
   await page.fill("#name-input", name);
   return { name, ctx, page, id: "" };
 }
@@ -77,6 +70,14 @@ async function goTo(p: Player, x: number, y: number, z: number): Promise<void> {
   await teleport(p.page, x, y, z);
   await waitFor(async () => { const l = (await snap(p.page)).local!; return Math.hypot(l.x - x, l.z - z) < 0.3; }, 4000);
   await sleep(400);
+  // The camera is there too: it glides after a teleport, and what we aim at is judged from it.
+  await waitFor(async () => { const s = await snap(p.page), l = s.local!; return Math.hypot(s.camera.x - l.x, s.camera.z - l.z) < 0.02; }, 2000);
+}
+/** The furthest a prop's first part went each way in about a second and a half (two readings alone can fall on either side of a turn). */
+async function swing(page: Page, prop: number): Promise<[number, number]> {
+  const seen: number[] = [];
+  for (let i = 0; i < 12; i++) { seen.push((await partsOf(page, String(prop)))?.parts[0]?.angle ?? 0); await sleep(120); }
+  return [Math.min(...seen), Math.max(...seen)];
 }
 async function pressE(p: Player): Promise<void> {
   await p.page.keyboard.down("KeyE");
@@ -99,9 +100,7 @@ try {
   const cp = await pose(bob.page, clock);
   await goTo(bob, cp.x + 2.2, cp.y, cp.z);
   await setLook(bob.page, Math.atan2(-(cp.x - (cp.x + 2.2)), 0), 0);
-  const a1 = (await partsOf(bob.page, String(clock)))?.parts[0]?.angle ?? 0;
-  await sleep(450);
-  const a2 = (await partsOf(bob.page, String(clock)))?.parts[0]?.angle ?? 0;
+  const [a1, a2] = await swing(bob.page, clock);
   const amp = propType("grandfather_clock").parts[0]!.amp;
   check("the grandfather clock's pendulum swings (within its amplitude)", Math.abs(a2 - a1) > 0.01 && Math.abs(a1) <= amp + 1e-6 && Math.abs(a2) <= amp + 1e-6, `${a1.toFixed(3)} → ${a2.toFixed(3)} rad (amp ${amp})`);
   const t0 = (await snap(bob.page)).propFx.sounds.tick ?? 0;
@@ -113,9 +112,7 @@ try {
   const scare = idOf("scarecrow", -19.3, -34.9);
   const sp = await pose(bob.page, scare);
   await goTo(bob, sp.x + 3, 0, sp.z + 3);
-  const s1 = (await partsOf(bob.page, String(scare)))?.parts[0]?.angle ?? 0;
-  await sleep(500);
-  const s2 = (await partsOf(bob.page, String(scare)))?.parts[0]?.angle ?? 0;
+  const [s1, s2] = await swing(bob.page, scare);
   check("a scarecrow's arms sway in the wind", Math.abs(s2 - s1) > 0.002, `${s1.toFixed(3)} → ${s2.toFixed(3)} rad`);
 
   // ------------------------------------------------------------------ cupboard doors seen by the other player
@@ -159,7 +156,7 @@ try {
   await sleep(300);
   await alice.page.evaluate(() => (window as any).__niddy.click());
   const isCan = await waitFor(async () => (await snap(alice.page)).local!.prop === can, 3000);
-  check("(setup) Alice becomes a watering can", isCan);
+  check("(setup) Alice becomes a watering can", isCan, isCan ? "" : JSON.stringify({ crosshair: (await snap(alice.page) as any).crosshair, camNow: (await snap(alice.page)).camera, cam, can: wp, dog: (await snap(alice.page) as any).dog }));
   const al = (await snap(alice.page)).local!;
   await goTo(bob, al.x + 3, 0, al.z + 3);
   const w0 = (await snap(bob.page)).propFx.wet;
@@ -170,8 +167,7 @@ try {
   const w1 = (await snap(bob.page)).propFx.wet;
   check("as the can moves, Bob sees a short water trail behind it", w1 > w0 && w1 >= 2, `${w0} → ${w1} wet patches`);
   await bob.page.screenshot({ path: `${OUT}/04-water-trail.png` });
-  await sleep(7000);
-  check("...which dries up after a few seconds", (await snap(bob.page)).propFx.wet === 0);
+  check("...which dries up after a few seconds", await waitFor(async () => (await snap(bob.page)).propFx.wet === 0, 9000));
 
   // ------------------------------------------------------------------ a copy's doors, on its own player's screen
   console.log("\n— A cupboard copy —");

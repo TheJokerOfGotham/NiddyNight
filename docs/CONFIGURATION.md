@@ -35,7 +35,7 @@ Read in `server/src/config.ts` and `server/src/voiceIce.ts`.
 | `?voice=0` | always | Voice off in this browser |
 | `?ice=none` | always | Host ICE candidates only |
 | `?debug=1` | always (implicit in dev) | Exposes `window.__niddy` |
-| `?hunter=1`, `?fast=1`, `?thunder=N` | debug + a `TEST_HOOKS=1` server | Test setup |
+| `?hunter=1`, `?fast=1`, `?thunder=N`, `?dog=0` | debug + a `TEST_HOOKS=1` server | Test setup |
 | `?lineup=skip` | debug | Skips the character lineup. The server still considers the player in the lineup, so warm-up-only actions such as the tractor are refused |
 
 ## Browser storage

@@ -10,6 +10,7 @@ npm run dev:client        # client on http://localhost:5173
 npm run typecheck         # all workspaces + tests
 npm run build             # all workspaces
 npm test                  # unit tests
+npm run test:all          # every suite side by side, needs nothing running; -- --changed for what you touched
 npm run test:browser-ui   # UI end to end: needs client + server running, server with TEST_HOOKS=1
 ```
 

@@ -1,7 +1,6 @@
 /**
- * Walking routes through every area of the farm, shared by the offline map
- * validation (tests/map-validation.ts) and the networked 6-bot exploration
- * test (tests/explore-bots.ts).
+ * Walking routes through every area of the farm, for the offline map
+ * validation (tests/map-validation.ts).
  *
  * A waypoint is [x, z] or [x, z, floorY]; with a floor height the walker must
  * be standing on that floor when it arrives (proves stairs/levels work).
@@ -54,7 +53,7 @@ export function cornfieldRoute(positions: ReadonlyArray<readonly [number, number
     return out;
   };
   const points: Waypoint[] = [];
-  // Rows 16-31 are the original field (both clearings, its four exits); rows 0-15 the Milestone 8 north field
+  // Rows 16-31 are the original field (both clearings, its four exits); rows 0-15 the north field
   // (the irrigation-pump clearing, both corners, both exits to the orchard).
   let cur: [number, number] = [7, 31];
   for (const target of [[11, 22], [19, 21], [2, 28], [19, 27], [2, 31], [16, 31], [8, 16], [11, 7], [19, 5], [1, 1], [18, 1], [19, 11]] as Array<[number, number]>) {
@@ -124,7 +123,7 @@ export const ROUTES: Route[] = [
     ],
   },
   {
-    name: "Orchard (Milestone 8): press shed, the lane to the north gate, pickers' hut, the pen, back to the silo yard",
+    name: "Orchard: press shed, the lane to the north gate, pickers' hut, the pen, back to the silo yard",
     start: { x: -3, z: cornCellCenter(19, 11).z, floor: 0 },
     points: [
       [4, -56], [10.5, -62.8], [20, -64], [20, -81.5, 0], [26, -76], [33, -76], [33, -79.5, 0], [33, -76], [35.8, -73],
@@ -132,7 +131,7 @@ export const ROUTES: Route[] = [
     ],
   },
   {
-    name: "Pasture (Milestone 8): stable (west doors, loft stairs, east doors), water tower, east gate, machine shed, stable side door",
+    name: "Pasture: stable (west doors, loft stairs, east doors), water tower, east gate, machine shed, stable side door",
     start: { x: 28, z: 2, floor: 0 },
     points: [
       [40, -1.5], [50, 0], [53, 0, 0], [58.5, -3], [59, -7.3], [64.6, -7.3, STABLE.loftY], [66, -3, STABLE.loftY],

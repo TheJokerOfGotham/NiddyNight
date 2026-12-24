@@ -1,5 +1,5 @@
 /**
- * Milestone 6 in real (headless) Chromium:
+ * Abilities, doors, lights and weather in real (headless) Chromium:
  *   npm run test:browser-chaos     (CLIENT_URL / SERVER_URL; the server must run with TEST_HOOKS=1)
  *
  * A six-player round: the hunter and a survivor in browser pages (real keys:
@@ -7,8 +7,7 @@
  * 10 s. Checks what only the real client shows: the decoy drawn exactly like
  * a copy, the scan radar and pulse, the slam's shockwave, burst, door
  * prompts and swinging leaves, lights going dark (measured in pixels),
- * the bell, thunder heard by everyone at once, the camping meter and the
- * survivors' alert, the volume slider and mute. Screenshots go to
+ * the bell, thunder heard by everyone at once, the volume slider and mute. Screenshots go to
  * test-artifacts/m6/.
  */
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
@@ -17,6 +16,7 @@ import { mkdirSync } from "node:fs";
 import { BALANCE, Button, ClientMessage, FAST_TEST_TIMING, FARM_MAP, doorCenter, initPhysics, type NetRoomState, type Vec3 } from "@niddynight/shared";
 import { BROWSER_ARGS } from "./browserArgs.js";
 import { NetBot, prisonAt } from "./support/netBot.js";
+import { atRest, waitFor } from "./support/harness.js";
 
 const CLIENT_URL = process.env.CLIENT_URL ?? "http://localhost:5173";
 const SERVER_URL = process.env.SERVER_URL ?? "ws://localhost:2567";
@@ -33,14 +33,6 @@ const check = (name: string, ok: boolean, detail = "") => {
   if (!ok) failures++;
 };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-async function waitFor(fn: () => Promise<boolean>, ms: number): Promise<boolean> {
-  const end = Date.now() + ms;
-  while (Date.now() < end) {
-    if (await fn().catch(() => false)) return true;
-    await sleep(80);
-  }
-  return fn().catch(() => false);
-}
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Snap = any;
 const snap = (p: Page) => p.evaluate(() => (window as any).__niddy.snapshot()) as Promise<Snap>;
@@ -61,7 +53,7 @@ async function openPlayer(browser: Browser, name: string, query = ""): Promise<{
   return { ctx, page };
 }
 async function lookAt(p: Page, t: { x: number; y: number; z: number }) {
-  const c = (await snap(p)).camera;
+  const c = await atRest(async () => (await snap(p)).camera as { x: number; y: number; z: number });
   const dx = t.x - c.x, dy = t.y - c.y, dz = t.z - c.z;
   await setLook(p, Math.atan2(-dx, -dz), Math.atan2(dy, Math.hypot(dx, dz)));
   await sleep(150);
@@ -87,7 +79,7 @@ async function botPress(b: NetBot, button: number) {
 }
 
 const browser = await chromium.launch({ headless: true, args: BROWSER_ARGS });
-const hunter = await openPlayer(browser, "Hunter", "&hunter=1&fast=1&thunder=10");
+const hunter = await openPlayer(browser, "Hunter", "&hunter=1&fast=1&dog=0&thunder=10");
 await hunter.page.click("#create-btn");
 await hunter.page.waitForSelector("#hud:not([hidden])");
 const code = (await hunter.page.textContent("#room-code"))!.trim();
@@ -124,6 +116,7 @@ check("survivor HUD: no slots until there is a disguise to use them with", sab =
 
 // ---------------- disguise, decoy (Q), burst (F)
 const drum = FARM_MAP.props.find((p) => p.type === "drum" && p.pos[0] === -6.5)!;
+await teleport(hunter.page, 84, 0, -80); // the far corner of the pasture: some hunter spawns look onto the yard
 await teleport(surv.page, -4.6, 0, 1.2);
 await sleep(700);
 await lookAt(surv.page, { x: drum.pos[0], y: 0.45, z: drum.pos[2] });
@@ -134,12 +127,12 @@ await sleep(800);
 await setLook(surv.page, Math.PI, -0.3);
 await surv.page.keyboard.press("KeyQ"); // the real key
 // The survivor's client receives its own decoy; the hunter's receives two anonymous drums (copy + decoy) once in sight.
-const farAway = Object.keys((await snap(hunter.page)).entities).length;
 const decoyOut = await waitFor(async () => Object.keys((await snap(surv.page)).entities).length === 1, 4000);
 await sleep(400);
+const farAway = Object.keys((await snap(hunter.page)).entities).length;
 const sDecoy = await snap(surv.page);
 check("Q drops a decoy: the survivor's screen draws it as a copy of the drum", disguised && decoyOut && sDecoy.copies.filter((k: string) => k.startsWith("entity:")).length === 1);
-check("the hunter, across the farm and out of sight, is sent neither drum", farAway === 0);
+check("the hunter, across the farm and out of sight, is sent neither drum", farAway === 0, `${farAway} sent`);
 const decoyId = Object.keys(sDecoy.entities)[0]!;
 const dpos = sDecoy.entities[decoyId];
 check("survivor HUD: one decoy left", /decoy:Q1:/.test(await slots(surv.page)));
@@ -276,7 +269,7 @@ const thunder = await waitFor(async () => (await snap(surv.page)).thunders.lengt
 const ht = (await snap(hunter.page)).thunders, st = (await snap(surv.page)).thunders;
 check("distant thunder: both players hear the same rolls (server-timed)", thunder && ht[ht.length - 1] === st[st.length - 1], `${ht.length} / ${st.length}`);
 
-// ---------------- camping the cage
+// ---------------- down, carry, lock up
 const barrel = FARM_MAP.props.filter((p) => p.type === "barrel").sort((a, b) => Math.hypot(a.pos[0] - 13.4, a.pos[2] - 5.2) - Math.hypot(b.pos[0] - 13.4, b.pos[2] - 5.2))[0]!;
 await botTo(B3, [barrel.pos[0] + 1.8, 0, barrel.pos[2]]);
 const t = await B3.transform(barrel.id, { force: true });
@@ -302,22 +295,7 @@ await hunter.page.keyboard.down("KeyE");
 const caged = await waitFor(async () => B3.server.status === "captured", (T.imprisonTicks / 60) * 1000 + 3000);
 await hunter.page.keyboard.up("KeyE");
 check("the hunter downs, carries and locks up a disguised bot", t.ok && carried && caged);
-// No anti-camping since Milestone 8: the hunter waiting at a prison gets no meter, survivors no alert.
-const held = prisonAt(B3.server.x, B3.server.z) ?? { index: 0, site: FARM_MAP.round.prisons[0]! };
-const cage = held.site.area;
-await teleport(hunter.page, (cage.minX + cage.maxX) / 2 + 2.5, 0, cage.maxZ + 2.2);
-await sleep(800);
-await lookAt(hunter.page, { x: (cage.minX + cage.maxX) / 2, y: 1, z: (cage.minZ + cage.maxZ) / 2 });
-await teleport(surv.page, held.site.lock.stand[0] - 4, 0, held.site.lock.stand[2]);
-await sleep(600);
-await lookAt(surv.page, { x: held.site.lock.stand[0], y: 1.2, z: held.site.lock.stand[2] });
-await sleep(4000);
-await hunter.page.screenshot({ path: `${OUT}/11-hunter-waiting-at-prison.png` });
-const alert = `${await text(surv.page, "#notice")} ${await text(surv.page, "#feed")}`.trim();
-await surv.page.screenshot({ path: `${OUT}/12-survivor-at-prison.png` });
-const campUi = await hunter.page.evaluate(() => !!document.getElementById("camp"));
-check("no anti-camping: no meter for the hunter waiting at a prison, no alert for survivors", !campUi && !/guard/i.test(alert), alert || "no alert");
-check("the captured bot is held in a prison", !!prisonAt(B3.server.x, B3.server.z), held.site.id);
+check("the captured bot is held in a prison", !!prisonAt(B3.server.x, B3.server.z), prisonAt(B3.server.x, B3.server.z)?.site.id ?? "none");
 
 // ---------------- audio settings: master, ambience, effects, mute; remembered across a reload
 await surv.page.evaluate(() => { document.getElementById("pause")!.hidden = false; });

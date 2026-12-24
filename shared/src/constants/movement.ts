@@ -221,8 +221,8 @@ export const HUNTER_MOVE: MoveParams = {
 /** Testing branch: the hunter with the "Short timers" room switch on. */
 export const HUNTER_MOVE_QUICK: MoveParams = { ...HUNTER_MOVE, skill: SLAM_SKILL_QUICK };
 
-/** The hunter with a survivor on their shoulder: BALANCE.carry.speedFactor of either speed. Chosen by moveParams(). */
-const carryMove = (m: MoveParams): MoveParams => ({ ...m, walkSpeed: m.walkSpeed * BALANCE.carry.speedFactor, sprintSpeed: m.sprintSpeed * BALANCE.carry.speedFactor });
+/** The hunter with a survivor on their shoulder: BALANCE.carry.speedFactor of either speed, and no jump. Chosen by moveParams(). */
+const carryMove = (m: MoveParams): MoveParams => ({ ...m, walkSpeed: m.walkSpeed * BALANCE.carry.speedFactor, sprintSpeed: m.sprintSpeed * BALANCE.carry.speedFactor, jumpSpeed: 0 });
 export const HUNTER_CARRY_MOVE: MoveParams = carryMove(HUNTER_MOVE);
 export const HUNTER_CARRY_MOVE_QUICK: MoveParams = carryMove(HUNTER_MOVE_QUICK);
 

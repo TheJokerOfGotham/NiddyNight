@@ -682,8 +682,8 @@ which encloses the parts at rest.
   press does nothing else (no door or switch). The survivor (still in their prop form) now
   rides on the hunter's shoulder (status `carried`): no input, no prediction, held every tick at
   `carryPose()` (shared `rules.ts`). The hunter moves at 0.8 of their speed (`BALANCE.carry.speedFactor`:
-  3.92 m/s), can't sprint, and can still swing and use abilities. `moveParams()` picks the slower movement
-  for each step from who is carried right now, so full speed is back the moment they let go. A hunter carries one survivor at a time.
+  3.92 m/s), can't sprint or jump, and can still swing and use abilities. `moveParams()` picks this movement
+  for each step from who is carried right now, so full speed and the jump are back the moment they let go. A hunter carries one survivor at a time.
 - **Putting down:** carrying, the hunter presses E away from every prison lock (near one, E locks
   them up instead). The survivor lands about 1 m behind the hunter in human form, **still downed**,
   and their 30 s to get up starts again from zero (event `put_down`). That press does nothing else,
@@ -948,7 +948,7 @@ All values are in `BALANCE.abilities` (`shared/src/constants/balance.ts`).
 |---|---|---|---|
 | **Prop Scan** | hunter, Q | Counts active disguised survivors within 10 m (through walls) and tells the hunter, privately, how many and which quarter around them (front / right / back / left) had one. Never positions, ids or distances; never ordinary props, decoys, human-form or downed survivors. Survivors are told "the hunter used a scan", and "you were picked up" only if counted. A translucent pulse shows around the hunter for players within 30 m. | 25 s cooldown; active round only; not mid-slam |
 | **Ground Slam** | hunter, F | An instant shockwave: everyone within 7 m is hit the moment F is pressed, with no wind-up or warning, so it can't be outrun; a bright sphere and ground ring of the real radius race outward. Then a 0.4 s recovery (held in place, no swinging). Survivors (disguised or in human form) and decoys inside the sphere (3D distance from the hunter's body centre, so jumping or standing on something is no escape) that the hunter's body centre can see (walls, floors and closed doors shield) are knocked back 6.5 m/s with a hop and a strong tip, and take 10 damage: off the disguise (which it can break) or human health, never below 1 (a slam never downs a survivor). | 18 s cooldown; on the ground; active round only |
-| **Decoy** | disguised survivor, Q | A stationary copy of your current prop placed 1.3–2.4 m beside you on solid ground, where it fits (never at objectives, the cage lock, the cage, the escape zone, door swings, switches or devices). Hits and slams push and tip it exactly like a player and wear the same pool as the disguise it copies (starting as worn as that); empty, it freezes in place, where a survivor would turn back into a human (left alone for 30 s it is whole again); capturing it takes the full 2 s channel and then reveals it ("It was a decoy!"). | 45 s lifetime, 20 s cooldown, 1 out at a time, 2 per round, 6 in the room |
+| **Decoy** | disguised survivor, Q | A stationary copy of your current prop placed 1.3–2.4 m beside you on solid ground, where it fits (never at objectives, the cage lock, the cage, the escape zone, door swings, switches or devices). Hits and slams push and tip it exactly like a player and wear the same pool as the disguise it copies (starting as worn as that); the hit that empties it, where a survivor would turn back into a human, destroys it: it crumbles and is gone at once, and the hunter reads "It was a decoy". | 45 s lifetime, 20 s cooldown, 1 out at a time, 2 per round, 6 in the room |
 | **Burst** | disguised survivor, F | 0.3 s at 2× the prop's walk speed (9.0 / 7.6 / 6.2 m/s for small / medium / large) in the input direction, or facing. | 6 s cooldown; on the ground; walls still stop it |
 
 - **Slam and burst are movement:** they live in the shared movement step (`skillCd` /
@@ -1116,8 +1116,7 @@ when "guarded") is gone. Survivors answer a camping hunter differently now:
 - **Top left:** the clock (coral in the last minute; time elapsed in an untimed round), a bar per
   machine needed (amber once repaired) and one word of status: Hide, Down, Carried, Captured,
   Escaped, Out, Gate open. The hunter also gets a figure per survivor, dim once captured or gone,
-  never positions; up or down looks the same, so a decoy being "downed" can't be told apart from a
-  survivor. Before the round: the room code and everyone's name, with a check when ready.
+  never positions; up or down looks the same, so it gives away nothing about survivors out of sight. Before the round: the room code and everyone's name, with a check when ready.
 - **Minimap** (bottom left, during a round, survivor and hunter; `client/src/ui/Minimap.ts`): the
   ground 40 m around you from above, in a circle that turns so the way you face is up, in greys. The picture (`minimapGround.ts`) is painted
   once from the map data, so roofs, the corn's paths, tracks, trees and fences are the real ones;
@@ -1606,7 +1605,7 @@ Visuals, audio and network filtering (Milestone 7):
 - **Copies and decoys are anonymous, not invisible.** The hunter receives every copy and decoy it
   could see as an `entity` with a random key, so a modified client still sees that an object is a
   player-made copy (not an original map prop) when one is in view. It never learns whose it is,
-  whether it is a decoy (until its pool is empty: a survivor turns human, a decoy freezes), its owner's human health, or anything out of view. Hiding a copy among the
+  whether it is a decoy (until its pool is empty: a survivor turns human, a decoy crumbles), its owner's human health, or anything out of view. Hiding a copy among the
   originals on the wire would mean sending every original as an entity too; see the audit.
 - **Potentially visible means generous.** A survivor within 10 m or in line of sight of the
   hunter's eye or four points around it is sent, so a wall-hack shows survivors that are just
@@ -1627,9 +1626,8 @@ Abilities and environment (Milestone 6):
   the scan.
 - ~~A modified client can tell decoys and copies from originals~~: partly addressed in
   Milestone 7 (owners, prop ids and positions are no longer public; see above).
-- **The hunter learns it was a decoy only by investing a capture** (or from where it stands
-  still). Hits, slams and "downing" look identical; the HUD hides active vs down from the hunter
-  for that reason.
+- **The hunter learns it was a decoy only by destroying it** (or from where it stands still).
+  Every hit before the last one looks identical to a hit on a disguised survivor.
 - **Scan quarters are relative to where the hunter faced** when scanning. Turning afterwards
   doesn't rotate the radar.
 - **Door leaves block players and props, but swing visually in 0.3 s while collision switches

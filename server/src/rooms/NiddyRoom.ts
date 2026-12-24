@@ -186,7 +186,7 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
   private readonly copyKeys = new Map<string, { key: string; prop: number }>();
   private readonly decoyKeys = new Map<string, string>();
   /** Survivors and decoys the hunter hit this tick (reportHits). */
-  private readonly hits: Array<SeenHit & { hunter: string; victim: string; pool: boolean }> = [];
+  private readonly hits: Array<SeenHit & { hunter: string; victim: string; pool: boolean; decoyKey: string | null }> = [];
   private code = "";
   private tickTimeTotal = 0;
   /** Time spent mirroring state and applying per-client visibility (part of the tick). */
@@ -898,9 +898,11 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
         if (!d) return;
         const hunters: string[] = [];
         this.players.forEach((p, pid) => { if (p.role === "hunter") hunters.push(pid); });
+        const b = this.bodies.get(id)?.state;
+        const at: [number, number, number] | undefined = b && [b.x, b.y, b.z];
         this.abilities.remove(id);
         this.flushEntities();
-        this.sendTo([...hunters, d.owner], { kind: "decoy_found" });
+        this.sendTo([...hunters, d.owner], { kind: "decoy_found", at });
       },
     };
   }
@@ -1178,7 +1180,7 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
 
   /**
    * A downed survivor drops their disguise: they go down in human form where the copy was
-   * (or nearby). Decoys keep their prop (they freeze and crumble as before).
+   * (or nearby). Decoys never get here: they are gone (RoundSystem.down).
    */
   private downInHumanForm(id: string, tick: number): void {
     const p = this.players.get(id);
@@ -1227,13 +1229,14 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
    * Tells the hunter the health of whoever they hit this tick, named by what the hunter
    * receives for them. After updateVisibility, so a disguise that just broke or a survivor who
    * went down is already named as the body they now are. A target the hunter isn't sent is skipped.
-   * So is a broken disguise with no room to turn back: hits reach the human in it, and a decoy that is
-   * down reports nothing more either.
+   * So is a broken disguise with no room to turn back: hits reach the human in it. The hit that destroyed
+   * a decoy still counts, under the key the hunter knew it by when they struck.
    */
   private reportHits(): void {
     for (const h of this.hits) {
-      const key = this.decoyKeys.get(h.victim) ?? this.copyKeys.get(h.victim)?.key;
-      const seen = key ? this.visibility.visible(h.hunter)?.entities.has(key) : this.visibility.seesBody(h.hunter, h.victim);
+      const destroyed = h.decoyKey !== null && !this.decoyKeys.has(h.victim);
+      const key = h.decoyKey ?? this.copyKeys.get(h.victim)?.key;
+      const seen = destroyed || (key ? this.visibility.visible(h.hunter)?.entities.has(key) : this.visibility.seesBody(h.hunter, h.victim));
       if (!seen || (key && !h.pool)) continue;
       const msg: HitMessage = { target: key ?? h.victim, damage: h.damage, health: h.health, max: h.max };
       this.runtime.get(h.hunter)?.client.send(ServerMessage.Hit, msg);
@@ -1246,7 +1249,8 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     const hunterBody = this.bodies.get(hunterId)!;
     const vb = this.bodies.get(victimId);
     const player = this.players.get(victimId);
-    this.hits.push({ hunter: hunterId, victim: victimId, pool: victim.poolHit === true, ...seenByHunter(victim, damage) });
+    const decoyKey = this.decoyKeys.get(victimId) ?? null;
+    this.hits.push({ hunter: hunterId, victim: victimId, pool: victim.poolHit === true, decoyKey, ...seenByHunter(victim, damage) });
     if (player) {
       const broke = HealthRules.hurt(player, tick);
       if (broke) this.breakDisguise(victimId, tick);

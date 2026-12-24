@@ -707,14 +707,14 @@ export class Effects {
     this.play("decoy", 1);
   }
 
-  /** A decoy crumbles (the hunter found it). */
   /** A few sparks circling a stunned hunter's head. */
   stars(x: number, y: number, z: number): void {
     this.emit("spark", x, y, z, 0.9, 0.3, 0.45, 0, 0.06);
   }
 
+  /** A decoy crumbles where it stood (its centre): the hunter destroyed it. */
   decoyCrumble(x: number, y: number, z: number): void {
-    this.emit("dust", x, y + 0.3, z, 1.2, 1.4, 0.6, 5, 0.09);
+    this.emit("dust", x, y, z, 1.2, 1.4, 0.6, 14, 0.09);
   }
 
   // ------------------------------------------------------------------ environment

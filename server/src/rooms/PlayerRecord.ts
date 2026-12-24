@@ -107,7 +107,7 @@ export class PlayerRecord implements MoveState {
     return this.status === "downed" || this.status === "carried";
   }
 
-  /** Coarse public status. Never "downed": a downed decoy must look like anything else to the hunter. */
+  /** Coarse public status. Never "downed": whether an unseen survivor is up or down is not the hunter's to know. */
   get publicStatus(): string {
     if (this.role === "spectator") return "spectator";
     if (this.role !== "survivor") return "none";

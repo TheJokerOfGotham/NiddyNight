@@ -126,9 +126,9 @@ export const TRUCK_FORM: FormSpec = {
 
 /**
  * The movement parameters a body steps with: its form's, except a downed survivor
- * (always in human form) crawls and a hunter carrying a survivor is slower. Server and
+ * (always in human form) crawls and a hunter carrying a survivor is slower and can't jump. Server and
  * client prediction both choose through here, afresh for every step: nothing is stored on
- * the body, so a slowdown can't stack or outlive its reason.
+ * the body, so neither can stack or outlive its reason.
  */
 export function moveParams(form: FormSpec, downed: boolean, carrying = false): MoveParams {
   if (downed && !form.type && !form.params.vehicle) return CRAWL_MOVE;

@@ -269,6 +269,10 @@ try {
   const above = S1.server.y - H.server.y;
   check("a hunter carrying a survivor can't sprint", !sprinted && H.server.carrying === true);
   check("...walks at BALANCE.carry.speedFactor of their speed, and predicts it", Math.abs(carryPace - BALANCE.hunter.walkSpeed * BALANCE.carry.speedFactor) < 0.05 && H.corrections === n0 && H.maxCorrection < 0.01, `${carryPace.toFixed(2)} m/s, ${H.corrections - n0} corrections, largest ${(H.maxCorrection * 1000).toFixed(1)} mm`);
+  const floor = H.server.y, n1 = H.corrections;
+  let rose = 0;
+  for (let i = 0; i < 30; i++) { await H.tick(i % 6 < 3 ? Button.Jump : 0, 0, 0); rose = Math.max(rose, H.server.y - floor, H.state.y - floor); }
+  check("...and can't jump, on the server or in their own prediction", rose < 0.05 && H.corrections === n1 && H.server.carrying === true, `rose ${rose.toFixed(2)} m, ${H.corrections - n1} corrections`);
   H.maxCorrection = Math.max(c0, H.maxCorrection);
   check("the carried survivor rides on the hunter's shoulder as they walk", ride < 1.2 && above > 0.3 && S1.server.prop === NO_PROP, `${ride.toFixed(2)} m behind, ${above.toFixed(2)} m above`);
   const pi = nearestFreePrison(H, H.server.x, H.server.z);
@@ -281,6 +285,11 @@ try {
   for (let i = 0; i < 15; i++) { await H.tick(Button.Forward, Math.PI, 0); freePace = Math.max(freePace, Math.hypot(H.server.vx, H.server.vz)); }
   await H.settle();
   check("having locked them up, the hunter walks at full speed again", Math.abs(freePace - BALANCE.hunter.walkSpeed) < 0.05, `${freePace.toFixed(2)} m/s`);
+  const ground = H.server.y;
+  let leap = 0;
+  for (let i = 0; i < 15; i++) { await H.tick(Button.Jump, 0, 0); leap = Math.max(leap, H.server.y - ground); }
+  await H.settle();
+  check("...and can jump again", leap > 0.5, `${leap.toFixed(2)} m`);
   // Reconnect while captured.
   void S1.room.leave(false);
   const dropped = await waitFor(() => H.seen(S1.id)?.connected === false, 4000);

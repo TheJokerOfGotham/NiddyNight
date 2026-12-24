@@ -437,7 +437,7 @@ export const BALANCE = {
     range: 2.4,
     /** Carried this long without being locked up, a survivor struggles free (25 s; no endless carrying). */
     maxTicks: 25 * 60,
-    /** The hunter's speed while carrying, as a fraction of normal (and no sprint: allowedButtons). */
+    /** The hunter's speed while carrying, as a fraction of normal (and no sprint: allowedButtons; no jump: HUNTER_CARRY_MOVE). */
     speedFactor: 0.8,
     /** Freed from the hunter's grasp (head-jump or struggling free): health and protection, like a rescue. */
     freedHealth: 50,

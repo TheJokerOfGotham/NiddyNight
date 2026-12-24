@@ -32,11 +32,8 @@ export interface RoundPlayer {
   action: ActionKind;
   actionProgress: number;
   protectedUntil: number;
-  /** A decoy (Milestone 6): can be hit, downed and "captured" (which reveals it), never escapes or rescues. */
+  /** A decoy (Milestone 6): can be hit until its pool is empty (which destroys it), never escapes or rescues. */
   decoy?: boolean;
-  /** A decoy's pool (see AbilitySystem): full again if it gets back up. */
-  propHealth?: number;
-  propMax?: number;
   /** Players: tick of the last damage; getting up or being rescued restarts the health-regeneration wait. */
   lastHurtTick?: number;
 }
@@ -98,7 +95,7 @@ export interface RoundEffects {
   private(id: string, e: RoundEventMessage): void;
   /** A skill check starts for this survivor (sent to them only). */
   skillCheck(id: string, msg: SkillCheckMessage): void;
-  /** The hunter "captured" a decoy: it crumbles (the room removes it and tells the hunter and the owner). */
+  /** The hunter emptied a decoy: it crumbles (the room removes it and tells the hunter and the owner). */
   decoyFound(id: string): void;
 }
 
@@ -247,15 +244,22 @@ export class RoundSystem {
     return at === undefined ? 0 : at + this.timing.downedRecoverTicks;
   }
 
-  /** A survivor's health reached zero: downed (frozen in place; the room drops a disguise to human form). */
+  /**
+   * A survivor's health reached zero: downed (frozen in place; the room drops a disguise to human form).
+   * A decoy is destroyed on the spot: there is nobody in it to go down.
+   */
   down(id: string, p: RoundPlayer, tick: number, fx: RoundEffects): void {
+    if (p.decoy) {
+      fx.decoyFound(id);
+      return;
+    }
     p.status = "downed";
     p.health = 0;
     if (p.milkHealth) p.milkHealth = 0;
     if (p.milkSaved) p.milkSaved = 0;
     this.downedAt.set(id, tick);
     this.cancel(id, p);
-    if (!p.decoy) fx.event({ kind: "downed", who: id }, true);
+    fx.event({ kind: "downed", who: id }, true);
   }
 
   /** The player pressed E for something else (a door, a switch): treat E as needing a release first. */
@@ -302,10 +306,9 @@ export class RoundSystem {
       if (p.status === "downed" && tick - (this.downedAt.get(id) ?? tick) >= this.timing.downedRecoverTicks) {
         p.status = "active";
         p.health = BALANCE.downed.recoverHealth;
-        if (p.decoy) p.propHealth = p.propMax;
         if (p.lastHurtTick !== undefined) p.lastHurtTick = tick;
         this.downedAt.delete(id);
-        if (!p.decoy) fx.event({ kind: "got_up", who: id }, true);
+        fx.event({ kind: "got_up", who: id }, true);
       } else if (p.status === "captured" && tick - (this.captives.get(id)?.at ?? tick) >= this.timing.cageTimeoutTicks) {
         this.eliminate(id, p, fx);
       }
@@ -635,14 +638,10 @@ export class RoundSystem {
     fx.event({ kind: "rescued", who: rid, prison });
   }
 
-  /** The hunter picks a downed survivor up (a decoy crumbles instead). */
+  /** The hunter picks a downed survivor up. */
   private pickUp(hunter: string, id: string, p: RoundPlayer, tick: number, fx: RoundEffects): void {
     this.downedAt.delete(id);
     this.cancel(id, p);
-    if (p.decoy) {
-      fx.decoyFound(id);
-      return;
-    }
     p.status = "carried";
     this.carrying.set(hunter, { victim: id, since: tick });
     this.grabbedAt.set(hunter, tick);

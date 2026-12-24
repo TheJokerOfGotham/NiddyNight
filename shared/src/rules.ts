@@ -11,7 +11,7 @@ import { PLAYER_CENTER_HEIGHT } from "./constants/movement.js";
  *  - A downed survivor can only crawl (the four movement keys, at CRAWL_MOVE's speed): no sprint, jump,
  *    roll, transform, interact, attack or abilities; they still fall if mid-air.
  *  - A carried survivor does nothing at all (the server holds their body on the hunter's shoulder),
- *    and the hunter carrying them can't sprint.
+ *    and the hunter carrying them can't sprint (nor jump: HUNTER_CARRY_MOVE).
  *  - Abilities: the hunter's only while the round is active; survivors' in the head start and the
  *    round; warm-up players (lobby) may practise the burst (movement only), never a decoy.
  */

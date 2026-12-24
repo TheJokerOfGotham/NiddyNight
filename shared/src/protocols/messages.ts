@@ -68,7 +68,7 @@ export interface RoundEventMessage {
     | "downed" | "got_up" | "captured" | "rescued" | "eliminated" | "escaped" | "objective_done" | "escape_open" | "hunter_released"
     // Milestone 6
     | "scanned" // to each survivor: the hunter scanned; `detected` only for those it counted
-    | "decoy_found" // to the hunter and the decoy's owner: a capture revealed a decoy
+    | "decoy_found" // to the hunter and the decoy's owner: the hunter destroyed a decoy (`at`: where it stood)
     | "decoy_gone" // to the owner: their decoy expired
     | "rigged" // to the survivor who rigged a distraction (it goes off in a moment)
     | "thunder" // to everyone, at the same moment

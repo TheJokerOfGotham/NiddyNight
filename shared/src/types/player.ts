@@ -119,7 +119,7 @@ export interface MoveState {
   steer: number;
 }
 
-/** Coarse public status of a player (never "downed": that could tell a decoy from a survivor). */
+/** Coarse public status of a player (never "downed": the hunter must not learn that from afar). */
 export type PublicStatus = "none" | "in_play" | "captured" | "escaped" | "eliminated" | "spectator";
 
 /**

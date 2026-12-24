@@ -117,7 +117,7 @@ export const PlayerState = schema(
     ready: t.boolean().default(false),
     /** Bumped whenever the server teleports the player (match start/reset): clients snap instead of smoothing. */
     spawnSeq: t.uint8().default(0),
-    /** Coarse, public: none / in_play / captured / escaped / eliminated (never "downed": that could reveal a decoy). */
+    /** Coarse, public: none / in_play / captured / escaped / eliminated (never "downed": the hunter must not learn that from afar). */
     publicStatus: t.string().default("none"),
     /** Rounds hunted in this room (lobby roster). */
     hunts: t.uint8().default(0),

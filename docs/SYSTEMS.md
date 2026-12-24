@@ -82,7 +82,7 @@ Read the one section you need. Behaviour is described at length in the linked RE
   measure 3D distance from the hunter's body centre (the slam also needs line of sight, the scan
   doesn't), and the slam's visuals show its real radius; decoys are bodies in
   `PlayerBodies` with no input and are removed on round end and owner leave. A decoy has the disguise pool of
-  the prop it copies, as worn as its owner's, and is downed (frozen) when it is empty.
+  the prop it copies, as worn as its owner's; the hit that empties it destroys it (`RoundSystem.down`).
 - **Tests:** `test:chaos`; `test:net-chaos`
 - **More:** [README › Abilities](../README.md#abilities-milestone-6)
 

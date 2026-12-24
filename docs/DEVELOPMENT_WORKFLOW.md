@@ -71,5 +71,8 @@ The project is hosted on Render and `master` is what deploys, so **treat a merge
 release**. The Render service definitions, build settings, monitoring and rollback procedure are
 configured outside this repository and are **not documented here**; ask a maintainer.
 
+The server runs on Render's free plan: after 15 minutes without traffic it is stopped, and the next visitor
+waits about a minute for it ([TROUBLESHOOTING.md](TROUBLESHOOTING.md)).
+
 Operational constraints: rooms are in memory, so a server restart or deploy ends running games,
 and only one server process is supported.

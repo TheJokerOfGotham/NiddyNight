@@ -1,4 +1,4 @@
-import { Server } from "@colyseus/core";
+import { Server, matchMaker } from "@colyseus/core";
 import { WebSocketTransport } from "@colyseus/ws-transport";
 import { initPhysics, ROOM_NAME, VOICE } from "@niddynight/shared";
 import { config } from "./config.js";
@@ -19,6 +19,10 @@ async function main(): Promise<void> {
     }),
     greet: false,
   });
+
+  // "No such room" as a 404 instead of Colyseus's own 522: Cloudflare (in front of the host) takes 52x for
+  // an unreachable server and replaces the answer, so a mistyped code looked like a dead server.
+  matchMaker.controller.standardHttpStatus = true;
 
   server.define(ROOM_NAME, NiddyRoom);
 

@@ -1,5 +1,6 @@
 import { ROOM_CODE_LENGTH, normalizeRoomCode } from "@niddynight/shared";
 import type { OnScreenKeyboard } from "./Dialogs.js";
+import type { ServerStatus, ServerWake } from "../networking/ServerWake.js";
 import { el } from "./dom.js";
 import type { MenuNav } from "./MenuNav.js";
 
@@ -22,8 +23,8 @@ export class Lobby {
   private readonly slots = el("code-slots");
   private nav: MenuNav | null = null;
 
-  constructor(private readonly actions: LobbyActions, private readonly serverUrl = "") {
-    void this.probe();
+  constructor(private readonly actions: LobbyActions, private readonly server: ServerWake) {
+    server.onStatus((s) => this.showServer(s));
     // Not over a name typed while the game was still loading.
     this.nameInput.value ||= safeStorageGet(NAME_KEY) ?? "";
     // Support invite links: ?room=CODE prefills the code field.
@@ -106,27 +107,16 @@ export class Lobby {
     });
   }
 
-  /** Is the game server reachable? Said only when it is not. (A plain HTTP request to its host; any answer means it's up.) */
-  private async probe(): Promise<void> {
+  /** Said only when the server doesn't answer at once: it is being waited for, or it can't be reached. */
+  private showServer(status: ServerStatus): void {
     const text = el("server-status");
-    if (!this.serverUrl) return;
-    const http = this.serverUrl.replace(/^ws/, "http");
-    try {
-      const ctrl = new AbortController();
-      const timer = window.setTimeout(() => ctrl.abort(), 4000);
-      await fetch(http, { mode: "no-cors", signal: ctrl.signal });
-      window.clearTimeout(timer);
-      text.textContent = "";
-      text.hidden = true;
-    } catch {
-      text.textContent = "The game server isn't answering";
-      text.title = this.serverUrl;
-      text.hidden = false;
-    }
+    text.hidden = status === "up";
+    text.className = status === "down" ? "error" : "status";
+    text.textContent = status === "up" ? "" : status === "waiting" ? "Waiting for the server…" : "The game server isn't answering";
   }
 
   show(error = ""): void {
-    void this.probe();
+    void this.server.ready();
     this.root.hidden = false;
     this.setBusy(false);
     this.errorText.textContent = error;
@@ -160,6 +150,12 @@ export class Lobby {
   private async run(action: () => Promise<void>, status: string): Promise<void> {
     this.setBusy(true);
     this.errorText.textContent = "";
+    this.statusText.textContent = "";
+    // A sleeping server: this goes on by itself once it is up. If it never is, showServer has said so.
+    if (!(await this.server.ready())) {
+      this.setBusy(false);
+      return;
+    }
     this.statusText.textContent = status;
     try {
       await action();

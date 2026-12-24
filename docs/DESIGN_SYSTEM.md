@@ -181,6 +181,7 @@ These already exist. Do not build a new toast or alert component.
 | Where to go | `Hud.setGuide(which, mark)` | Amber: next machine, switch or gate. Coral: a prison |
 | App-level failure | `Hud.setBanner(text)` | Top left, coral |
 | Error on the title screen | `#lobby-error` | Under the menu, `role="alert"` |
+| The server is asleep or unreachable | `#server-status` (`Lobby.showServer`) | Under the menu, only when it doesn't answer at once: "Waiting for the server…", coral when given up |
 | A yes / no question | `Confirm.ask({ title, ok, cancel }, onOk)` | A title and two entries, the safe one highlighted first; Esc and B cancel. **Never use `window.confirm` / `alert` / `prompt`** |
 | Text entry on a controller | `OnScreenKeyboard.open(input, mode, label)` | Modal |
 

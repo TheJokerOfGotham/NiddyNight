@@ -52,6 +52,7 @@ async function main(): Promise<void> {
   net.preferHunter = clientConfig.debug && new URLSearchParams(window.location.search).get("hunter") === "1";
   net.fastRound = clientConfig.debug && new URLSearchParams(window.location.search).get("fast") === "1";
   net.thunderSeconds = clientConfig.debug ? Number(new URLSearchParams(window.location.search).get("thunder") ?? 0) || 0 : 0;
+  net.calmDog = clientConfig.debug && new URLSearchParams(window.location.search).get("dog") === "0";
   let session: GameSession | null = null;
 
   const menuAudio = new MenuAudio(() => session?.audioPrefs ?? readAudioPrefs());

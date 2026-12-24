@@ -1,5 +1,5 @@
 /**
- * Milestone 6 over the real protocol:  npm run test:net-chaos
+ * Abilities, decoys, doors, lights and distractions over the real protocol:  npm run test:net-chaos
  *
  * Starts its own servers with TEST_HOOKS=1 (CHAOS_PORT, default 2575, and
  * CHAOS_PORT+1 with 80 ms latency). Six real clients (SDK bots that predict
@@ -10,18 +10,19 @@
  *     personal warnings), slam (prediction, knockback, damage, range), burst
  *     (prediction agreement), decoys (synced without an owner, hit like a
  *     player, refusals), doors (sync, collision for everyone's prediction,
- *     anti-trap), lights, distractions (delay, who is told), cage camping
- *     (alerts, the hunter's meter, faster rescue), reconnects during active
+ *     anti-trap), lights, distractions (delay, who is told), a rescue with the
+ *     hunter waiting at the prison, reconnects during active
  *     abilities, the round ending with effects in flight, and leak checks on
  *     everything each client received.
  *  B. The same core abilities with 80 ms latency and 5% of input messages lost.
  */
 import { Client, type Room } from "@colyseus/sdk";
-import { spawn, type ChildProcess } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import {
   BALANCE, Button, ClientMessage, FARM_MAP, FAST_TEST_TIMING, NO_PROP, ROOM_NAME, SLAM_SKILL, doorCenter, initPhysics, propType, type NetRoomState, type Vec3,
 } from "@niddynight/shared";
 import { NetBot, prisonAt, sleep } from "./support/netBot.js";
+import { startServer, waitFor } from "./support/harness.js";
 
 const PORT = Number(process.env.CHAOS_PORT ?? 2575);
 const T = FAST_TEST_TIMING;
@@ -36,30 +37,11 @@ const check = (name: string, ok: boolean, detail = "") => {
   if (!ok) failures++;
 };
 const section = (s: string) => console.log(`\n--- ${s}`);
-async function waitFor(pred: () => boolean, ms: number): Promise<boolean> {
-  const end = Date.now() + ms;
-  while (Date.now() < end) {
-    if (pred()) return true;
-    await sleep(25);
-  }
-  return pred();
-}
 type R = Room<any, NetRoomState>;
 
-async function startServer(port: number, latency: number): Promise<ChildProcess> {
-  const server = spawn(process.execPath, ["--import", "tsx", "--conditions=source", "server/src/index.ts"], {
-    env: { ...process.env, PORT: String(port), HOST: "127.0.0.1", TEST_HOOKS: "1", SIMULATED_LATENCY_MS: String(latency) },
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  await new Promise<void>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("server did not start")), 15000);
-    server.stdout!.on("data", (d: Buffer) => { if (d.toString().includes("listening")) { clearTimeout(timer); resolve(); } });
-  });
-  return server;
-}
 
 async function room(url: string, n: number): Promise<NetBot[]> {
-  const host = (await new Client(url).create(ROOM_NAME, { name: "Hunter", preferHunter: true, fastRound: true, roundSeconds: 420, thunderSeconds: 20 })) as R;
+  const host = (await new Client(url).create(ROOM_NAME, { name: "Hunter", preferHunter: true, fastRound: true, calmDog: true, layoutSeed: 7, roundSeconds: 420, thunderSeconds: 20 })) as R;
   const bots = [new NetBot("Hunter", host)];
   for (let i = 1; i < n; i++) bots.push(new NetBot(`S${i}`, (await new Client(url).joinById(host.roomId, { name: `S${i}` })) as R));
   await Promise.all(bots.map((b) => b.init()));
@@ -112,7 +94,7 @@ const YARD: Vec3 = [-1, 0, -6];
 
 const servers: ChildProcess[] = [];
 try {
-  servers.push(await startServer(PORT, 0));
+  servers.push(await startServer(PORT));
   const URL = `ws://127.0.0.1:${PORT}`;
 
   // ======================================================================= A
@@ -245,15 +227,13 @@ try {
   const fired = await waitFor(() => all.every((b) => (b.room.state.devices.at(bi)?.firedTick ?? 0) > 0), (ENV.distraction.armDelayTicks / 60) * 1000 + 2000);
   check("distraction: rigging the bell tells only the rigger; it goes off for everyone a moment later", rigged && notYet && fired && all.filter((b) => b !== S5).every((b) => !b.events.some((x) => x.kind === "rigged")));
 
-  // ---- Capture, then a rescue with the hunter waiting at the prison (no anti-camping since Milestone 8)
+  // ---- Capture, then a rescue with the hunter waiting at the prison
   await down(H, S1);
   const caught = await capture(H, S1);
   const held = prisonAt(S1.server.x, S1.server.z);
   check("capture still works with the new systems (S1 in a prison)", caught && !!held, held?.site.id ?? "no prison");
   const lockAt = (held ?? { site: FARM_MAP.round.prisons[0]! }).site.lock.stand;
   await tp(H, [lockAt[0] + 2.5, 0, lockAt[2] + 1.5]);
-  await sleep(1500);
-  check("no camping state or alert: the room has no guarded flags; nobody is told", !("cageGuarded" in (H.room.state as object)) && !all.some((b) => b.events.some((x) => (x.kind as string).endsWith("_guarded"))));
   await tp(S5, lockAt);
   const t0 = Date.now();
   await S5.hold(Math.round((T.rescueTicks / 60) * 30) + 12);
@@ -311,11 +291,11 @@ try {
   check("thunder: every client got the same thunder events (same seeds, server-timed)", thunders[0]!.length >= 1 && thunders.every((t) => JSON.stringify(t.slice(-2)) === JSON.stringify(thunders[0]!.slice(-2))), `${thunders[0]!.length} rolls`);
 
   // ---- Leak checks (everything every client received during the round)
-  const survivorOnly = new Set(["downed", "got_up", "scanned", "rigged", "decoy_gone", "cage_guarded", "cage_unguarded", "gate_guarded", "gate_unguarded"]);
+  const survivorOnly = new Set(["downed", "got_up", "scanned", "rigged", "decoy_gone"]);
   const hunterTypes = new Set(H.received.map((r) => r.type));
   check("leaks: the hunter never receives survivor-only events or 'hurt'", !H.events.some((x) => survivorOnly.has(x.kind)) && !hunterTypes.has("hurt"), [...hunterTypes].join(","));
-  check("leaks: survivors never receive scan results or camping meters", survivors.every((s) => s.received.every((r) => r.type !== "scan" && r.type !== "camp")));
-  const positional = H.received.filter((r) => r.type === "event" || r.type === "scan" || r.type === "camp").filter((r) => /"(x|y|z|pos|who)"/.test(JSON.stringify(r.msg)) && !/"who":"/.test(JSON.stringify(r.msg)));
+  check("leaks: survivors never receive scan results", survivors.every((s) => s.received.every((r) => r.type !== "scan")));
+  const positional = H.received.filter((r) => r.type === "event" || r.type === "scan").filter((r) => /"(x|y|z|pos|who)"/.test(JSON.stringify(r.msg)) && !/"who":"/.test(JSON.stringify(r.msg)));
   const hunterWho = H.events.filter((x) => x.who && !["picked_up", "captured", "rescued", "eliminated", "escaped", "jump_rescue", "wriggled_free", "put_down"].includes(x.kind));
   check("leaks: no message to the hunter carries a position; 'who' only on public outcomes (captured, rescued...)", positional.length === 0 && hunterWho.length === 0);
 
@@ -344,7 +324,7 @@ try {
 
   // ======================================================================= B
   section("B. 80 ms latency, 5% of input messages lost");
-  servers.push(await startServer(PORT + 1, 80));
+  servers.push(await startServer(PORT + 1, { latency: 80 }));
   {
     const b = await room(`ws://127.0.0.1:${PORT + 1}`, 4);
     const [h, x, y, z] = b as [NetBot, NetBot, NetBot, NetBot];

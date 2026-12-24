@@ -21,6 +21,8 @@ export function prisonAt(x: number, z: number): { index: number; site: (typeof F
   const index = FARM_MAP.round.prisons.findIndex((p) => insideRect(p.area, x, z));
   return index < 0 ? null : { index, site: FARM_MAP.round.prisons[index]! };
 }
+/** Two frames a message, as the real client. */
+const TICK_MS = 1000 / 30;
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Everything a client knows about a player: public facts, plus body / team details when it receives them. */
@@ -105,7 +107,7 @@ export class NetBot {
 
   constructor(readonly name: string, readonly room: Room<any, NetRoomState>) {
     NetBot.registry.set(room.sessionId, this);
-    room.onMessage(ServerMessage.Notice, (m: NoticeMessage) => this.notices.push(m));
+    room.onMessage(ServerMessage.Notice, (m: NoticeMessage) => { this.notices.push(m); if (m.code === "hunter_taken") this.picked = false; });
     room.onMessage(ServerMessage.Attack, (m: AttackMessage) => this.attacks.push(m));
     room.onMessage(ServerMessage.Hurt, (m: HurtMessage) => this.hurts.push(m));
     room.onMessage(ServerMessage.Hit, (m: HitMessage) => { this.hits.push(m); this.received.push({ type: ServerMessage.Hit, msg: m }); });
@@ -218,7 +220,7 @@ export class NetBot {
       // Simulated loss: this message never reaches the server (its frames are lost, not delayed).
       this.dropped++;
       for (let k = 0; k < 2; k++) this.seq++;
-      await sleep(1000 / 30);
+      await this.beat();
       return;
     }
     // The same role/state rules as the server and the browser client (held hunter, downed survivor).
@@ -235,8 +237,20 @@ export class NetBot {
       this.pending.push({ seq, buttons: b, yaw, pitch, drive: this.drive });
     }
     this.room.send(ClientMessage.Input, frames);
-    await sleep(1000 / 30);
+    await this.beat();
   }
+
+  /**
+   * Until the next network tick is due. Paced by the clock, not by a fixed sleep: Windows' timer oversleeps
+   * 33 ms by about 14, and a bot that sends late moves and works slower than a player does.
+   */
+  private async beat(): Promise<void> {
+    const now = performance.now();
+    this.due += TICK_MS;
+    if (this.due < now - TICK_MS) this.due = now + TICK_MS; // it has been standing still: a fresh start, no burst
+    await sleep(Math.max(1, this.due - now));
+  }
+  private due = 0;
 
   /** While holding E through a running skill check, release and press at the right frame (per `skillMode`). */
   private answerSkillCheck(b: number, seq: number): number {
@@ -269,12 +283,16 @@ export class NetBot {
    * about roles pick explicitly, and the `preferHunter` join option picks Hunter).
    */
   setReady(ready: boolean): void {
-    if (ready && (this.room.state.players.get(this.id)?.pick ?? "") === "") this.pickRole("survivor");
+    if (ready && !this.picked && (this.room.state.players.get(this.id)?.pick ?? "") === "") this.pickRole("survivor");
     this.room.send(ClientMessage.Ready, ready);
   }
 
+  /** We asked for a role and weren't refused (the state that says so may still be on its way). */
+  private picked = false;
+
   /** Lobby: ask for a role. */
   pickRole(role: "survivor" | "hunter"): void {
+    this.picked = true;
     this.room.send(ClientMessage.PickRole, role);
   }
 

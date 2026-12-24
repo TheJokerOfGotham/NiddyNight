@@ -9,12 +9,12 @@
  * simulated latency is started by this script for the latency check.
  */
 import { Client, type Room } from "@colyseus/sdk";
-import { spawn } from "node:child_process";
 import {
   Button, FARM_MAP, MAX_PLAYERS, NO_PROP, PLAYER_SHAPE, RECONNECT_GRACE_SECONDS, ROOM_NAME,
   HUMAN_FORM, POSE, PROP_RULES, formFitsAt, initPhysics, propType, type NetRoomState,
 } from "@niddynight/shared";
 import { NetBot, seenIn, sleep } from "./support/netBot.js";
+import { startServer, waitFor } from "./support/harness.js";
 
 const SERVER_URL = process.env.SERVER_URL ?? "ws://localhost:2567";
 const LATENCY_PORT = Number(process.env.LATENCY_PORT ?? 2571);
@@ -27,20 +27,12 @@ const check = (name: string, ok: boolean, detail = "") => {
   if (!ok) failures++;
 };
 const section = (s: string) => console.log(`\n--- ${s}`);
-async function waitFor(pred: () => boolean, ms: number): Promise<boolean> {
-  const end = Date.now() + ms;
-  while (Date.now() < end) {
-    if (pred()) return true;
-    await sleep(25);
-  }
-  return pred();
-}
 const propNear = (type: string, x: number, z: number) =>
   FARM_MAP.props.filter((p) => p.type === type).sort((a, b) => Math.hypot(a.pos[0] - x, a.pos[2] - z) - Math.hypot(b.pos[0] - x, b.pos[2] - z))[0]!.id;
 type R = Room<any, NetRoomState>;
 
 /**
- * Who is copying which original, as one client sees it. Since Milestone 7 no
+ * Who is copying which original, as one client sees it. No
  * owner is ever synced: ownership is only knowable from the bodies a client
  * receives (everyone's, in the warm-up lobby these tests run in).
  */
@@ -245,14 +237,7 @@ for (const r of live) await r.leave(true);
 // ---------------------------------------------------------------- latency
 section(`Transformed movement under ${LATENCY_MS} ms simulated latency`);
 {
-  const server = spawn(process.execPath, ["--import", "tsx", "--conditions=source", "server/src/index.ts"], {
-    env: { ...process.env, PORT: String(LATENCY_PORT), HOST: "127.0.0.1", SIMULATED_LATENCY_MS: String(LATENCY_MS) },
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  await new Promise<void>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("latency server did not start")), 15000);
-    server.stdout.on("data", (d: Buffer) => { if (d.toString().includes("listening")) { clearTimeout(timer); resolve(); } });
-  });
+  const server = await startServer(LATENCY_PORT, { latency: LATENCY_MS, hooks: false });
   try {
     const room = (await new Client(`ws://127.0.0.1:${LATENCY_PORT}`).create(ROOM_NAME, { name: "Laggy" })) as R;
     const bot = new NetBot("Laggy", room);

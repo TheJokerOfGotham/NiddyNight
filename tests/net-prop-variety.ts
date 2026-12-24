@@ -14,6 +14,7 @@ import {
   BALANCE, Button, ClientMessage, FARM_MAP, FAST_TEST_TIMING, PROP_FLAG, ROOM_NAME, initPhysics, propType, type NetRoomState,
 } from "@niddynight/shared";
 import { NetBot, sleep } from "./support/netBot.js";
+import { waitFor } from "./support/harness.js";
 
 const SERVER_URL = process.env.SERVER_URL ?? "ws://localhost:2567";
 await initPhysics();
@@ -23,14 +24,6 @@ const check = (name: string, ok: boolean, detail = "") => {
   if (!ok) failures++;
 };
 const section = (s: string) => console.log(`\n--- ${s}`);
-async function waitFor(pred: () => boolean, ms: number): Promise<boolean> {
-  const end = Date.now() + ms;
-  while (Date.now() < end) {
-    if (pred()) return true;
-    await sleep(25);
-  }
-  return pred();
-}
 type R = Room<any, NetRoomState>;
 type Vec3 = readonly [number, number, number];
 const T = FAST_TEST_TIMING;
@@ -51,7 +44,7 @@ async function pressE(b: NetBot, yaw = 0): Promise<void> {
 const idOf = (type: string, x: number, z: number) => FARM_MAP.props.filter((p) => p.type === type).sort((a, b) => Math.hypot(a.pos[0] - x, a.pos[2] - z) - Math.hypot(b.pos[0] - x, b.pos[2] - z))[0]!.id;
 const eventsOf = (b: NetBot, kind: string) => b.events.filter((e) => e.kind === kind);
 
-const host = (await new Client(SERVER_URL).create(ROOM_NAME, { name: "Hunter", preferHunter: true, fastRound: true })) as R;
+const host = (await new Client(SERVER_URL).create(ROOM_NAME, { name: "Hunter", preferHunter: true, fastRound: true, calmDog: true, layoutSeed: 7 })) as R;
 const bots = [new NetBot("Hunter", host)];
 for (const name of ["S1", "S2", "S3"]) bots.push(new NetBot(name, (await new Client(SERVER_URL).joinById(host.roomId, { name })) as R));
 await Promise.all(bots.map((b) => b.init()));

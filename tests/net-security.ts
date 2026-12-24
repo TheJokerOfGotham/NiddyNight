@@ -1,5 +1,5 @@
 /**
- * Milestone 7, Phase 1: what each client is actually sent.   npm run test:net-security
+ * What each client is actually sent.   npm run test:net-security
  *
  * Starts its own server (TEST_HOOKS=1, port SECURITY_PORT, default 2577).
  * Every client records the state it decodes after EVERY patch (the decoder
@@ -15,7 +15,7 @@
  *  - survivors never receive their teammates' copies as entities (only decoys);
  *  - a human-form survivor hidden in the cellar is not sent to the hunter
  *    until the hunter is near (culling), and arrives when they are;
- *  - private messages (scan, camp, hurt, notices, targeted events) reach only
+ *  - private messages (scan, hurt, notices, targeted events) reach only
  *    their recipients;
  *  - a late-joining spectator gets the hunter's view: the hunter, no team
  *    details, no disguised bodies, the current doors / lights / objectives;
@@ -29,11 +29,12 @@
  */
 import { Client, type Room } from "@colyseus/sdk";
 import { ENGINE_EARSHOT } from "../server/src/systems/VisibilitySystem.js";
-import { spawn, type ChildProcess } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import {
   BALANCE, Button, ClientMessage, FARM_MAP, FAST_TEST_TIMING, HUMAN_FORM, NO_PROP, ROOM_NAME, TRACTOR, TRUCK, doorCenter, findFreeSpot, initPhysics, type NetRoomState, type Vec3,
 } from "@niddynight/shared";
 import { NetBot, sleep } from "./support/netBot.js";
+import { startServer, waitFor } from "./support/harness.js";
 
 const PORT = Number(process.env.SECURITY_PORT ?? 2577);
 const T = FAST_TEST_TIMING;
@@ -46,14 +47,6 @@ const check = (name: string, ok: boolean, detail = "") => {
   if (!ok) failures++;
 };
 const section = (s: string) => console.log(`\n--- ${s}`);
-async function waitFor(pred: () => boolean, ms: number): Promise<boolean> {
-  const end = Date.now() + ms;
-  while (Date.now() < end) {
-    if (pred()) return true;
-    await sleep(25);
-  }
-  return pred();
-}
 type R = Room<any, NetRoomState>;
 
 /** One decoded patch as a client holds it. */
@@ -82,17 +75,6 @@ function record(b: NetBot): void {
   });
 }
 
-async function startServer(port: number): Promise<ChildProcess> {
-  const server = spawn(process.execPath, ["--import", "tsx", "--conditions=source", "server/src/index.ts"], {
-    env: { ...process.env, PORT: String(port), HOST: "127.0.0.1", TEST_HOOKS: "1" },
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  await new Promise<void>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("server did not start")), 15000);
-    server.stdout!.on("data", (d: Buffer) => { if (d.toString().includes("listening")) { clearTimeout(timer); resolve(); } });
-  });
-  return server;
-}
 async function tp(b: NetBot, at: Vec3, dx = 0, dz = 0): Promise<void> {
   const seq = b.server.spawnSeq;
   b.room.send(ClientMessage.TestTeleport, [at[0] + dx, at[1], at[2] + dz]);
@@ -124,9 +106,9 @@ async function reconnect(b: NetBot, watcher: NetBot): Promise<boolean> {
   return back;
 }
 
-/** Things added after Milestone 7 that carry positions: the drivable tractor, cupboards and birdhouses. */
+/** Things besides players and copies that carry positions: the drivable tractor, cupboards and birdhouses. */
 async function laterFeatures(URL: string): Promise<void> {
-  const host = (await new Client(URL).create(ROOM_NAME, { name: "Hunter", preferHunter: true, fastRound: true, roundSeconds: 400 })) as R;
+  const host = (await new Client(URL).create(ROOM_NAME, { name: "Hunter", preferHunter: true, fastRound: true, calmDog: true, layoutSeed: 7, roundSeconds: 400 })) as R;
   const bots = [new NetBot("Hunter", host)];
   for (const name of ["Driver", "Mate"]) bots.push(new NetBot(name, (await new Client(URL).joinById(host.roomId, { name })) as R));
   await Promise.all(bots.map((b) => b.init()));
@@ -203,11 +185,13 @@ async function laterFeatures(URL: string): Promise<void> {
   });
   await press(D, Button.Interact);
   const inTruck = await waitFor(() => D.room.state.truckDriver === D.id, 2500);
-  for (let i = 0; i < 65; i++) await D.tick(Button.Forward, tk.heading);
+  // Until it is well out of the corner's earshot, however far a tick gets it.
+  const gone = () => Math.hypot(H.server.x - D.server.x, H.server.z - D.server.z) > BALANCE.truck.earshot + 3 && Math.hypot(D.server.x - tk.x, D.server.z - tk.z) > 4;
+  for (let i = 0; i < 200 && !gone(); i++) await D.tick(Button.Forward, tk.heading);
   await D.settle(10);
   watchingTruck = false;
   const apart = Math.hypot(H.server.x - D.server.x, H.server.z - D.server.z);
-  check(`(setup) it is driven beyond its earshot (${BALANCE.truck.earshot} m) of the hunter`, inTruck && apart > BALANCE.truck.earshot + 2 && Math.hypot(D.server.x - tk.x, D.server.z - tk.z) > 3, `${apart.toFixed(0)} m`);
+  check(`(setup) it is driven beyond its earshot (${BALANCE.truck.earshot} m) of the hunter`, inTruck && apart > BALANCE.truck.earshot + 2 && Math.hypot(D.server.x - tk.x, D.server.z - tk.z) > 3, `${apart.toFixed(0)} m away, driving ${inTruck}, ${Math.hypot(D.server.x - tk.x, D.server.z - tk.z).toFixed(1)} m from where it stood, ${Math.hypot(D.server.vx, D.server.vz).toFixed(1)} m/s`);
   check("hunter out of earshot: not sent the driver's body", truckSeen.length > 0 && truckSeen.every((r) => !r.body), `${truckSeen.length} patches`);
   check("...and its public position doesn't follow the driver", truckSeen.length > 0 && truckSeen.every((r) => Math.hypot(r.x - tk.x, r.z - tk.z) < 0.05));
   await tp(H, far, -1.0, 0.5);
@@ -258,7 +242,7 @@ const servers: ChildProcess[] = [];
 try {
   servers.push(await startServer(PORT));
   const URL = `ws://127.0.0.1:${PORT}`;
-  const host = (await new Client(URL).create(ROOM_NAME, { name: "Hunter", preferHunter: true, fastRound: true, roundSeconds: 400 })) as R;
+  const host = (await new Client(URL).create(ROOM_NAME, { name: "Hunter", preferHunter: true, fastRound: true, calmDog: true, layoutSeed: 7, roundSeconds: 400 })) as R;
   const all = [new NetBot("Hunter", host)];
   for (let i = 1; i <= 5; i++) all.push(new NetBot(`S${i}`, (await new Client(URL).joinById(host.roomId, { name: `S${i}` })) as R));
   await Promise.all(all.map((b) => b.init()));
@@ -406,8 +390,8 @@ try {
   check("entity keys are random, never a session id", [...entityKeys].every((k) => k.length >= 6 && !all.some((b) => b.id === k)), `${entityKeys.size} keys`);
   const survivorEntityLeak = [S1, S3, S4].flatMap((s) => history.get(s)!).filter((r) => r.phase === "active" && r.entities.size > 1).length;
   check("survivors never receive their teammates' copies as entities (only decoys: at most one was ever out)", survivorEntityLeak === 0);
-  check("private messages: only the hunter ever received scan or camp messages; nobody but the victim a 'hurt'",
-    survivors.every((s) => s.received.every((m) => m.type !== "scan" && m.type !== "camp")) && !H.received.some((m) => m.type === "hurt") && !S1.received.some((m) => m.type === "hurt"));
+  check("private messages: only the hunter ever received scan messages; nobody but the victim a 'hurt'",
+    survivors.every((s) => s.received.every((m) => m.type !== "scan")) && !H.received.some((m) => m.type === "hurt") && !S1.received.some((m) => m.type === "hurt"));
   check("private messages: only the hunter ever received a target's health ('hit')", all.every((b) => b === H || !b.received.some((m) => m.type === "hit")) && !spectator.received.some((m) => m.type === "hit"));
   // A survivor is downed while the spectator watches: team-only events must not reach the spectator.
   const evBefore = spectator.events.length;
@@ -421,7 +405,7 @@ try {
   }
   await waitFor(() => S4.server.status === "downed", 2000);
   await sleep(400);
-  const teamOnly = new Set(["downed", "got_up", "scanned", "rigged", "decoy_gone", "cage_guarded", "cage_unguarded", "gate_guarded", "gate_unguarded"]);
+  const teamOnly = new Set(["downed", "got_up", "scanned", "rigged", "decoy_gone"]);
   check("the spectator and the hunter never receive team-only events (e.g. 'X is down')", S1.events.some((e) => e.kind === "downed" && e.who === S4.id) &&
     !spectator.events.slice(evBefore).some((e) => teamOnly.has(e.kind)) && !H.events.some((e) => teamOnly.has(e.kind)));
   for (const b of [H, S1, S2, S3, S4, spectator]) if (b.room.connection.isOpen) await b.room.leave(true);

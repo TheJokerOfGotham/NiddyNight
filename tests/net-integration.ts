@@ -21,6 +21,7 @@ import {
   type NetRoomState,
 } from "@niddynight/shared";
 import { seenIn } from "./support/netBot.js";
+import { waitFor } from "./support/harness.js";
 
 const ENDPOINT = process.env.SERVER_URL ?? "ws://localhost:2567";
 let failures = 0;
@@ -29,14 +30,6 @@ const check = (name: string, ok: boolean, detail = "") => {
   if (!ok) failures++;
 };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-async function waitFor(pred: () => boolean, timeoutMs: number): Promise<boolean> {
-  const end = Date.now() + timeoutMs;
-  while (Date.now() < end) {
-    if (pred()) return true;
-    await sleep(20);
-  }
-  return pred();
-}
 type R = Room<any, NetRoomState>;
 const players = (r: R) => r.state.players;
 
@@ -100,7 +93,7 @@ async function main() {
   await waitFor(() => me().ack === seq, 2000);
   const dz = me().z - start.z;
   check("movement simulated by server", dz > 3 && dz < 5, `dz=${dz.toFixed(2)} m for 60 walk ticks, ack=${me().ack}`);
-  // (Every client seeing the same positions is checked by explore-bots and net-props.)
+  // (Every client seeing the same positions is checked by net-props.)
 
   // Speed hack: 120 frames in 4 messages instantly must NOT move ~4x faster.
   const before = me().z;

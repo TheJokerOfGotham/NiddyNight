@@ -33,7 +33,7 @@ const VIEWS: Record<string, readonly [number, number, number, number, number]> =
   "15-cellar-room1": look(-30.25, -1.0, -3.4, -31, -2.2, -8.5),
   "16-cellar-room2-corridor": look(-20.6, -1.0, -6.3, -16.7, -1.6, -2),
   "17-kitchen-cellar-stairs": look(-9.2, 2.2, 7.4, -15.5, -1.0, 8.9),
-  // Milestone 8 areas.
+  // The outer areas.
   "18-m8-whole-map": look(18, 46, 40, 18, 0, -30),
   "19-m8-north-corn-pump": look(-21, 1.8, -65, -27, 1.0, -65),
   "20-m8-north-corn-aerial": look(-26, 26, -40, -26, 0, -66),

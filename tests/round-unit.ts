@@ -610,8 +610,8 @@ section("Disconnects and round end");
   check("a new round starts with fresh stations and shut, unpowered gates", w.round.objectives.every((o) => o.work === 0 && !o.done) && w.round.gates.every((g) => g.work === 0 && !g.done) && !w.round.escapeOpen && !w.round.gatesPowered);
 }
 
-// ------------------------------------------------------------------ Milestone 8: seven machines
-section("Milestone 8: seven machines, five required");
+// ------------------------------------------------------------------ seven machines
+section("Seven machines, five required");
 {
   check("seven machines, five required", sites.objectives.length === 7 && BALANCE.objectives.required === 5);
   // Every machine can be repaired on its own.
@@ -649,8 +649,8 @@ section("Milestone 8: seven machines, five required");
   check(`all ${combos.length} five-of-seven combinations power the gates on the fifth, not before`, combos.length === 21 && wrong.length === 0, wrong.join(" "));
 }
 
-// ------------------------------------------------------------------ Milestone 8: skill checks
-section("Milestone 8: skill checks");
+// ------------------------------------------------------------------ skill checks
+section("Skill checks");
 const SC = BALANCE.skillCheck;
 const W = T.objectiveWorkTicks;
 {
@@ -802,8 +802,8 @@ const W = T.objectiveWorkTicks;
   check("with 4 machines done the window is smaller and the needle faster", c.windowSize < SC.windowSize - 1e-9 && c.travelFrames < SC.travelFrames, `window ${c.windowSize.toFixed(3)}, travel ${c.travelFrames}`);
 }
 
-// ------------------------------------------------------------------ Milestone 8: four prisons
-section("Milestone 8: four prisons");
+// ------------------------------------------------------------------ four prisons
+section("Four prisons");
 {
   check("four prisons", sites.prisons.length === 4, sites.prisons.map((p) => p.id).join(", "));
   // The hunter can lock someone up at each of the four prisons.
@@ -865,8 +865,8 @@ section("Milestone 8: four prisons");
   check("prison timeouts are per captive", t1.status === "eliminated" && t2.status === "captured");
 }
 
-// ------------------------------------------------------------------ Milestone 8: two escape doors
-section("Milestone 8: two escape doors");
+// ------------------------------------------------------------------ two escape doors
+section("Two escape doors");
 {
   check("two escape doors", sites.escapes.length === 2, sites.escapes.map((e) => e.id).join(", "));
   const w = world();

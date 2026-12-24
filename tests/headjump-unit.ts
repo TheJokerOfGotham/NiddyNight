@@ -4,7 +4,7 @@
  * them (every body moves, bodies are pushed apart, then head-jumps, then the round).
  *
  * Covers: a jump from beside the hunter for every prop size, a fall from
- * above, the exact 7 s stun (frozen: no walking, jumping or slam), the
+ * above, the stun's exact length (frozen: no walking, jumping or slam), the
  * survivor being carried dropped and freed, prisoners never freed, a stun with
  * nobody carried, misses, one landing = one trigger, immunity (no stun-lock),
  * the per-survivor cooldown, simultaneous jumpers, humans and decoys never

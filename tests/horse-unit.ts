@@ -9,6 +9,7 @@ import { BALANCE, Button, FARM_MAP, FIXED_DT, HORSES, HUMAN_FORM, HorseMode, cre
 import { PlayerBodies } from "../server/src/physics/PlayerBodies.js";
 import type { GroundObstacle } from "../server/src/systems/GroundAnimal.js";
 import { HorseSystem, type HorsePerson } from "../server/src/systems/HorseSystem.js";
+import { cpuMs } from "./support/harness.js";
 
 await initPhysics();
 let failures = 0;
@@ -30,7 +31,7 @@ check("there are two, one brown and one white", HORSES.home.map((h) => h.coat).j
   for (const h of hs) h.herd = hs;
   const modes = new Map<number, number>();
   let inside = true, jump = 0, close = Infinity, walked = 0, poops = 0, longest = 0;
-  const t0 = performance.now();
+  const t0 = cpuMs();
   const ticks = 60 * 60 * 20;
   const last = hs.map((h) => ({ x: h.x, z: h.z, mode: h.mode as number, since: 0 }));
   for (let t = 1; t <= ticks; t++) hs.forEach((h, i) => {
@@ -44,7 +45,7 @@ check("there are two, one brown and one white", HORSES.home.map((h) => h.coat).j
     close = Math.min(close, Math.hypot(h.x - o.x, h.z - o.z));
     modes.set(h.mode, (modes.get(h.mode) ?? 0) + 1);
   });
-  const us = ((performance.now() - t0) * 1000) / ticks;
+  const us = ((cpuMs() - t0) * 1000) / ticks;
   const share = (m: number) => (modes.get(m) ?? 0) / (2 * ticks);
   check("they graze most, and also stand, walk and jog", share(HorseMode.Graze) > 0.3 && [HorseMode.Stand, HorseMode.Walk, HorseMode.Trot].every((m) => share(m) > 0.02), [...modes].map(([m, n]) => `${m}:${Math.round((100 * n) / (2 * ticks))}%`).join(" "));
   check("they stay in their field and apart from each other", inside && close > 2, `${walked.toFixed(0)} m walked, ${close.toFixed(1)} m at the closest`);

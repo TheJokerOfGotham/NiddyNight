@@ -8,11 +8,11 @@
  * the server sends. Real audio over WebRTC is covered by tests/browser-voice.ts.
  */
 import { Client, type Room } from "@colyseus/sdk";
-import { spawn } from "node:child_process";
 import {
   BALANCE, Button, ClientMessage, FAST_TEST_TIMING, PROXIMITY, ROOM_NAME, TESTING_SHORT_TIMERS, VOICE, dreadLevel, initPhysics, type NetRoomState,
 } from "@niddynight/shared";
 import { NetBot, sleep } from "./support/netBot.js";
+import { startServer, waitFor } from "./support/harness.js";
 
 const PORT = Number(process.env.LOBBY_PORT ?? 2579);
 const URL = `ws://127.0.0.1:${PORT}`;
@@ -24,24 +24,9 @@ const check = (name: string, ok: boolean, detail = "") => {
   if (!ok) failures++;
 };
 const section = (s: string) => console.log(`\n--- ${s}`);
-async function waitFor(pred: () => boolean, ms: number): Promise<boolean> {
-  const end = Date.now() + ms;
-  while (Date.now() < end) {
-    if (pred()) return true;
-    await sleep(25);
-  }
-  return pred();
-}
 type R = Room<any, NetRoomState>;
 
-const server = spawn(process.execPath, ["--import", "tsx", "--conditions=source", "server/src/index.ts"], {
-  env: { ...process.env, PORT: String(PORT), HOST: "127.0.0.1", TEST_HOOKS: "1", SIMULATED_LATENCY_MS: "0" },
-  stdio: ["ignore", "pipe", "pipe"],
-});
-await new Promise<void>((resolve, reject) => {
-  const timer = setTimeout(() => reject(new Error("server did not start")), 15000);
-  server.stdout.on("data", (d: Buffer) => { if (d.toString().includes("listening")) { clearTimeout(timer); resolve(); } });
-});
+const server = await startServer(PORT);
 
 /** A fresh room of `n` bots (nobody has picked a role). */
 async function room(n: number, extra: Record<string, unknown> = {}): Promise<NetBot[]> {
@@ -171,7 +156,7 @@ try {
     S2.room.send(ClientMessage.VoiceMic, "muted");
     S3.room.send(ClientMessage.VoiceMic, "blocked");
     S4.room.send(ClientMessage.VoiceMic, "shouting");
-    await waitFor(() => H.room.state.players.get(S2.id)?.mic === "muted", 1500);
+    await waitFor(() => b.every((x) => x.room.state.players.get(S2.id)?.mic === "muted" && x.room.state.players.get(S3.id)?.mic === "blocked"), 1500);
     check("mic state (muted / no permission) is shown to everyone; junk ignored",
       b.every((v) => v.room.state.players.get(S2.id)?.mic === "muted" && v.room.state.players.get(S3.id)?.mic === "blocked" && v.room.state.players.get(S4.id)?.mic === "off"));
 

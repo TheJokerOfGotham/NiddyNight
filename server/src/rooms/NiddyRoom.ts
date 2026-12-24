@@ -188,6 +188,8 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
   /** Survivors and decoys the hunter hit this tick (reportHits). */
   private readonly hits: Array<SeenHit & { hunter: string; victim: string; pool: boolean; decoyKey: string | null }> = [];
   private code = "";
+  /** Test hook: the dog sleeps by its kennel. */
+  private calmDog = false;
   private tickTimeTotal = 0;
   /** Time spent mirroring state and applying per-client visibility (part of the tick). */
   private syncTimeTotal = 0;
@@ -205,6 +207,7 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
     this.match = new MatchSystem(Math.random, timing);
     const ls = options?.layoutSeed;
     if (config.testHooks && typeof ls === "number" && Number.isInteger(ls) && ls >= 0 && ls <= 0xffffffff) this.fixedLayoutSeed = ls;
+    this.calmDog = config.testHooks && options?.calmDog === true;
     const th = options?.thunderSeconds;
     if (timing !== DEFAULT_TIMING && typeof th === "number" && Number.isFinite(th) && th >= 2 && th <= 600) this.thunderEvery = Math.round(th * 60);
     // The room code IS the room id, so joining by code is just joinById().
@@ -1458,6 +1461,7 @@ export class NiddyRoom extends Room<{ state: NiddyRoomState }> {
    * otherwise). Never the hunter. Those it picks or drops are told; nobody else is.
    */
   private updateDog(tick: number): void {
+    if (this.calmDog) return; // stays lying where the round put it
     this.dogTargets.clear();
     const people: Array<{ x: number; z: number }> = [];
     for (const [id, p] of this.players) {

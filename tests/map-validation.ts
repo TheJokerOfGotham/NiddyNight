@@ -23,6 +23,7 @@ import {
 } from "@niddynight/shared";
 import { buildStaticGeometry } from "../client/src/world/staticGeometry.js";
 import { ROUTES, routesFor, type Waypoint } from "./routes.js";
+import { cpuMs } from "./support/harness.js";
 
 await initPhysics();
 let failures = 0;
@@ -258,7 +259,7 @@ for (const r of ROUTES) {
   settle(bot);
   route(r.name, bot, r.points);
 }
-// Milestone 8: every route is still walkable with the props laid out for other matches.
+// Every route is still walkable with the props laid out for other matches.
 {
   const isStatic = (c: RAPIER.Collider) => propColliders.propOf(c) === undefined && !doorColliders.isDoor(c);
   for (const seed of [11, 2024, 777777, 31337, 0x5eed]) {
@@ -313,17 +314,17 @@ blocked("Map boundary blocks (sprinting south)", [0, 20], YAW.south, "z", map.bo
   const bots = map.spawnPoints.map((p) => newBot(p[0], p[2]));
   bots.forEach((b) => settle(b));
   const ticks = 600;
-  const t0 = performance.now();
+  const t0 = cpuMs();
   for (let t = 0; t < ticks; t++) {
     bots.forEach((b, i) => step(b, Button.Forward | (t % 90 === 0 ? Button.Jump : 0), (i / bots.length) * Math.PI * 2 + t * 0.01));
   }
-  const ms = (performance.now() - t0) / ticks;
+  const ms = (cpuMs() - t0) / ticks;
   check("server physics: 6 players per tick well under the 16.7 ms budget", ms < 2, `${ms.toFixed(3)} ms per tick (${((ms / 16.67) * 100).toFixed(1)}% of budget)`);
 }
 
 // ---------------------------------------------------------------- 6. props
 {
-  // Milestone 8: 15 -> 30 types; prop variety: 37.
+  // 15 -> 30 types; prop variety: 37.
   check("prop catalogue has 44 distinct types", PROP_TYPES.length === 44 && new Set(PROP_TYPES.map((t) => t.id)).size === 44, PROP_TYPES.map((t) => t.id).join(", "));
   const unused = PROP_TYPES.filter((t) => !map.props.some((p) => p.type === t.id)).map((t) => t.id);
   check("every prop type is placed in the farm", unused.length === 0, unused.length ? `unused: ${unused.join(", ")}` : `${map.props.length} instances`);
@@ -354,7 +355,7 @@ blocked("Map boundary blocks (sprinting south)", [0, 20], YAW.south, "z", map.bo
   check("props are spread across all five areas and the yard", perArea.every((a) => a.n > 0), perArea.map((a) => `${a.name} ${a.n}`).join(", "));
 }
 
-// ------------------------------------------------------------ Milestone 6 interactives
+// ------------------------------------------------------------ interactives
 console.log("\n--- Interactives: doors, switches, devices");
 {
   const ix = map.interactives;
@@ -390,7 +391,7 @@ console.log("\n--- Interactives: doors, switches, devices");
   const sites = [
     ...ix.switches.map((s) => ({ id: s.id, stand: s.stand, point: s.point })),
     ...ix.devices.map((d) => ({ id: d.id, stand: d.stand, point: d.point })),
-    // Milestone 8: every machine and prison lock too.
+    // Every machine and prison lock too.
     ...map.round.objectives.map((o) => ({ id: o.id, stand: o.stand, point: o.point })),
     ...map.round.prisons.map((p) => ({ id: `${p.id} lock`, stand: p.lock.stand, point: p.lock.point })),
   ];
@@ -407,7 +408,7 @@ console.log("\n--- Interactives: doors, switches, devices");
     if (blocked > 0 || hit || !down) badSites.push(`${s.id} (${blocked ? "blocked " : ""}${hit ? "no line of sight " : ""}${down ? "" : "no floor"})`);
   }
   check("switches, devices, machines and prison locks: a person fits at the spot and sees the panel", badSites.length === 0, badSites.length ? badSites.join(", ") : `${sites.length} sites`);
-  // Milestone 8: 7 machines (5 required), 4 prisons whose slots fit a person inside the bars, 2 escape zones on open ground.
+  // 7 machines (5 required), 4 prisons whose slots fit a person inside the bars, 2 escape zones on open ground.
   check("seven machines, five required; four prisons; two escape doors", map.round.objectives.length === 7 && BALANCE.objectives.required === 5 && map.round.prisons.length === 4 && map.round.escapes.length === 2);
   const badSlots: string[] = [];
   for (const pr of map.round.prisons) {

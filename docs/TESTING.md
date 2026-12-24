@@ -3,17 +3,34 @@
 No test framework: each suite is a `tsx` script that prints `PASS` / `FAIL` lines and exits
 non-zero on failure. What each suite asserts, in detail: [README › Automated](../README.md#automated).
 
+## Running them
+
+```sh
+npm run test:all                    # everything, side by side: builds once, starts its own servers
+npm run test:all -- --changed       # the unit suites, and the others your changes since master touch
+npm run test:all -- net-dog ui      # suites whose name contains one of these; or a layer: unit, net, browser
+npm run test:all -- net-lobby --repeat 10   # hunt a check that fails now and then
+```
+
+The runner is `tests/run-all.ts` (its header lists every option). It uses ports from 25999 up, so normal dev
+servers can stay on. What each suite printed is in `test-artifacts/all/<suite>.log`.
+
+A suite that fails is run once more with nothing next to it. If it passes then, it is listed under "Passed only
+alone" and doesn't fail the run: that check depends on how busy the computer is, so make it sturdier (below).
+
+The browser suites and the ones marked "external server" can also be run by hand against servers of your own.
+
 ## Layers
 
 | Layer | Files | Needs | Speed |
 |---|---|---|---|
 | Unit | `tests/*-unit.ts`, `tests/map-validation.ts`, `tests/physics-sanity.ts` | nothing; `npm test` runs all | run freely |
 | Network, self-hosted | `net-match`, `net-round`, `net-chaos`, `net-security`, `net-lobby`, `net-lag` | nothing; each starts its own server on its own port | slower |
-| Network, external server | `net-integration` (`test:net`), `net-props`, `net-tractor`, `net-truck`, `net-dog`, `net-horse`, `net-cow`, `net-prop-variety`, `explore-bots` | a running server (`SERVER_URL`); tractor, truck, dog, horse, cow and prop-variety need `TEST_HOOKS=1` | slower |
+| Network, external server | `net-integration` (`test:net`), `net-props`, `net-tractor`, `net-truck`, `net-dog`, `net-horse`, `net-cow`, `net-prop-variety` | a running server (`SERVER_URL`); tractor, truck, dog, horse, cow and prop-variety need `TEST_HOOKS=1` | slower |
 | Browser | `tests/browser-*.ts` | server with `TEST_HOOKS=1`, client dev server, Playwright Chromium | slowest |
-| Performance and screenshots | `perf-*.ts`, `area-screenshots.ts` | client, usually a server | manual tools |
+| Performance and screenshots | `perf-m7.ts`, `area-screenshots.ts` | client, usually a server | manual tools |
 
-`npm test` runs **only the unit layer**, and that is the only layer CI runs (with typecheck, the build and the docs check).
+`npm test` is the runner with **only the unit layer**, and that is the only layer CI runs (with typecheck, the build and the docs check).
 
 ## What to run for a change
 
@@ -34,9 +51,11 @@ non-zero on failure. What each suite asserts, in detail: [README › Automated](
 | Schema, messages, visibility | `test:net-security` plus the feature's `net-*` suite |
 | Voice, proximity | `test:social`, `test:net-lobby`, `test:browser-voice` |
 | Menus, HUD | `test:browser-ui` |
+| Bindings, saved settings | `test:settings`, `test:browser-ui` |
+| Waiting for a sleeping server | `test:wake`, `test:browser-ui` |
 | Controller | `test:gamepad`; `test:tractor` if driving changed |
 | A person or an animal: its model or animation | `npm run preview:characters -- <dir> [sheet ...]` takes contact sheets (needs the client dev server); `/preview.html` on that server shows any of them in any state, live |
-| A model, a bundle or the map's drawing | `test:models`, `test:map`; `test:rolling` for a rollable prop; `test:fit` to compare looks with collision |
+| A model, a bundle or the map's drawing | `test:models`, `test:characters` for a person, `test:map`; `test:rolling` for a rollable prop; `test:fit` to compare looks with collision |
 | Rendering | `test:browser-visual`; `test:perf-m7` if it could cost frame time |
 | Docs only | `node scripts/check-docs.mjs` |
 
@@ -58,15 +77,24 @@ SERVER_URL=ws://localhost:2568 CLIENT_URL=http://localhost:5174 npm run test:bro
 - `GPU=0` uses SwiftShader instead of the real GPU (much slower); `GPU=intel` the integrated one of a two-GPU Windows laptop. `OUT=dir` moves screenshots.
 
 - The self-hosted suites ignore `SERVER_URL` and start the server from source. `BUILT_SERVER=1`
-  makes `net-round` start the built one (`server/dist`) instead; run `npm run build` first.
+  makes them start the built one (`server/dist`), which is up sooner; run `npm run build` first.
+- `npm run test:net-round -- B F` runs only those sections.
 
 ## Writing tests
 
-- A bot's network tick (`NetBot.tick`, `hold`) is 33 ms at best and about 47 ms with Windows'
-  default timer: wait for a state instead of counting ticks, and don't assume a fixed delay in frames.
+- Waiting and starting a server are in `tests/support/harness.ts`. Wait for the state you check, all of it
+  (`waitFor`), instead of sleeping and then looking; the runner makes those waits more patient.
+- What makes a check fail now and then, and what to do:
+  - The farm dog bites people and stands in the way: `calmDog: true` when creating the room (`?dog=0` in a page).
+  - Props lie differently every round: `layoutSeed: 7`, unless the layout is what you test.
+  - A camera glides after a teleport: aim only once it is still (`atRest`).
+  - Clock time measures the other suites too: judge cost by `cpuMs()` or a `median`.
+  - One client's state doesn't tell what another has received yet: wait for the client you ask.
+- A bot's network tick (`NetBot.tick`, `hold`) is 33 ms on average, paced by the clock, but a single one can
+  be late: don't assume a fixed delay in frames.
 - Rules go in a unit suite against the system class; only test over the network what depends on
   the network, and in a browser what needs rendering or real input.
-- Add a new unit suite to the `test` script in `package.json`, or `npm test` won't run it.
+- A unit suite named `*-unit.ts` is found by the runner. A network or browser suite goes in the list in `tests/run-all.ts`.
 - Assert against `BALANCE` / shared constants instead of copying numbers.
 - Don't weaken a test to make a change pass unless the behaviour was meant to change.
 

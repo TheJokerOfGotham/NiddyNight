@@ -1,5 +1,5 @@
 /**
- * Milestone 8 seeded prop placement, offline (real Rapier world, the shared
+ * Seeded prop placement, offline (real Rapier world, the shared
  * generator the server runs at round start).
  *
  *  - the same seed gives the same layout in separately built worlds (and with
@@ -17,6 +17,7 @@ import {
   DoorColliders, FARM_MAP, PropColliders, createPhysicsWorld, generatePropLayout, guarded, initPhysics, placementGuards, propType, quantisePose,
   type PropPose,
 } from "@niddynight/shared";
+import { median } from "./support/harness.js";
 
 await initPhysics();
 let failures = 0;
@@ -60,14 +61,13 @@ console.log("\n--- 200 seeds: every layout is valid");
   const guards = placementGuards(map);
   const authored = map.props.map((p) => quantisePose(p.pos[0], p.pos[1], p.pos[2], p.yaw));
   const bad: string[] = [];
-  let moved = 0, fallbacks = 0, total = 0, ms = 0, worst = 0;
+  let moved = 0, fallbacks = 0, total = 0;
+  const times: number[] = [];
   const b = map.bounds;
   for (let seed = 1; seed <= 200; seed++) {
     const t0 = performance.now();
     const L = generatePropLayout(map, seed * 2654435761 >>> 0, A.phys, A.isStatic);
-    const dt = performance.now() - t0;
-    ms += dt;
-    worst = Math.max(worst, dt);
+    times.push(performance.now() - t0);
     moved += L.moved;
     fallbacks += L.fallbacks;
     total += map.props.length;
@@ -91,7 +91,7 @@ console.log("\n--- 200 seeds: every layout is valid");
   }
   check("200 layouts: every prop rests on a surface, clear of walls, furniture and other props, on its own floor, out of guarded places", bad.length === 0, bad.length ? `${bad.length} problems, e.g. ${bad.slice(0, 4).join("; ")}` : `${total} placements`);
   check("layouts vary: most props move from their authored spot each match", moved / total > 0.6, `${((moved / total) * 100).toFixed(0)}% moved, ${((fallbacks / total) * 100).toFixed(1)}% fell back`);
-  check("generation is cheap (server tick budget: done once per round)", ms / 200 < 25 && worst < 80, `avg ${(ms / 200).toFixed(1)} ms, worst ${worst.toFixed(1)} ms for ${map.props.length} props`);
+  check("generation is cheap (server tick budget: done once per round)", median(times) < 25, `typically ${median(times).toFixed(1)} ms for ${map.props.length} props`);
 }
 
 console.log("\n--- Round sites stay clear");

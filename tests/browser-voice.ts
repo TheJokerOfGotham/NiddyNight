@@ -21,6 +21,7 @@ import { mkdirSync } from "node:fs";
 import { BALANCE, FAST_TEST_TIMING, PROXIMITY, VOICE, initPhysics, type NetRoomState } from "@niddynight/shared";
 import { BROWSER_ARGS } from "./browserArgs.js";
 import { NetBot } from "./support/netBot.js";
+import { waitFor } from "./support/harness.js";
 
 const CLIENT_URL = process.env.CLIENT_URL ?? "http://localhost:5173";
 const SERVER_URL = process.env.SERVER_URL ?? "ws://localhost:2567";
@@ -34,14 +35,6 @@ const check = (name: string, ok: boolean, detail = "") => {
   if (!ok) failures++;
 };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-async function waitFor(fn: () => Promise<boolean>, ms: number): Promise<boolean> {
-  const end = Date.now() + ms;
-  while (Date.now() < end) {
-    if (await fn().catch(() => false)) return true;
-    await sleep(150);
-  }
-  return fn().catch(() => false);
-}
 
 type PeerInfo = { id: string; state: string; connected: boolean; speaking: boolean; mutedByMe: boolean; volume: number };
 type Stat = { id: string; state: string; bytesIn: number; bytesOut: number; level: number; sending: boolean };
@@ -80,7 +73,7 @@ async function openPlayer(browser: Browser, name: string, query: string, denyMic
   const page = await ctx.newPage();
   page.on("pageerror", (e) => console.log(`[${name} pageerror]`, e.message));
   page.setDefaultTimeout(60000);
-  await page.goto(`${CLIENT_URL}/?debug=1&lineup=skip&ice=none&quality=low${query}`);
+  await page.goto(`${CLIENT_URL}/?debug=1&lineup=skip&dog=0&ice=none&quality=low${query}`);
   await page.fill("#name-input", name);
   return { ctx, page, id: "" };
 }
@@ -100,7 +93,7 @@ async function enter(p: { page: Page; id: string }, code?: string): Promise<void
 
 const browser = await chromium.launch({ headless: true, args: [...BROWSER_ARGS, ...MEDIA_ARGS] });
 try {
-  const H = await openPlayer(browser, "Hunter", "&hunter=1&fast=1");
+  const H = await openPlayer(browser, "Hunter", "&hunter=1&fast=1&dog=0");
   await enter(H);
   const code = (await H.page.textContent("#room-code"))!.trim();
   const A = await openPlayer(browser, "Alice", "");
@@ -200,7 +193,9 @@ try {
   await teleport(B.page, 60, 0.2, 3.5);
   await teleport(A.page, -4, 0.2, 6);
   await sleep(1500);
-  const musicBase = (await snap(A.page)).dread.audio.musicGain;
+  // Its normal level: the track has loaded and faded in.
+  let musicBase = 0;
+  await waitFor(async () => { const was = musicBase; await sleep(400); musicBase = (await snap(A.page)).dread.audio.musicGain; return was > 0 && Math.abs(musicBase - was) < was * 0.01; }, 8000);
   check("the music bed plays once audio is on", musicBase > 0, musicBase.toFixed(4));
   const at = (await snap(A.page)).local!;
   const steps: Array<{ d: number; target: number; vignette: number; bpm: number; music: number }> = [];
@@ -246,7 +241,9 @@ try {
   await sleep(2500);
   await A.ctx.setOffline(false);
   const rebuilt = await waitFor(async () => (await connectedTo(A.page, B.id)) && (await connectedTo(B.page, A.id)), 30000);
-  const after = rebuilt ? await flow(B.page, A.id) : { in: 0, out: 0 };
+  // Counted from a moment when the new connection is up: the old one's bytes may still be the last we read.
+  let after = { in: 0, out: 0 };
+  if (rebuilt) await waitFor(async () => (after = await flow(B.page, A.id)).in > 1000, 12000);
   check("network drop: voice reconnects and audio flows again", rebuilt && after.in > 1000, `${after.in} B`);
 
   // Performance: frame rate with voice running (three pages rendering on one machine).

@@ -89,7 +89,7 @@ const label = (f: FormSpec) => `${f.type!.size} ${f.type!.id}`;
   });
   check("props of every size climb the ramp", rows.every((r) => Math.abs(r.base - 2) < 0.05), rows.map((r) => `${label(r.f)} on the platform (base y ${r.base.toFixed(2)}) after ${r.s.toFixed(1)} s`).join(", "));
 }
-// 8. Milestone 8: props jump high enough to land on the hunter's head (1.8 m); bigger props a little less.
+// 8. Props jump high enough to land on the hunter's head (1.8 m); bigger props a little less.
 //    (Supersedes the M3 "about as high as a human" expectation: the spec asks for higher prop jumps.)
 {
   const rows = forms.map((f) => {

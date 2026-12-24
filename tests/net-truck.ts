@@ -9,6 +9,7 @@
 import { Client, type Room } from "@colyseus/sdk";
 import { BALANCE, Button, ClientMessage, HUMAN_FORM, ROOM_NAME, TRUCK, TRUCK_FORM, findFreeSpot, initPhysics, type NetRoomState, type Vec3 } from "@niddynight/shared";
 import { NetBot, sleep } from "./support/netBot.js";
+import { waitFor } from "./support/harness.js";
 
 const URL = process.env.SERVER_URL ?? "ws://localhost:2567";
 await initPhysics();
@@ -17,18 +18,10 @@ const check = (name: string, ok: boolean, detail = "") => {
   console.log(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? `  (${detail})` : ""}`);
   if (!ok) failures++;
 };
-async function waitFor(pred: () => boolean, ms: number): Promise<boolean> {
-  const end = Date.now() + ms;
-  while (Date.now() < end) {
-    if (pred()) return true;
-    await sleep(25);
-  }
-  return pred();
-}
 type R = Room<any, NetRoomState>;
 const T = BALANCE.truck;
 
-const host = (await new Client(URL).create(ROOM_NAME, { name: "Hunter", preferHunter: true, fastRound: true })) as R;
+const host = (await new Client(URL).create(ROOM_NAME, { name: "Hunter", preferHunter: true, fastRound: true, calmDog: true, layoutSeed: 7 })) as R;
 const bots = [new NetBot("Hunter", host)];
 for (const name of ["Ann", "Ben"]) bots.push(new NetBot(name, (await new Client(URL).joinById(host.roomId, { name })) as R));
 await Promise.all(bots.map((b) => b.init()));

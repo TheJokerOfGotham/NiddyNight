@@ -24,6 +24,7 @@ import { chromium, type Browser, type BrowserContext, type Page } from "playwrig
 import { mkdirSync } from "node:fs";
 import { FARM_MAP, NO_PROP, PROP_RULES, collisionFingerprint, formSpec, propType } from "@niddynight/shared";
 import { BROWSER_ARGS } from "./browserArgs.js";
+import { atRest, waitFor } from "./support/harness.js";
 
 const CLIENT_URL = process.env.CLIENT_URL ?? "http://localhost:5173";
 const OUT = process.env.OUT ?? "test-artifacts/m4";
@@ -58,14 +59,6 @@ type Copy = { key: string; type: string; geometry: number; x: number; y: number;
 const props = (p: Page) => p.evaluate(() => (window as any).__niddy.props()) as Promise<{ instanceCount: number; poses: Array<{ id: number; x: number; y: number; z: number; yaw: number }>; copies: Copy[]; originalGeometry: number[] }>;
 const dist = (a: Vec, b: Vec) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 const setLook = (p: Page, yaw: number, pitch = 0) => p.evaluate(([y, pt]) => (window as any).__niddy.setLook(y, pt), [yaw, pitch]);
-async function waitFor(fn: () => Promise<boolean>, ms: number): Promise<boolean> {
-  const end = Date.now() + ms;
-  while (Date.now() < end) {
-    if (await fn().catch(() => false)) return true;
-    await sleep(60);
-  }
-  return fn().catch(() => false);
-}
 
 interface Player { name: string; ctx: BrowserContext; page: Page; id: string }
 async function openPlayer(browser: Browser, name: string): Promise<Player> {
@@ -75,7 +68,7 @@ async function openPlayer(browser: Browser, name: string): Promise<Player> {
   page.on("pageerror", (e) => console.log(`[${name} pageerror]`, e.message));
   page.on("console", (m) => { if (m.type() === "error") console.log(`[${name} console.error]`, m.text()); });
   page.setDefaultTimeout(60000);
-  await page.goto(`${CLIENT_URL}/?debug=1&lineup=skip`);
+  await page.goto(`${CLIENT_URL}/?debug=1&lineup=skip&dog=0`);
   await page.fill("#name-input", name);
   return { name, ctx, page, id: "" };
 }
@@ -103,7 +96,7 @@ async function walkTo(p: Player, x: number, z: number): Promise<number> {
 }
 /** Points the camera at a world position (from the current camera position). */
 async function lookAt(p: Player, t: Vec, yawOffset = 0) {
-  const c = (await snap(p.page)).camera;
+  const c = await atRest(async () => (await snap(p.page)).camera);
   const dx = t.x - c.x, dy = t.y - c.y, dz = t.z - c.z;
   await setLook(p.page, Math.atan2(-dx, -dz) + yawOffset, Math.atan2(dy, Math.hypot(dx, dz)));
   await sleep(150);
@@ -419,7 +412,7 @@ async function main() {
   const drumLimit = deg(dType.movement.tip!.maxTilt);
   check("a transformed player jumps about as high as a human", tb.maxY - tb.y0 > 0.85, `copy rose ${(tb.maxY - tb.y0).toFixed(2)} m on Bob's screen`);
   check("the jumping copy tips believably (a few degrees, never a flip) and lands upright", deg(tb.peak) > 0.5 && deg(tb.peak) <= drumLimit + 0.01 && tb.last === 0,
-    `peak ${deg(tb.peak).toFixed(1)}° (limit ${drumLimit.toFixed(0)}°; Milestone 3 flipped a full 360°), after landing ${deg(tb.last).toFixed(1)}°`);
+    `peak ${deg(tb.peak).toFixed(1)}° (limit ${drumLimit.toFixed(0)}°; never a flip), after landing ${deg(tb.last).toFixed(1)}°`);
   // Judged as a rate (change / frame time, frame time at least one 60 Hz frame): 2° per frame at
   // 60 fps = 120°/s. A late frame (a busy GPU) is a longer step of the same smooth motion; a snap is
   // a large step in a normal-length frame, which shows as a rate far above 120°/s.

@@ -8,6 +8,7 @@
 import { BALANCE, DOG, DogMode, MOVEMENT, initPhysics } from "@niddynight/shared";
 import { DogSystem, type DogEvent, type DogTarget } from "../server/src/systems/DogSystem.js";
 import type { GroundObstacle } from "../server/src/systems/GroundAnimal.js";
+import { cpuMs } from "./support/harness.js";
 
 await initPhysics();
 let failures = 0;
@@ -168,7 +169,7 @@ check("it is slower than a sprint and faster than a walk", D.chaseSpeed > MOVEME
   for (let i = 0; i < 12; i++) s.obstacles.push({ x: -6 + random() * 10, z: -10 + random() * 18, hx: 0.4, hz: 0.4 });
   const modes = new Map<number, number>();
   let far = 0, walked = 0, jump = 0, px = s.dog.x, pz = s.dog.z, still = 0, longest = 0;
-  const t0 = performance.now();
+  const t0 = cpuMs();
   s.run(60 * 600, () => {
     const d = Math.hypot(s.dog.x - px, s.dog.z - pz);
     walked += d; jump = Math.max(jump, d); px = s.dog.x; pz = s.dog.z;
@@ -176,7 +177,7 @@ check("it is slower than a sprint and faster than a walk", D.chaseSpeed > MOVEME
     still = d > 0 ? 0 : still + 1; longest = Math.max(longest, still);
     modes.set(s.dog.mode, (modes.get(s.dog.mode) ?? 0) + 1);
   });
-  const us = ((performance.now() - t0) * 1000) / (60 * 600);
+  const us = ((cpuMs() - t0) * 1000) / (60 * 600);
   const idle = [DogMode.Walk, DogMode.Sniff, DogMode.Pee, DogMode.Sit, DogMode.Lie, DogMode.Stretch, DogMode.Scratch];
   check("left alone it does everything a dog does", idle.every((m) => (modes.get(m) ?? 0) > 60), [...modes].map(([m, n]) => `${m}:${Math.round(n / 60)}s`).join(" "));
   check("it wanders, and stays in its yard", walked > 150 && far < D.roamRadius + 6, `${walked.toFixed(0)} m walked, at most ${far.toFixed(1)} m out`);

@@ -5,6 +5,8 @@
  *  - Title screen at 1280x720, 1920x1080 and 2560x1440: the wordmark
  *    and the menu fully on screen, no server warning, no overflow; joining on
  *    its own page; How to play and Settings by keyboard alone.
+ *  - A sleeping server: one spaced-out request at a time, "Waiting for the server", and Create room goes on by itself
+ *    once it is up; a wrong room code says so, with a status Cloudflare passes on.
  *  - Menu music and sounds: both tracks take turns on the title screen and play on in a room until the round; every
  *    menu action sounds once; a (pretend) controller taps, unless Vibration is off.
  *  - In-room lobby panel: code, roster with ready ticks, the
@@ -70,6 +72,35 @@ for (const [w, h] of [[1280, 720], [1920, 1080], [2560, 1440]] as const) {
 }
 await page.setViewportSize({ width: 1280, height: 720 });
 
+// ---------------------------------------------------------------- a server that is asleep (as Render's free plan does it)
+{
+  const HTTP = SERVER_URL.replace(/^ws/, "http");
+  const c = await browser.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
+  await c.addInitScript("window.__name = (f) => f;");
+  const p = await c.newPage();
+  let asked = 0, open = 0, most = 0;
+  await p.route((u) => u.origin === new URL(HTTP).origin && u.pathname === "/", async (route) => {
+    most = Math.max(most, ++open);
+    if (++asked <= 2) {
+      await sleep(100);
+      await route.fulfill({ status: 429, contentType: "text/html", body: "Too Many Requests" }); // the host's page: no CORS headers
+    } else await route.continue();
+    open--;
+  });
+  await p.goto(`${CLIENT_URL}/?debug=1&quality=low`);
+  await p.waitForSelector("#home-page .menu");
+  await waitFor(() => p.evaluate(() => !!(window as any).__niddy), 60000);
+  await p.click("#create-btn");
+  const waiting = await waitFor(async () => (await p.textContent("#server-status")) === "Waiting for the server…" && !(await p.isHidden("#server-status")), 5000);
+  await p.screenshot({ path: `${OUT}/title-waiting-for-server.png` });
+  const entered = await waitFor(async () => !(await p.isHidden("#hud")), 20000);
+  check("server asleep: the title screen waits for it, and Create room goes on by itself once it is up", waiting && entered && (await p.isHidden("#server-status")), `waiting ${waiting}, entered ${entered}`);
+  check("server asleep: asked again after a refusal, never twice at once", asked === 3 && most === 1, `${asked} requests, at most ${most} at a time`);
+  await c.close();
+  const r = await fetch(`${HTTP}/matchmake/joinById/ZZZZZ`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+  check("an unknown room is a 404, not a 52x that Cloudflare would replace", r.status === 404, `${r.status}`);
+}
+
 // ---------------------------------------------------------------- the title menu, keyboard alone
 const shownPage = () => page.evaluate(() => document.querySelector<HTMLElement>("#pause .page:not([hidden])")?.dataset.page ?? "");
 await page.mouse.move(1200, 60);
@@ -77,6 +108,10 @@ for (const k of ["ArrowDown", "Enter"]) await page.keyboard.press(k);
 const joinPage = !(await page.isHidden("#join-page")) && (await page.isHidden("#home-page"));
 await page.keyboard.type("ab");
 check("Join room by keyboard: its own page, letters go to the code, Join waits for a full one", joinPage && (await page.inputValue("#code-input")) === "AB" && (await page.isDisabled("#join-btn")));
+await page.keyboard.type("cde");
+await page.keyboard.press("Enter");
+const noRoom = await waitFor(async () => /No room with that code/.test((await page.textContent("#lobby-error")) ?? ""), 5000);
+check("a wrong room code says so", noRoom, (await page.textContent("#lobby-error")) ?? "");
 await page.keyboard.press("Escape");
 check("Esc goes back to the main list, on Join room", !(await page.isHidden("#home-page")) && (await page.evaluate(() => document.querySelector(".nav-focus")?.id)) === "join-open");
 for (const k of ["ArrowDown", "Enter", "Enter"]) await page.keyboard.press(k);

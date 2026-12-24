@@ -79,7 +79,7 @@ Where things live. Important files only; paths are from the repository root.
 | `client/src/main.ts` | App shell, lobby ↔ session, render loop, `window.__niddy` debug hook |
 | `client/src/core/GameSession.ts` | One joined room: fixed-step loop, camera, event handling, per-frame HUD |
 | `client/src/core/Renderer.ts`, `client/src/core/quality.ts` | WebGL renderer, Low/Medium/High presets |
-| `client/src/networking/` | Connection, server clock, filtered-state adapters (`views.ts`), voice |
+| `client/src/networking/` | Connection, waiting for a sleeping server (`ServerWake.ts`), server clock, filtered-state adapters (`views.ts`), voice |
 | `client/src/player/` | Keyboard and gamepad input, prediction, interpolation, character rig |
 | `client/src/input/` | Rebindable actions (`bindings.ts`), active input device (`device.ts`) |
 | `client/src/camera/FirstPersonLook.ts` | Pointer lock and look |

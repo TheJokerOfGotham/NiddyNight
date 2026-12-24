@@ -4,6 +4,7 @@ import { clientConfig } from "./core/config.js";
 import { GameSession } from "./core/GameSession.js";
 import { Renderer } from "./core/Renderer.js";
 import { NetworkClient, describeJoinError, type GameRoom } from "./networking/NetworkClient.js";
+import { ServerWake } from "./networking/ServerWake.js";
 import { el } from "./ui/dom.js";
 import { Hud } from "./ui/Hud.js";
 import { Lobby } from "./ui/Lobby.js";
@@ -28,6 +29,8 @@ import { applyUiPrefs } from "./ui/uiSettings.js";
  */
 async function main(): Promise<void> {
   applyUiPrefs(); // interface size, skill-check size, reduced motion
+  const server = new ServerWake(clientConfig.serverUrl);
+  void server.ready(); // first thing: if it is asleep, it starts while the farm loads
   await Promise.all([initPhysics(), loadModels()]);
 
   const renderer = new Renderer(el("app"));
@@ -154,7 +157,7 @@ async function main(): Promise<void> {
         throw new Error(describeJoinError(err, clientConfig.serverUrl));
       }
     },
-  }, clientConfig.serverUrl);
+  }, server);
   lobby.attachNav(nav, osk, () => { showAudioPrefs(); hud.openSettings(); });
   window.dispatchEvent(new Event("game-ready")); // index.html repeats a menu button pressed too early
   lobby.show();

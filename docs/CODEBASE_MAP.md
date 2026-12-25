@@ -15,6 +15,7 @@ Where things live. Important files only; paths are from the repository root.
 | A message or event | `shared/src/protocols/messages.ts` | `NiddyRoom`, `client/src/networking/NetworkClient.ts`, `GameSession.onEvent` |
 | A HUD element | `client/index.html`, `client/src/ui/Hud.ts`, `client/src/ui/styles.css` | `GameSession.updateHud` |
 | An interaction prompt | `GameSession.interactPrompt` | the server rule it advertises |
+| A How to play slide or its picture | `client/src/ui/tutorialSlides.ts`, `scripts/how-to-play-shots.ts` | `client/src/ui/Tutorial.ts`, `client/public/tutorial/` |
 | A key or pad binding | `client/src/input/bindings.ts` | `client/src/ui/glyphs.ts`, `client/src/ui/tutorialSlides.ts` |
 | A prop type | `shared/src/props/catalog.ts`, `shared/src/map/furniture.ts` | `client/src/world/PropView.ts`, `tests/prop-variety-unit.ts` |
 | Where players spawn | `server/src/systems/SpawnSystem.ts` (which point), `spawnPoints` / `roleSpawns` in `shared/src/map/farm/farmMap.ts` (the points) | `tests/match-unit.ts`, `tests/map-validation.ts` |

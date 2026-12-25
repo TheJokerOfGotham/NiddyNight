@@ -1171,10 +1171,12 @@ the character lineup (picking a role, going to the farm, getting ready). One sli
 player must know, describing how things work rather than how to play; the survivor's last slide
 gathers the extras (cows, bells, lights, tractor, rolling, spectating).
 
-- Each slide is a real in-game screenshot (960×540 WebP, ~20 KB, in `client/public/tutorial/`)
-  with highlights, arrows and labels drawn over it, a heading and 2–3 short lines. The content is data
-  in `client/src/ui/tutorialSlides.ts` (numbers checked against `balance.ts`; keep them in step);
-  `client/src/ui/Tutorial.ts` renders it.
+- Each slide is a real in-game screenshot (1440×810 WebP, taken at High, up to ~55 KB, in
+  `client/public/tutorial/`) with highlights, arrows and labels drawn over it, a heading and 2–3 short
+  lines. The content is data in `client/src/ui/tutorialSlides.ts` (numbers checked against
+  `balance.ts`; keep them in step); `client/src/ui/Tutorial.ts` renders it.
+- `npm run tutorial:shots -- <dir> [name ...]` stages and retakes the pictures (all, or the named ones);
+  it needs a client and a `TEST_HOOKS=1` server running. Look at them, and move the marks if things moved.
 - ← → or Enter turn the pages, Esc goes back to the roles and then to the title. On a controller:
   D-pad ← →, A for Next, B back. Images load lazily, the neighbouring slides are preloaded.
 - Key names in the slides are tokens (`{interact}`, `{primary}`, ...; `keyNames()` in

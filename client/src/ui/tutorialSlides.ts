@@ -4,8 +4,8 @@
  * (and the key bindings in KeyboardInput / GameSession); keep them in step if
  * the balance changes.
  *
- * Images are real in-game screenshots (960×540 WebP) in client/public/tutorial/.
- * Marks are drawn over them in the screenshot's own pixel space (960×540):
+ * Images are real in-game screenshots (1440×810 WebP, High) in client/public/tutorial/, taken by
+ * `npm run tutorial:shots`. Marks are drawn over them in a 960×540 space, whatever the picture's size:
  *  - box:   a highlighted rectangle,
  *  - ring:  a highlighted circle,
  *  - arrow: a pointer from `from` to `to`,
@@ -72,7 +72,7 @@ export type TutorialMark =
   | { kind: "arrow"; from: [number, number]; to: [number, number]; label?: string; side?: LabelSide };
 
 export interface TutorialSlide {
-  /** File name in /tutorial/ (WebP, 960×540). */
+  /** File name in /tutorial/ (WebP, 16:9). */
   image: string;
   /** Short description of the screenshot for screen readers. */
   alt: string;
@@ -82,6 +82,7 @@ export interface TutorialSlide {
   marks: TutorialMark[];
 }
 
+/** The space the marks are placed in. */
 export const TUTORIAL_IMAGE_SIZE = { w: 960, h: 540 } as const;
 
 const B = BALANCE;
@@ -139,20 +140,20 @@ export const TUTORIALS: Record<TutorialRole, { title: string; blurb: string; sli
           "Tap {interact} when the needle is in the zone. A miss is loud and shows the Hunter the machine.",
         ],
         marks: [
-          { kind: "ring", x: 480, y: 217, r: 26, label: "Next machine", side: "left" },
+          { kind: "ring", x: 480, y: 230, r: 26, label: "Next machine", side: "left" },
           { kind: "box", x: 500, y: 220, w: 100, h: 100, label: "Skill check", side: "right" },
         ],
       },
       {
         image: "s-danger.webp",
-        alt: "The hunter standing a few metres away from a survivor disguised as an oil drum, with the screen edges darkened.",
+        alt: "The hunter standing a few metres away from a survivor disguised as a barrel, with the screen edges darkened.",
         heading: "When the Hunter is near",
         lines: [
           `Dark edges and a heartbeat mean the Hunter is close. {ability1} drops a decoy (${B.abilities.decoy.maxPerSurvivorPerRound} a round), {ability2} dashes.`,
           `Bigger disguises take more hits. Without one, three down you. Uncaught, you get back up after ${secs(B.downed.recoverTicks)} s.`,
         ],
         marks: [
-          { kind: "box", x: 395, y: 212, w: 62, h: 128, label: "The Hunter", side: "left" },
+          { kind: "box", x: 424, y: 222, w: 52, h: 104, label: "The Hunter", side: "left" },
           { kind: "box", x: 788, y: 438, w: 152, h: 84, label: "{ability1} decoy · {ability2} dash", side: "above-end" },
         ],
       },
@@ -180,7 +181,7 @@ export const TUTORIALS: Record<TutorialRole, { title: string; blurb: string; sli
         ],
         marks: [
           { kind: "box", x: 20, y: 58, w: 90, h: 30, label: "Gate open", side: "right" },
-          { kind: "box", x: 405, y: 282, w: 150, h: 50, label: "Exit", side: "right" },
+          { kind: "box", x: 420, y: 290, w: 120, h: 38, label: "Exit", side: "right" },
         ],
       },
       {
@@ -226,14 +227,14 @@ export const TUTORIALS: Record<TutorialRole, { title: string; blurb: string; sli
       },
       {
         image: "h-spot.webp",
-        alt: "Two identical blue oil drums side by side near the barn.",
+        alt: "Two identical blue oil drums side by side by the farmhouse.",
         heading: "Disguises",
         lines: [
           "Survivors look exactly like real props, and decoys look exactly like survivors.",
           `A missed skill check is loud and marks that machine on your screen for ${B.skillCheck.failRevealSeconds} s.`,
         ],
         marks: [
-          { kind: "box", x: 270, y: 226, w: 310, h: 196, label: "Prop or survivor?", side: "above" },
+          { kind: "box", x: 332, y: 222, w: 324, h: 114, label: "Prop or survivor?", side: "above" },
         ],
       },
       {
@@ -245,12 +246,12 @@ export const TUTORIALS: Record<TutorialRole, { title: string; blurb: string; sli
           "Hits break the disguise first, then three down the survivor.",
         ],
         marks: [
-          { kind: "box", x: 428, y: 118, w: 140, h: 200, label: "A survivor!", side: "right" },
+          { kind: "box", x: 340, y: 144, w: 180, h: 176, label: "A survivor!", side: "right" },
         ],
       },
       {
         image: "h-scan.webp",
-        alt: "The hunter's Prop Scan result in the barn: one disguised survivor nearby, ahead.",
+        alt: "The hunter's Prop Scan result in the farmyard: one disguised survivor nearby, ahead.",
         heading: "Scan and slam",
         lines: [
           `{ability1} counts disguised survivors within ${B.abilities.scan.radius} m and lights the side they're on (${secs(B.abilities.scan.cooldownTicks)} s cooldown).`,
@@ -271,7 +272,7 @@ export const TUTORIALS: Record<TutorialRole, { title: string; blurb: string; sli
           `They break free after ${secs(B.carry.maxTicks)} s, or if a prop lands on your head.`,
         ],
         marks: [
-          { kind: "ring", x: 417, y: 186, r: 28, label: "Nearest prison", side: "left" },
+          { kind: "ring", x: 562, y: 171, r: 28, label: "Nearest prison", side: "left" },
           { kind: "box", x: 508, y: 251, w: 94, h: 38, label: "Lock them in", side: "below" },
         ],
       },
@@ -284,7 +285,7 @@ export const TUTORIALS: Record<TutorialRole, { title: string; blurb: string; sli
           `A survivor caught twice, or caged ${secs(B.capture.cageTimeoutTicks)} s, is out.`,
         ],
         marks: [
-          { kind: "box", x: 450, y: 175, w: 90, h: 240, label: "Caught working", side: "left" },
+          { kind: "box", x: 446, y: 144, w: 84, h: 236, label: "Caught working", side: "left" },
         ],
       },
     ],

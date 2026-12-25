@@ -16,6 +16,7 @@
     "start:server": "npm run start -w @niddynight/server",
     "assets": "tsx --conditions=source scripts/build-assets.ts",
     "preview:characters": "tsx --conditions=source scripts/character-sheets.ts",
+    "tutorial:shots": "tsx --conditions=source scripts/how-to-play-shots.ts",
     "audio:levels": "tsx --conditions=source scripts/audio-levels.ts",
     "test": "tsx tests/run-all.ts unit",
     "test:all": "tsx tests/run-all.ts",

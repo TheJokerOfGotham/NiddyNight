@@ -119,9 +119,11 @@ When you use a skill in this project, it must be installed both here (`.claude/s
 - No `-y`/`--yes`, `--all` or `--bypass-audit`. If the installer needs an interactive answer you can't give, hand the user the command.
 
 ```sh
-npx skills add <source> --skill <name> -a claude-code      # project; writes skills-lock.json
-npx skills add <source> --skill <name> -a claude-code -g   # global
-npx skills install -a claude-code                          # restore from skills-lock.json
+npx skills add <source> --skill <name> -a claude-code --copy      # project; writes skills-lock.json
+npx skills add <source> --skill <name> -a claude-code --copy -g   # global
+npx skills install -a claude-code --copy                          # restore from skills-lock.json
 ```
 
-Commit `skills-lock.json` with the skill's folder in `.claude/skills/`; don't commit `.agents/`, where restore keeps its own copy. If a skill can't be recorded, say so and note its source rather than editing the lockfile by hand.
+Always pass `--copy`: without it, restore replaces `.claude/skills/<name>` with a link into `.agents/`, which is not committed.
+
+Commit `skills-lock.json` with the skill's folder in `.claude/skills/`; don't commit `.agents/`, where restore keeps its own copy. A clone therefore has the skills already. Restore only if one is missing or damaged, and commit or stash first: it overwrites local edits to locked skills. If a skill can't be recorded, say so and note its source rather than editing the lockfile by hand.

@@ -108,3 +108,22 @@ A change that alters something the docs state is not finished until the docs say
 - Don't delete, merge, rename, move or wholesale rewrite existing documents or rules without being asked. Propose it instead.
 - After editing docs or moving files, run `node scripts/check-docs.mjs`.
 - End the task with a short **Documentation** note: what you updated, what you reviewed and left unchanged, anything still pending. If nothing needed updating, say why.
+
+## Project skills
+
+When you use a skill in this project, it must be installed both here (`.claude/skills/`) and globally (`~/.claude/skills/`), and recorded in `skills-lock.json` where supported, so collaborators can restore it.
+
+- Skills with no installable source (built-in, plugin, synced) are exempt.
+- Install only what is missing, and **ask first**: name the skill, its source and both scopes, and wait for an explicit yes. Using a skill is not approval.
+- Vet the source before asking: publisher, install count, repository stars, the security audits on skills.sh, and its `SKILL.md` and scripts.
+- No `-y`/`--yes`, `--all` or `--bypass-audit`. If the installer needs an interactive answer you can't give, hand the user the command.
+
+```sh
+npx skills add <source> --skill <name> -a claude-code --copy      # project; writes skills-lock.json
+npx skills add <source> --skill <name> -a claude-code --copy -g   # global
+npx skills install -a claude-code --copy                          # restore from skills-lock.json
+```
+
+Always pass `--copy`: without it, restore replaces `.claude/skills/<name>` with a link into `.agents/`, which is not committed.
+
+Commit `skills-lock.json` with the skill's folder in `.claude/skills/`; don't commit `.agents/`, where restore keeps its own copy. A clone therefore has the skills already. Restore only if one is missing or damaged, and commit or stash first: it overwrites local edits to locked skills. If a skill can't be recorded, say so and note its source rather than editing the lockfile by hand.
